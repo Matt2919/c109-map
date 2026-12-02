@@ -178,7 +178,7 @@ span.acct{color:var(--mut)}
  <div id="list"></div>
  <div id="circles"></div>
 </div>
-<script src="isometric.js"></script>
+<script src="isometric.js?v=2"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {
@@ -798,6 +798,9 @@ function drawMap(updateList = true) {
   if (useIso) {
     isoMap.setData(st.lid, p, D.areas[st.lid], hallAll, rows, {
       filtered: !!(st.genre || st.q || st.tags.size), selected: st.picked, favorite: isFav, visited: isVisited,
+      color: space => genreColor(st.lid, space),
+      genre: space => atBooth(st.lid, space)?.g,
+      english: st.en,
     });
   } else {
     drawPlan(w, p, hallAll, rows);
