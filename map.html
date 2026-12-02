@@ -1,8 +1,8 @@
 <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <style>
   html,body{margin:0;background:#eef3fb;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none;overscroll-behavior:none}
-  html,body{height:100%}
-  body{overflow:auto}
+  html{height:100%;overflow:auto}
+  body{min-height:100%;overflow:visible}
   /* fill the height and scroll sideways (East 1–3 is ~3.4:1); a tall map just fits */
   #m > svg{height:calc(100vh - 6px);width:auto;max-width:none;display:block;overflow:visible;padding:0 16px}
   .cutg svg{overflow:hidden}
@@ -603,27 +603,30 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
     for (const [id, d] of xEl) label(id, d);
     return best;
   }
-  document.addEventListener('click', (e) => {
-    if (!svg || performance.now() - pinchEndedAt < 250) return;
-    const bs = boothAt(e.clientX, e.clientY);
-    if (bs) { e.stopPropagation(); e.preventDefault(); window.webkit.messageHandlers.pick.postMessage(bs); return; }
+  let lastTouchTapAt = 0;
+  function handleMapTap(cx, cy, target) {
+    if (!svg || performance.now() - pinchEndedAt < 250) return false;
+    const bs = boothAt(cx, cy);
+    if (bs) { window.webkit.messageHandlers.pick.postMessage(bs); return true; }
     for (const t of lblG.querySelectorAll('text')) {
       if (!t.dataset.tap || t.style.visibility === 'hidden') continue;
       const r = t.getBoundingClientRect();
-      if (!r.width || e.clientX < r.left - 4 || e.clientX > r.right + 4 || e.clientY < r.top - 4 || e.clientY > r.bottom + 4) continue;
-      e.stopPropagation(); e.preventDefault();
+      if (!r.width || cx < r.left - 4 || cx > r.right + 4 || cy < r.top - 4 || cy > r.bottom + 4) continue;
       window.webkit.messageHandlers.pick.postMessage({ area: t.dataset.tap });
-      return;
+      return true;
     }
-  }, true);
-  // a tap that misses your pins picks the nearest other circle (no per-dot listeners or hit areas)
-  document.addEventListener('click', (e) => {
     const pool = document.body.dataset.lod === '0' && !XF ? XFav : X;
-    if (!svg || performance.now() - pinchEndedAt < 250 || e.target.closest('.pin') || !pool.length) return;
-    const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
-    let best = null, bd = (isTouch() ? 22 : 14) / sizeScale; for (const p of pool) { const d = Math.hypot(p[1] - q.x, p[2] - q.y); if (d < bd) { bd = d; best = p; } }
-    if (best) window.webkit.messageHandlers.pick.postMessage(best[0]);
-  });
+    if ((target && target.closest && target.closest('.pin')) || !pool.length) return false;
+    const q = new DOMPoint(cx, cy).matrixTransform(svg.getScreenCTM().inverse());
+    let best = null, bd = (isTouch() ? 22 : 14) / sizeScale;
+    for (const p of pool) { const d = Math.hypot(p[1] - q.x, p[2] - q.y); if (d < bd) { bd = d; best = p; } }
+    if (best) { window.webkit.messageHandlers.pick.postMessage(best[0]); return true; }
+    return false;
+  }
+  document.addEventListener('click', (e) => {
+    if (performance.now() - lastTouchTapAt < 400) { e.stopPropagation(); e.preventDefault(); return; }
+    if (handleMapTap(e.clientX, e.clientY, e.target)) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
   // pins keep their size on screen when you pinch in, so close ones separate
   function size() {
     if (!svg) return;
@@ -836,7 +839,7 @@ addEventListener('mousemove', (e) => { if (!drag) return; const dx = e.clientX -
 addEventListener('mouseup', () => { drag = null; });
 addEventListener('click', (e) => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
 // Unified touch pinch-to-zoom, 1-finger pan + inertia, & double-tap zoom (leaves desktop mouse/wheel untouched)
-let pinch = null, pinchRaf = 0, pinchPending = null, pan = null, glideRaf = 0, tapLast = { t: 0, x: 0, y: 0 }, touchMoved = false;
+let pinch = null, pinchRaf = 0, pinchPending = null, pan = null, glideRaf = 0, tapLast = { t: 0, x: 0, y: 0 }, touchMoved = false, touchPrevented = false;
 const touchDist = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
 const stopGlide = () => { if (glideRaf) { cancelAnimationFrame(glideRaf); glideRaf = 0; } };
 function applyPinch(z, fx, fy, mx, my) {
@@ -868,7 +871,7 @@ addEventListener('touchstart', (e) => {
     startPinch(e.touches[0], e.touches[1]);
   } else if (e.touches.length === 1) {
     const t = e.touches[0];
-    touchMoved = false;
+    touchMoved = false; touchPrevented = false;
     pan = { x: t.clientX, y: t.clientY, l: se().scrollLeft, t: se().scrollTop, lx: t.clientX, ly: t.clientY, lt: performance.now(), vx: 0, vy: 0 };
   }
 }, { passive: false });
@@ -886,10 +889,11 @@ addEventListener('touchmove', (e) => {
       });
     }
   } else if (e.touches.length === 1 && pan) {
+    e.preventDefault();
+    touchPrevented = true;
     const t = e.touches[0], dx = t.clientX - pan.x, dy = t.clientY - pan.y;
     if (!touchMoved && Math.hypot(dx, dy) > 5) touchMoved = true;
     if (touchMoved) {
-      e.preventDefault();
       se().scrollLeft = pan.l - dx;
       se().scrollTop = pan.t - dy;
       const now = performance.now(), dt = Math.max(1, now - pan.lt);
@@ -934,13 +938,17 @@ addEventListener('touchend', (e) => {
       return;
     }
     if (!boxOn && svg && e.changedTouches.length === 1) {
-      const t = performance.now(), x = e.changedTouches[0].clientX, y = e.changedTouches[0].clientY;
+      const t = performance.now(), ch = e.changedTouches[0], x = ch.clientX, y = ch.clientY;
       if (t - tapLast.t < 280 && Math.hypot(x - tapLast.x, y - tapLast.y) < 26 && !boothAt(x, y)) {
         tapLast.t = 0;
         if (Z >= 5) window.zoomReset();
         else setZ(Math.min(14, Z * 2.2), x, y);
       } else {
         tapLast = { t, x, y };
+        if (touchPrevented) {
+          lastTouchTapAt = t;
+          handleMapTap(x, y, ch.target);
+        }
       }
     }
   }

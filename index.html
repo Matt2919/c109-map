@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Comiket C109 Map</title>
 <style>
 :root{--bg:#f4f6fb;--card:#fff;--ink:#1b2333;--mut:#6b7488;--acc:#3b6cf6;--line:#dfe4ee}
@@ -153,7 +153,7 @@ span.acct{color:var(--mut)}
 <div id="amod" class="mbackdrop"><div class="mcard"></div></div>
 <div id="pmod" class="mbackdrop"><div class="mcard"></div></div>
 <div id="main">
- <div id="mapv"><iframe id="map" title="Interactive hall map" src="map.html?v=11"></iframe>
+ <div id="mapv"><iframe id="map" title="Interactive hall map" src="map.html?v=12"></iframe>
   <button id="sidetab" title="Show/hide circles sidebar">›</button>
   <div id="boxbar"></div>
   <div id="zoom"><button onclick="map.contentWindow.zoomBy(1.5)">+</button><button onclick="map.contentWindow.zoomBy(1/1.5)">−</button><button onclick="map.contentWindow.zoomReset()" title="Fit">⤢</button></div>
@@ -1197,6 +1197,7 @@ function refresh() {
     msg(''); render();
   }).catch(() => {
     if (version !== refreshVersion) return;
+    $('#main').inert = false;
     msg('Could not load circles.');
     $('#retry').hidden = false;
   });
@@ -1746,6 +1747,7 @@ async function load() {
     $('#retry').onclick = () => location.reload();
   }
 }
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) addEventListener(ev, (e) => e.preventDefault(), { passive: false });
 $('#retry').onclick = refresh;
 load();
 </script></body></html>
