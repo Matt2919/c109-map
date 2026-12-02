@@ -1,6 +1,6 @@
-<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=14">
+<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <style>
-  html,body{margin:0;background:#eef3fb;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;touch-action:pan-x pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  html,body{margin:0;background:#eef3fb;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none;overscroll-behavior:none}
   html,body{height:100%}
   body{overflow:auto}
   /* fill the height and scroll sideways (East 1–3 is ~3.4:1); a tall map just fits */
@@ -792,47 +792,115 @@ addEventListener('mousedown', (e) => { if (e.button === 0) { drag = { x: e.clien
 addEventListener('mousemove', (e) => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 4) moved = true; if (moved) { se().scrollLeft = drag.l - dx; se().scrollTop = drag.t - dy; } });
 addEventListener('mouseup', () => { drag = null; });
 addEventListener('click', (e) => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
-// Touch pinch-to-zoom & double-tap zoom
-let pinch = null, pinchRaf = 0, pinchPending = null, tapLast = { t: 0, x: 0, y: 0 }, touchMoved = false, touchStartXY = null;
+// Unified touch pinch-to-zoom, 1-finger pan + inertia, & double-tap zoom (leaves desktop mouse/wheel untouched)
+let pinch = null, pinchRaf = 0, pinchPending = null, pan = null, glideRaf = 0, tapLast = { t: 0, x: 0, y: 0 }, touchMoved = false;
 const touchDist = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+const stopGlide = () => { if (glideRaf) { cancelAnimationFrame(glideRaf); glideRaf = 0; } };
+function applyPinch(z, fx, fy, mx, my) {
+  z = Math.max(1, Math.min(14, z));
+  if (!svg || z === Z) return;
+  Z = z;
+  svg.style.height = BASE + Z + ')';
+  const n = svg.getBoundingClientRect();
+  se().scrollLeft += n.left + fx * n.width - mx;
+  se().scrollTop += n.top + fy * n.height - my;
+  size();
+}
+function startPinch(t0, t1) {
+  if (!svg) return;
+  const mx = (t0.clientX + t1.clientX) / 2, my = (t0.clientY + t1.clientY) / 2;
+  const r = svg.getBoundingClientRect();
+  pinch = { dist: Math.max(12, touchDist(t0, t1)), z: Z, fx: (mx - r.left) / (r.width || 1), fy: (my - r.top) / (r.height || 1) };
+  pan = null; tapLast.t = 0;
+}
+function flushPinch() {
+  if (pinchRaf) { cancelAnimationFrame(pinchRaf); pinchRaf = 0; }
+  if (pinchPending) { applyPinch(pinchPending[0], pinchPending[1], pinchPending[2], pinchPending[3], pinchPending[4]); pinchPending = null; }
+}
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) addEventListener(ev, (e) => e.preventDefault(), { passive: false });
 addEventListener('touchstart', (e) => {
-  if (e.touches.length === 2) {
-    pinch = { dist: Math.max(10, touchDist(e.touches[0], e.touches[1])), z: Z };
-    tapLast.t = 0;
-  } else if (e.touches.length === 1) {
-    touchMoved = false;
-    touchStartXY = [e.touches[0].clientX, e.touches[0].clientY];
-  }
-}, { passive: true });
-addEventListener('touchmove', (e) => {
-  if (e.touches.length === 2 && pinch) {
+  stopGlide();
+  if (e.touches.length >= 2) {
     e.preventDefault();
+    startPinch(e.touches[0], e.touches[1]);
+  } else if (e.touches.length === 1) {
+    const t = e.touches[0];
+    touchMoved = false;
+    pan = { x: t.clientX, y: t.clientY, l: se().scrollLeft, t: se().scrollTop, lx: t.clientX, ly: t.clientY, lt: performance.now(), vx: 0, vy: 0 };
+  }
+}, { passive: false });
+addEventListener('touchmove', (e) => {
+  if (e.touches.length >= 2) {
+    e.preventDefault();
+    if (!pinch) { startPinch(e.touches[0], e.touches[1]); return; }
     const d = touchDist(e.touches[0], e.touches[1]);
-    const mx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-    const my = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-    pinchPending = [pinch.z * (d / pinch.dist), mx, my];
+    const mx = (e.touches[0].clientX + e.touches[1].clientX) / 2, my = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    pinchPending = [pinch.z * (d / pinch.dist), pinch.fx, pinch.fy, mx, my];
     if (!pinchRaf) {
       pinchRaf = requestAnimationFrame(() => {
         pinchRaf = 0;
-        if (pinchPending) { setZ(pinchPending[0], pinchPending[1], pinchPending[2]); pinchPending = null; }
+        if (pinchPending) { applyPinch(pinchPending[0], pinchPending[1], pinchPending[2], pinchPending[3], pinchPending[4]); pinchPending = null; }
       });
     }
-  } else if (e.touches.length === 1 && touchStartXY) {
-    if (Math.hypot(e.touches[0].clientX - touchStartXY[0], e.touches[0].clientY - touchStartXY[1]) > 10) touchMoved = true;
+  } else if (e.touches.length === 1 && pan) {
+    const t = e.touches[0], dx = t.clientX - pan.x, dy = t.clientY - pan.y;
+    if (!touchMoved && Math.hypot(dx, dy) > 5) touchMoved = true;
+    if (touchMoved) {
+      e.preventDefault();
+      se().scrollLeft = pan.l - dx;
+      se().scrollTop = pan.t - dy;
+      const now = performance.now(), dt = Math.max(1, now - pan.lt);
+      if (dt < 120) {
+        pan.vx = pan.vx * 0.5 + ((pan.lx - t.clientX) / dt) * 0.5;
+        pan.vy = pan.vy * 0.5 + ((pan.ly - t.clientY) / dt) * 0.5;
+      }
+      pan.lx = t.clientX; pan.ly = t.clientY; pan.lt = now;
+      cullSoon();
+    }
   }
 }, { passive: false });
 addEventListener('touchend', (e) => {
-  if (pinch && e.touches.length < 2) { pinch = null; pinchEndedAt = performance.now(); return; }
-  if (e.touches.length === 0 && !touchMoved && !boxOn && svg && e.changedTouches.length === 1) {
-    const t = performance.now(), x = e.changedTouches[0].clientX, y = e.changedTouches[0].clientY;
-    if (t - tapLast.t < 280 && Math.hypot(x - tapLast.x, y - tapLast.y) < 26 && !boothAt(x, y)) {
-      tapLast.t = 0;
-      if (Z >= 5) window.zoomReset();
-      else setZ(Math.min(14, Z * 2.2), x, y);
-    } else {
-      tapLast = { t, x, y };
+  if (pinch && e.touches.length < 2) {
+    flushPinch();
+    pinch = null;
+    pinchEndedAt = performance.now();
+    sizeSoon();
+    if (e.touches.length === 1) {
+      const t = e.touches[0];
+      touchMoved = true;
+      pan = { x: t.clientX, y: t.clientY, l: se().scrollLeft, t: se().scrollTop, lx: t.clientX, ly: t.clientY, lt: performance.now(), vx: 0, vy: 0 };
+    }
+    return;
+  }
+  if (e.touches.length === 0 && pan) {
+    const wasMoved = touchMoved, vx = pan.vx, vy = pan.vy;
+    pan = null;
+    if (wasMoved) {
+      pinchEndedAt = performance.now();
+      if (Math.hypot(vx, vy) > 0.15) {
+        let sx = vx * 16, sy = vy * 16;
+        const step = () => {
+          se().scrollLeft += sx; se().scrollTop += sy;
+          sx *= 0.92; sy *= 0.92;
+          cullSoon();
+          if (Math.hypot(sx, sy) > 0.4) glideRaf = requestAnimationFrame(step);
+          else glideRaf = 0;
+        };
+        glideRaf = requestAnimationFrame(step);
+      }
+      return;
+    }
+    if (!boxOn && svg && e.changedTouches.length === 1) {
+      const t = performance.now(), x = e.changedTouches[0].clientX, y = e.changedTouches[0].clientY;
+      if (t - tapLast.t < 280 && Math.hypot(x - tapLast.x, y - tapLast.y) < 26 && !boothAt(x, y)) {
+        tapLast.t = 0;
+        if (Z >= 5) window.zoomReset();
+        else setZ(Math.min(14, Z * 2.2), x, y);
+      } else {
+        tapLast = { t, x, y };
+      }
     }
   }
 }, { passive: true });
-addEventListener('touchcancel', () => { pinch = null; pinchPending = null; }, { passive: true });
+addEventListener('touchcancel', () => { flushPinch(); pinch = null; pan = null; stopGlide(); sizeSoon(); }, { passive: true });
 </script></body></html>
