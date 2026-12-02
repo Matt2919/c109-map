@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comiket C109 Map</title>
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--ink:#1b2333;--mut:#6b7488;--acc:#3b6cf6;--line:#dfe4ee}
+@media(prefers-color-scheme:dark){:root{--bg:#10131a;--card:#1a1f2b;--ink:#e8ecf5;--mut:#98a2b8;--acc:#7aa2ff;--line:#2a3142}}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.4 -apple-system,"Segoe UI",system-ui,sans-serif}
+body{display:flex;flex-direction:column}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;background:var(--card);border-bottom:1px solid var(--line)}
+header b{font-size:15px}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:none;color:var(--ink);padding:6px 11px;cursor:pointer;font:inherit}
+.seg button.on{background:var(--acc);color:#fff}
+select,input,button.b{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 9px;cursor:pointer}
+input[type=search]{min-width:190px;cursor:text}
+#main{flex:1;display:flex;min-height:0;position:relative}
+#mapv{flex:1;position:relative;min-width:0}
+#map{width:100%;height:100%;border:0;background:#eef3fb}
+#zoom{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px}
+#zoom button{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:18px;cursor:pointer}
+#list{width:340px;max-width:44vw;overflow:auto;border-left:1px solid var(--line);background:var(--card)}
+.row{display:flex;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer;align-items:center}
+.row:hover,.row.sel{background:color-mix(in srgb,var(--acc) 12%,transparent)}
+.row .sp{font-weight:700;min-width:56px;color:var(--acc)}.row .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row small{color:var(--mut)}
+.b.on{background:var(--acc);color:#fff}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}
+.chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:14px;padding:3px 10px;margin:4px 4px 0 0;cursor:pointer;font-size:12px}
+.chip.on{background:color-mix(in srgb,var(--acc) 18%,transparent);border-color:var(--acc)}
+#tman{position:fixed;inset:0;background:#0006;display:none;align-items:center;justify-content:center;z-index:9}
+#tman>div{background:var(--card);border-radius:12px;padding:16px;width:min(440px,92vw);max-height:82vh;overflow:auto}
+#tman .tr{display:flex;gap:6px;align-items:center;margin:6px 0}
+#tman input[type=text]{flex:1}
+.star{cursor:pointer;font-size:17px;color:var(--mut)}.star.on{color:#f5c400}
+.chk{cursor:pointer;font-size:15px;color:var(--mut);margin-left:2px}.chk.on{color:#22c55e;font-weight:700}
+#detail{position:absolute;left:12px;bottom:12px;width:min(380px,calc(100% - 24px));max-height:72%;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;box-shadow:0 6px 24px #0003;display:none;z-index:5}
+#detail h3{margin:0 0 2px}#detail .x{float:right;cursor:pointer;color:var(--mut)}
+#detail .k{color:var(--mut);margin-top:8px;font-size:12px}
+#msg{padding:6px 12px;color:var(--mut);font-size:12px}
+#circles{display:none;flex:1;overflow:auto;background:var(--card)}
+.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}
+@media(max-width:700px){#list{width:46vw}}
+</style></head><body>
+<header id="hdr"><b>Comiket C109</b>
+<div class="seg" id="tabs"><button data-t="map" class="on">Map</button><button data-t="list">Circles</button></div>
+<div class="seg" id="days"><button data-d="1" class="on">Day 1 · Tue</button><button data-d="2">Day 2 · Wed</button><button data-d="3">Day 3 · Thu</button></div>
+<select id="hall"></select>
+<div class="seg" id="show"><button data-s="all" class="on">All</button><button data-s="ba">Blue Archive</button><button data-s="saved">Saved</button></div>
+<select id="genre"><option value="">All genres</option></select><select id="sub" style="display:none"></select>
+<select id="tag"><option value="">All tags</option></select><button class="b" id="tags" title="Tags & Browser Backup">🏷 Tags</button>
+<input id="q" type="search" placeholder="Search name, booth, handle">
+<button class="b" id="en">EN</button><span id="msg">Loading…</span></header>
+<div id="tman"><div></div></div>
+<div id="main">
+ <div id="mapv"><iframe id="map" src="map.html"></iframe>
+  <div id="zoom"><button onclick="map.contentWindow.zoomBy(1.5)">+</button><button onclick="map.contentWindow.zoomBy(1/1.5)">−</button><button onclick="map.contentWindow.zoomReset()" title="Fit">⤢</button></div>
+  <div id="detail"></div></div>
+ <div id="list"></div>
+ <div id="circles"></div>
+</div>
+<script>
+const $ = (s) => document.querySelector(s), map = $('#map');
+const LS = {
+  favs: 'c109_favs_v1',
+  tags: 'c109_tags_v1',
+  visited: 'c109_visited_v1',
+  en: 'c109_en_v1',
+};
+const loadLS = (k, def) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch (e) { return def; } };
+const saveLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+
+const st = { tag: '', day: 1, lid: '', show: 'all', genre: '', sub: '', q: '', en: loadLS(LS.en, true), tab: 'map', picked: '' };
+$('#en').textContent = st.en ? 'EN' : 'JA';
+
+let D = {};
+let FAV = new Set(loadLS(LS.favs, []));
+let VISITED = new Set(loadLS(LS.visited, []));
+let TAGS = loadLS(LS.tags, { defs: {}, items: {} });
+if (!TAGS || typeof TAGS !== 'object') TAGS = { defs: {}, items: {} };
+if (!TAGS.defs) TAGS.defs = {};
+if (!TAGS.items) TAGS.items = {};
+
+const msg = (t) => { $('#msg').textContent = t || ''; };
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const HALL = { e123: 'East 1–3', e7: 'East 7–8', w12: 'West 1–2', s12: 'South 1–2' };
+const hallName = (lid) => HALL[lid.split('-')[1]] || lid;
+
+function pos(lid, space) {
+  const f = D.fix && D.fix[lid] && D.fix[lid][space]; if (f) return f;
+  const p = D.pins && D.pins[lid] && D.pins[lid].pins[space]; return p || null;
+}
+
+const keyOfCircle = (a, l) => (a.wc > 0 ? 'wc:' + a.wc : 'bk:' + l + a.s);
+const isFav = (k) => !!k && FAV.has(k);
+const isVisited = (k) => !!k && VISITED.has(k);
+
+const tagList = () => Object.entries(TAGS.defs).filter(([, d]) => d && !d.d).sort((a, b) => ((a[1].order || 0) - (b[1].order || 0)) || a[1].name.localeCompare(b[1].name));
+function tagIds(k) { const it = TAGS.items[k]; if (!Array.isArray(it)) return []; return it.filter((t) => TAGS.defs[t] && !TAGS.defs[t].d); }
+function tagColor(k) { const ids = tagIds(k); if (!ids.length) return ''; const o = tagList().map((x) => x[0]); const t = o.find((x) => ids.includes(x)); return t ? TAGS.defs[t].color : ''; }
+
+function persistFavs() { saveLS(LS.favs, [...FAV]); }
+function persistVisited() { saveLS(LS.visited, [...VISITED]); }
+function persistTags() { saveLS(LS.tags, TAGS); fillTags(); }
+
+function toggleFav(k) {
+  if (!k) return;
+  FAV.has(k) ? FAV.delete(k) : FAV.add(k);
+  persistFavs();
+  refresh();
+  if (st.picked) showDetail(st.picked);
+}
+function toggleVisited(k) {
+  if (!k) return;
+  VISITED.has(k) ? VISITED.delete(k) : VISITED.add(k);
+  persistVisited();
+  refresh();
+  if (st.picked) showDetail(st.picked);
+}
+function toggleTag(k, id) {
+  const cur = new Set(tagIds(k));
+  cur.has(id) ? cur.delete(id) : cur.add(id);
+  if (cur.size) TAGS.items[k] = [...cur];
+  else delete TAGS.items[k];
+  persistTags();
+  refresh();
+  if (st.picked) showDetail(st.picked);
+}
+
+const genreColor = (lid, s) => {
+  const a = D.areas && D.areas[lid]; if (!a) return '';
+  const b = a.booth[s]; if (!b) return '';
+  const g = a.genres[b[0]]; return g ? g.color : '';
+};
+
+function circlesForDay(day, showMode) {
+  const src = showMode === 'ba' ? (D.ba ? D.ba.circles : []) : (D.ba ? D.ba.circles : []).concat(D.all ? D.all.circles : []);
+  const out = [];
+  const prefix = 'd' + day + '-';
+  for (const c of src) {
+    const l = c.l || 'd1-e123';
+    if (!l.startsWith(prefix) || !c.p) continue;
+    const key = keyOfCircle(c, l);
+    if (showMode === 'saved' && !isFav(key) && !tagIds(key).length && !isVisited(key)) continue;
+    out.push({ lid: l, s: c.s, n: st.en ? (c.ne || c.n) : c.n, all: c, px: c.p, key });
+  }
+  return out;
+}
+
+function match(r) {
+  const q = st.q.trim().toLowerCase();
+  if (st.tag && !tagIds(r.key).includes(st.tag)) return false;
+  if (st.genre) {
+    const a = D.areas && D.areas[r.lid];
+    const b = a && a.booth[r.s];
+    const g = b && a.genres[b[0]];
+    if (!g || g.id !== st.genre) return false;
+    if (st.sub && b[1] < 0) return false;
+    if (st.sub) { const sb = a.subs[b[1]]; if (!sb || sb.chip !== st.sub) return false; }
+  }
+  if (!q) return true;
+  const a = r.all || {};
+  return [r.s, r.n, a.n, a.ne, a.w, a.we, a.x && a.x.h, a.g].some((x) => x && String(x).toLowerCase().includes(q));
+}
+
+function halls() {
+  const set = new Set();
+  for (const k in D.pins || {}) if (k.startsWith('d' + st.day + '-')) set.add(k);
+  return [...set];
+}
+function fillHalls() {
+  const hs = halls(), sel = $('#hall');
+  sel.innerHTML = hs.map((h) => `<option value="${h}">${hallName(h)}</option>`).join('');
+  if (!hs.includes(st.lid)) st.lid = hs.find((h) => h.endsWith('-e123')) || hs[0] || '';
+  sel.value = st.lid;
+}
+function topSubs() { const a = D.areas && D.areas[st.lid]; return a && st.genre ? a.subs.filter((x) => x.g === st.genre && !x.p) : []; }
+function fillSubs() {
+  const L = topSubs(), el = $('#sub');
+  el.style.display = L.length ? '' : 'none';
+  el.innerHTML = '<option value="">All sub-genres</option>' + L.map((x) => `<option value="${esc(x.chip)}">${esc(st.en ? x.en : x.ja)}</option>`).join('');
+  el.value = st.sub;
+}
+function bands() {
+  const a = D.areas && D.areas[st.lid]; if (!a) return [];
+  const g = a.genres.find((x) => x.id === st.genre), L = topSubs();
+  if (!g) return a.genres.filter((x) => x.blocks.length).map((x) => ({ label: st.en ? x.en : x.ja, color: x.color, blocks: x.blocks, rects: [], tap: 'g:' + x.id, cut: [], add: [] }));
+  if (L.length) return L.filter((x) => !st.sub || x.chip === st.sub).map((x) => ({ label: st.en ? x.en : x.ja, color: x.color, blocks: [], rects: x.rects, pat: x.pat || '', tap: 's:' + x.chip, cut: [], add: [] }));
+  return [{ label: st.en ? g.en : g.ja, color: g.color, blocks: g.blocks, rects: [], tap: 'g:' + g.id, cut: [], add: [] }];
+}
+function fillGenres() {
+  const a = D.areas && D.areas[st.lid];
+  $('#genre').innerHTML = '<option value="">All genres</option>' + (a ? a.genres.map((g) => `<option value="${g.id}">${esc(st.en ? g.en : g.ja)}</option>`).join('') : '');
+  $('#genre').value = st.genre; fillSubs();
+}
+
+let drawn = '';
+function drawMap() {
+  const w = map.contentWindow; if (!w || !w.setMap || !D.pins) return;
+  const p = D.pins[st.lid]; if (!p) return;
+  if (drawn !== st.lid) { w.setMap(p.svg, []); drawn = st.lid; w.setHold(8); w.zoomReset && w.zoomReset(); }
+  const rows = circlesForDay(st.day, st.show).filter((r) => r.lid === st.lid && match(r));
+  const pins = [], xs = [];
+  for (const r of rows) {
+    const xy = r.px || pos(r.lid, r.s); if (!xy) continue;
+    const k = r.key, tg = tagColor(k), fav = isFav(k), vis = isVisited(k);
+    if (vis) {
+      pins.push({ x: xy[0], y: xy[1], s: r.s, n: '✓', p: 0, c: genreColor(r.lid, r.s) || undefined, f: fav, d: true, nm: r.n, ...(tg ? { tg } : {}) });
+    } else {
+      xs.push([r.s, xy[0], xy[1], 0, r.n, genreColor(r.lid, r.s) || '', fav ? 1 : 0, '', tg]);
+    }
+  }
+  const far = !!(st.genre || st.q || st.tag || st.show !== 'all');
+  w.setX({ x: xs, cu: [], c: '', far });
+  const bk = [st.lid, st.genre, st.sub, st.en].join('|');
+  w.render({ pins, bands: bands(), bk, sel: [st.genre, st.sub].filter(Boolean).join('>'), fit: false, key: bk + '|' + pins.length + '|' + xs.length + '|' + st.q + st.show + st.day + st.tag + Object.keys(TAGS.items).length + FAV.size + VISITED.size });
+  w.setPicked(st.picked || '');
+  renderList(rows);
+}
+
+function globalHits() {
+  const q = st.q.trim().toLowerCase(), out = [];
+  const src = st.show === 'ba' ? D.ba.circles : D.ba.circles.concat(D.all.circles);
+  const hit = (xs) => xs.some((x) => x && String(x).toLowerCase().includes(q));
+  for (const c of src) {
+    const l = c.l || 'd1-e123', key = keyOfCircle(c, l);
+    if (st.show === 'saved' && !isFav(key) && !tagIds(key).length && !isVisited(key)) continue;
+    if (st.tag && !tagIds(key).includes(st.tag)) continue;
+    if (!c.p || !hit([c.s, c.n, c.ne, c.w, c.we, c.x && c.x.h, c.g, c.wc && String(c.wc)])) continue;
+    out.push({ day: +l.slice(1, l.indexOf('-')), lid: l, s: c.s, n: st.en ? (c.ne || c.n) : c.n, key });
+  }
+  return out;
+}
+
+const dots = (k) => tagIds(k).map((t) => `<i class="dot" style="background:${esc(TAGS.defs[t].color)}" title="${esc(TAGS.defs[t].name)}"></i>`).join('');
+
+function renderList(rows) {
+  const L = $('#list');
+  if (st.q.trim()) {
+    const hs = globalHits().sort((a, b) => (a.day - b.day) || a.s.localeCompare(b.s, 'ja'));
+    L.innerHTML = hs.slice(0, 400).map((r) => `<div class="row${r.s === st.picked && r.day === st.day ? ' sel' : ''}" data-s="${esc(r.s)}" data-day="${r.day}" data-lid="${esc(r.lid)}"><span class="sp">D${r.day} ${esc(r.s)}</span><span class="nm">${dots(r.key)}${esc(r.n)}</span><span class="chk${isVisited(r.key) ? ' on' : ''}" data-v="${esc(r.key)}" title="Visited">✓</span><span class="star${isFav(r.key) ? ' on' : ''}" data-h="${esc(r.key)}">★</span></div>`).join('') + (hs.length > 400 ? `<div class="row"><small>${hs.length - 400} more — narrow the search</small></div>` : '') || '<div class="row"><small>Nothing matches.</small></div>';
+    return;
+  }
+  const show = rows.slice().sort((a, b) => a.s.localeCompare(b.s, 'ja')).slice(0, 400);
+  L.innerHTML = show.map((r) => {
+    const k = r.key;
+    return `<div class="row${r.s === st.picked ? ' sel' : ''}" data-s="${esc(r.s)}"><span class="sp">${esc(r.s)}</span><span class="nm">${dots(k)}${esc(r.n)}</span><span class="chk${isVisited(k) ? ' on' : ''}" data-v="${esc(k)}" title="Visited">✓</span><span class="star${isFav(k) ? ' on' : ''}" data-h="${esc(k)}">★</span></div>`;
+  }).join('') + (rows.length > 400 ? `<div class="row"><small>${rows.length - 400} more — search to narrow</small></div>` : '') || '<div class="row"><small>Nothing matches.</small></div>';
+}
+
+window.onMapMessage = (m) => {
+  if (typeof m === 'string') pick(m === st.picked ? '' : m);
+  else if (m && m.area) {
+    const [k, v] = [m.area.slice(0, m.area.indexOf(':')), m.area.slice(m.area.indexOf(':') + 1)];
+    if (k === 'g') { st.genre = v; st.sub = ''; }
+    else if (k === 's') st.sub = st.sub === v ? '' : v;
+    fillGenres(); refresh();
+  }
+};
+
+function pick(s) {
+  st.picked = s;
+  const w = map.contentWindow;
+  w.setPicked && w.setPicked(s || '');
+  if (s && w.focusPoint) w.focusPoint(s);
+  showDetail(s);
+  document.querySelectorAll('#list .row').forEach((r) => r.classList.toggle('sel', r.dataset.s === s));
+}
+
+function showDetail(s) {
+  const d = $('#detail'); if (!s) { d.style.display = 'none'; return; }
+  const row = circlesForDay(st.day, 'all').find((r) => r.s === s && r.lid === st.lid);
+  if (!row) { d.style.display = 'none'; return; }
+  const a = row.all || {}, k = row.key;
+  let h = `<span class="x" onclick="pick('')">✕</span><h3>${esc(row.n)}</h3>`;
+  h += `<div>${esc(s)} · ${esc(hallName(row.lid))}</div>`;
+  h += `<div class="actions"><button class="b${isFav(k) ? ' on' : ''}" data-h="${esc(k)}">${isFav(k) ? '★ Favorited' : '☆ Favorite'}</button><button class="b${isVisited(k) ? ' on' : ''}" data-v="${esc(k)}">${isVisited(k) ? '✓ Visited' : 'Mark Visited'}</button></div>`;
+  h += '<div class="k">Tags (saved in browser)</div>' + (tagList().map(([id, t]) => `<span class="chip${tagIds(k).includes(id) ? ' on' : ''}" data-tag="${id}" data-k="${esc(k)}"><i class="dot" style="background:${esc(t.color)};margin:0"></i>${esc(t.name)}</span>`).join('') || '<small>No tags yet — click 🏷 Tags above to create one.</small>');
+  if (a.g) h += `<div class="k">Genre</div><div>${esc(a.g)}</div>`;
+  if (a.w || a.we) h += `<div class="k">Pen Name</div><div>${esc(st.en ? (a.we || a.w) : a.w)}</div>`;
+  if (a.x && a.x.h) h += `<div class="k">X</div><a target="_blank" rel="noopener" href="https://x.com/${encodeURIComponent(a.x.h)}">@${esc(a.x.h)}</a>`;
+  const items = (st.en ? a.be : a.b) || a.b || [];
+  if (items.length) h += `<div class="k">Catalog Items</div>` + items.map((b) => `<div>• ${esc(Array.isArray(b) ? b[0] : b)}</div>`).join('');
+  d.innerHTML = h; d.style.display = 'block';
+}
+
+function renderCirclesTab() {
+  const A = $('#circles');
+  const rows = st.q.trim()
+    ? globalHits().sort((a, b) => (a.day - b.day) || a.s.localeCompare(b.s, 'ja'))
+    : circlesForDay(st.day, st.show).filter((r) => r.lid === st.lid && match(r)).sort((a, b) => a.s.localeCompare(b.s, 'ja'));
+  A.innerHTML = rows.slice(0, 500).map((r) => {
+    const a = r.all || {}, pen = st.en ? (a.we || a.w || '') : (a.w || ''), handle = a.x && a.x.h ? '@' + a.x.h : '';
+    const sub = [pen, handle, a.g].filter(Boolean).join(' · ');
+    const dNum = r.day || st.day;
+    return `<div class="row" data-day="${dNum}" data-lid="${esc(r.lid)}" data-s="${esc(r.s)}"><span class="sp">D${dNum} ${esc(r.s)}</span><span class="nm">${dots(r.key)}${esc(r.n)}${sub ? '<br><small>' + esc(sub) + '</small>' : ''}</span><span class="chk${isVisited(r.key) ? ' on' : ''}" data-v="${esc(r.key)}">✓</span><span class="star${isFav(r.key) ? ' on' : ''}" data-h="${esc(r.key)}">★</span></div>`;
+  }).join('') + (rows.length > 500 ? `<div class="row"><small>${rows.length - 500} more — narrow your search or filters</small></div>` : '') || '<div class="row"><small>Nothing matches.</small></div>';
+}
+
+function setTab(t) {
+  st.tab = t;
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
+  $('#mapv').style.display = $('#list').style.display = t === 'map' ? '' : 'none';
+  $('#circles').style.display = t === 'list' ? 'block' : 'none';
+  refresh();
+}
+function refresh() { st.tab === 'map' ? drawMap() : renderCirclesTab(); }
+
+function fillTags() {
+  const el = $('#tag');
+  el.innerHTML = '<option value="">All tags</option>' + tagList().map(([id, t]) => `<option value="${id}">${esc(t.name)}</option>`).join('');
+  el.value = tagList().some(([id]) => id === st.tag) ? st.tag : (st.tag = '');
+}
+const PAL = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#3b82f6', '#8b5cf6', '#ec4899'];
+function openTagMan() {
+  const m = $('#tman'); m.style.display = 'flex';
+  m.firstElementChild.innerHTML = '<b>Tags & Browser Storage</b><p style="color:var(--mut);font-size:12px;margin:4px 0 10px">Tags, favorites, and visited marks are saved only in this browser.</p>'
+    + tagList().map(([id, t]) => `<div class="tr" data-id="${id}"><input type="color" value="${esc(t.color)}" data-f="color"><input type="text" value="${esc(t.name)}" data-f="name"><button class="b" data-f="del">Delete</button></div>`).join('')
+    + `<div class="tr"><input type="text" id="newtag" placeholder="New tag name"><button class="b" data-f="add">Add</button></div>`
+    + `<hr style="border:0;border-top:1px solid var(--line);margin:12px 0">`
+    + `<div class="tr"><button class="b" data-f="export">Export Backup</button><label class="b" style="display:inline-block">Import Backup<input type="file" id="imp" accept="application/json" style="display:none"></label><button class="b" data-f="clear" style="color:#d33">Clear All</button></div>`
+    + `<p style="text-align:right;margin-bottom:0"><button class="b on" data-f="close">Done</button></p>`;
+}
+
+$('#tman').addEventListener('change', (e) => {
+  if (e.target.id === 'imp') {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const d = JSON.parse(String(reader.result || '{}'));
+        if (Array.isArray(d.favs)) { d.favs.forEach((x) => FAV.add(String(x))); persistFavs(); }
+        if (Array.isArray(d.visited)) { d.visited.forEach((x) => VISITED.add(String(x))); persistVisited(); }
+        if (d.tags && typeof d.tags === 'object') {
+          Object.assign(TAGS.defs, d.tags.defs || {});
+          for (const [k, arr] of Object.entries(d.tags.items || {})) {
+            if (Array.isArray(arr)) TAGS.items[k] = [...new Set([...(TAGS.items[k] || []), ...arr])];
+          }
+          persistTags();
+        }
+        openTagMan(); refresh(); msg('Imported backup.');
+      } catch (err) { alert('Invalid backup file.'); }
+    };
+    reader.readAsText(f);
+    return;
+  }
+  const r = e.target.closest('.tr[data-id]'); if (!r) return;
+  const id = r.dataset.id, cur = TAGS.defs[id]; if (!cur) return;
+  const v = e.target.value; if (!v.trim()) return;
+  cur[e.target.dataset.f] = v.trim();
+  persistTags(); refresh();
+});
+
+$('#tman').addEventListener('click', (e) => {
+  const f = e.target.dataset.f;
+  if (!f) { if (e.target.id === 'tman') e.target.style.display = 'none'; return; }
+  if (f === 'close') $('#tman').style.display = 'none';
+  else if (f === 'add') {
+    const n = $('#newtag').value.trim(); if (!n) return;
+    const id = Math.random().toString(16).slice(2, 10);
+    TAGS.defs[id] = { name: n.slice(0, 40), color: PAL[tagList().length % PAL.length], order: tagList().length + 1 };
+    persistTags(); openTagMan();
+  } else if (f === 'del') {
+    const id = e.target.closest('.tr').dataset.id, cur = TAGS.defs[id];
+    if (cur && confirm('Delete the tag "' + cur.name + '"?')) {
+      delete TAGS.defs[id];
+      for (const k of Object.keys(TAGS.items)) {
+        TAGS.items[k] = TAGS.items[k].filter((x) => x !== id);
+        if (!TAGS.items[k].length) delete TAGS.items[k];
+      }
+      persistTags(); openTagMan(); refresh();
+    }
+  } else if (f === 'export') {
+    const blob = new Blob([JSON.stringify({ favs: [...FAV], visited: [...VISITED], tags: TAGS }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'c109-saved.json'; a.click();
+  } else if (f === 'clear') {
+    if (confirm('Clear all saved favorites, tags, and visited marks in this browser?')) {
+      FAV.clear(); VISITED.clear(); TAGS = { defs: {}, items: {} };
+      persistFavs(); persistVisited(); persistTags(); openTagMan(); refresh();
+    }
+  }
+});
+
+$('#tags').onclick = openTagMan;
+$('#tag').onchange = (e) => { st.tag = e.target.value; refresh(); };
+$('#tabs').onclick = (e) => e.target.dataset.t && setTab(e.target.dataset.t);
+$('#days').onclick = (e) => {
+  const d = +e.target.dataset.d; if (!d) return;
+  st.day = d; st.picked = ''; st.genre = ''; st.sub = '';
+  document.querySelectorAll('#days button').forEach((b) => b.classList.toggle('on', +b.dataset.d === d));
+  fillHalls(); fillGenres(); showDetail(''); refresh();
+};
+$('#show').onclick = (e) => {
+  const s = e.target.dataset.s; if (!s) return;
+  st.show = s;
+  document.querySelectorAll('#show button').forEach((b) => b.classList.toggle('on', b.dataset.s === s));
+  showDetail(''); refresh();
+};
+$('#hall').onchange = (e) => { st.lid = e.target.value; st.picked = ''; st.genre = ''; st.sub = ''; fillGenres(); showDetail(''); refresh(); };
+$('#genre').onchange = (e) => { st.genre = e.target.value; st.sub = ''; fillSubs(); refresh(); };
+$('#sub').onchange = (e) => { st.sub = e.target.value; refresh(); };
+$('#q').oninput = (e) => { st.q = e.target.value; refresh(); };
+$('#en').onclick = () => { st.en = !st.en; saveLS(LS.en, st.en); $('#en').textContent = st.en ? 'EN' : 'JA'; fillGenres(); refresh(); if (st.picked) showDetail(st.picked); };
+
+document.addEventListener('click', (e) => {
+  const ch = e.target.closest('.chip[data-tag]'); if (ch) { toggleTag(ch.dataset.k, ch.dataset.tag); e.stopPropagation(); return; }
+  const fv = e.target.closest('[data-h]'); if (fv) { toggleFav(fv.dataset.h); e.stopPropagation(); return; }
+  const vs = e.target.closest('[data-v]'); if (vs) { toggleVisited(vs.dataset.v); e.stopPropagation(); return; }
+  const r = e.target.closest('.row[data-s]'); if (!r) return;
+  if (r.dataset.day) {
+    st.day = +r.dataset.day;
+    document.querySelectorAll('#days button').forEach((b) => b.classList.toggle('on', +b.dataset.d === st.day));
+    fillHalls(); st.lid = r.dataset.lid || st.lid; st.picked = ''; st.genre = ''; st.sub = ''; fillGenres();
+    $('#hall').value = st.lid; st.picked = r.dataset.s; setTab('map'); setTimeout(() => pick(r.dataset.s), 200);
+    return;
+  }
+  pick(r.dataset.s);
+});
+
+async function load() {
+  const json = (n) => fetch('data/' + n).then((r) => { if (!r.ok) throw new Error(n + ' ' + r.status); return r.json(); });
+  try {
+    const [pins, areas, fix, all, ba] = await Promise.all([
+      json('pinmaps.json'), json('map_areas.json'), json('pin_fix.json'), json('all_circles.json'), json('ba_circles.json')
+    ]);
+    const d2 = pins['d2-s12'];
+    if (d2) for (const d of ['d1-s12', 'd3-s12']) if (!pins[d]) pins[d] = { ...d2, pins: {} };
+    D = { pins, areas, fix, all, ba };
+    fillTags(); fillHalls(); fillGenres(); msg('');
+    if (map.contentWindow && map.contentWindow.setMap) drawMap();
+    else map.addEventListener('load', drawMap, { once: true });
+  } catch (e) {
+    msg('Failed to load map data: ' + e.message);
+  }
+}
+load();
+</script></body></html>

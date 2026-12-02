@@ -1,0 +1,622 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=14">
+<style>
+  html,body{margin:0;background:#eef3fb;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{overflow:auto}
+  /* fill the height and scroll sideways (East 1–3 is ~3.4:1); a tall map just fits */
+  svg{height:calc(100vh - 6px);width:auto;max-width:none;display:block;overflow:visible;padding:0 16px}
+  .pin{cursor:pointer}
+  /* detail follows zoom (data-lod, set in size()) */
+  body[data-lod="0"] .area-lbl, body:not([data-lod="0"]) .cat-lbl { display:none }
+  body[data-lod="0"] .bc, body:not([data-lod="2"]) .nm, body:not([data-lod="2"]) text.band-label { display:none }
+  .xg, .lblg, .cutg, .boxg { pointer-events:none }
+  body:not([data-deep="1"]) .xg text { display:none }   /* the other circles' labels: only close up (they sit side by side) */
+  .xp.on circle { stroke:#ec407a; stroke-width:2.5 }
+</style></head><body><div id="m"></div>
+<script>
+// browser shim: the page talks to the host through webkit.messageHandlers.pick; here that is a call on the parent page
+window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.onMapMessage && parent.onMapMessage(m); } catch (e) {} } } } };
+</script>
+<script>
+  const PT = {};   // -perfMap: slowest run of each step, reported every 2 s
+  const timed = (k, f) => !window.PERF ? f : function () { const t = performance.now(); try { return f.apply(this, arguments); } finally { const d = performance.now() - t; PT[k] = Math.max(PT[k] || 0, d); } };
+  if (window.PERF) setInterval(() => { const ks = Object.keys(PT).filter((k) => PT[k] > 4); if (ks.length) { try { window.webkit.messageHandlers.pick.postMessage({ perf: ks.map((k) => k + ' ' + PT[k].toFixed(0) + 'ms').join(', ') }); } catch (e) {} } for (const k in PT) delete PT[k]; }, 2000);
+  window.onerror = (m, s, l, c) => { try { window.webkit.messageHandlers.pick.postMessage({ err: m + ' @' + l + ':' + c }); } catch (e) {} };
+  const NS = 'http://www.w3.org/2000/svg';
+  const FILL = ['#1b2a6b', '#b0703c', '#9aa5b1', '#e8a400'];
+  let svg = null, bandG, tint, xg, g, cg, lblG, box = {}, cats = {};
+  let lastSel = '';
+  let X = [], XC = '', XF = false, XFav = [], xon = null, pickedS = '', scaleNow = 1, sizeScale = 1, holdZoom = 8, lastPins = [], first = true, bandsKey = null;   // sizeScale: how far text, dots and cuts are held at one size on screen: up to 8x zoom, then they grow with the map
+  const xEl = new Map();   // booth -> its dot, only for the ones in or near view
+  let isl = [], colKey = '', colYs = new Map();
+  const CUT_MIN = 2, CUT_MAX = 1500, CUT_PX = 30;   // cuts from this zoom on; at most this many frames (never fewer than the booths in view); every cut is CUT_PX tall on screen at any zoom, like the dots and names
+  let CU = [];   // the booths a picked genre hides: [booth, x, y, cut]
+  const cutEl = new Map(), cutBad = new Set();   // booth -> its cut picture beside the dot (zoomed in, near the middle of the view, at most 48)
+  function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; }
+  window.setMap = (html, words) => {
+    const m = document.getElementById('m'); m.innerHTML = html; svg = m.querySelector('svg');
+    for (const [a, b] of words) for (const t of svg.querySelectorAll('text')) if (t.textContent.includes(a)) t.textContent = t.textContent.split(a).join(b);
+    bandG = el('g', {}, svg); tint = el('g', {}, svg);   // the genre areas; soft areas
+    cg = el('g', { class: 'cutg' }, svg); xg = el('g', { class: 'xg' }, svg); g = el('g', {}, svg); cutEl.clear(); cutBad.clear(); lblG = el('g', { class: 'lblg' }, svg);   // others, yours, area names on top
+    // block letter -> the box of its island: the island rects drawn just before its label, plus the label
+    box = {};
+    let rects = [];
+    for (const e of svg.children) {
+      if (e.tagName === 'rect' && e.getAttribute('fill') === '#cfe3f7') rects.push(e);
+      else if (e.tagName === 'text' && e.classList.contains('isle-label')) {
+        const k = e.textContent.trim(), x = +e.getAttribute('x'), y = +e.getAttribute('y');
+        const mine = rects.filter((r) => Math.abs(+r.getAttribute('x') + +r.getAttribute('width') / 2 - x) < 15);
+        if (mine.length && !box[k]) box[k] = { x, y0: Math.min(y - 16, ...mine.map((r) => +r.getAttribute('y'))),
+          y1: Math.max(y + 6, ...mine.map((r) => +r.getAttribute('y') + +r.getAttribute('height'))) };
+        rects = [];
+      }
+    }
+    isl = [...svg.querySelectorAll('rect')].filter((r) => r.getAttribute('fill') === '#cfe3f7').map((r, i) => ({ i, x: +r.getAttribute('x'), y: +r.getAttribute('y'), w: +r.getAttribute('width'), h: +r.getAttribute('height') }));   // the tables, for which side a cut goes
+    for (const r of svg.querySelectorAll('rect[fill="#d9dee8"]')) { r.style.pointerEvents = 'none'; svg.insertBefore(r, svg.firstChild); }   // the restroom boxes sit behind the row letters and everything else
+    X = []; xEl.clear(); xon = null; lastPins = []; first = true; bandsKey = null; pickedS = '';
+    boxOn = false; boxPts = []; boxG = null;   // a new hall: no box, and the tool off
+    window.scrollTo(0, 0);
+  };
+  // a darker shade of a colour, for outlines and pattern lines
+  const shade = (hex, f) => { const n = parseInt(hex.slice(1), 16); const c = (v) => Math.round(v * f).toString(16).padStart(2, '0');
+    return '#' + c(n >> 16 & 255) + c(n >> 8 & 255) + c(n & 255); };
+  let patN = 0, defs = null;
+  // a pattern over an area's colour, so neighbours with similar colours still look different
+  function pattern(kind, color) {
+    if (!kind) return null;
+    if (!defs || !defs.isConnected) defs = el('defs', {}, bandG);
+    const id = 'pt' + (patN++), line = shade(color, 0.55);
+    const p = el('pattern', { id, patternUnits: 'userSpaceOnUse', width: 8, height: 8 }, defs);
+    const L = (a) => el('path', Object.assign({ stroke: line, 'stroke-width': 1.4, fill: 'none', 'stroke-opacity': 0.75 }, a), p);
+    if (kind === 'diag') L({ d: 'M-2,2 l4,-4 M0,8 l8,-8 M6,10 l4,-4' });
+    else if (kind === 'rdiag') L({ d: 'M-2,6 l4,4 M0,0 l8,8 M6,-2 l4,4' });
+    else if (kind === 'cross') L({ d: 'M0,8 l8,-8 M0,0 l8,8' });
+    else if (kind === 'vert') L({ d: 'M2,0 v8 M6,0 v8' });
+    else if (kind === 'horiz') L({ d: 'M0,2 h8 M0,6 h8' });
+    else if (kind === 'zig') L({ d: 'M0,6 l2,-4 l2,4 l2,-4 l2,4' });
+    else if (kind === 'dots') { el('circle', { cx: 2, cy: 2, r: 1.3, fill: line, 'fill-opacity': 0.8 }, p); el('circle', { cx: 6, cy: 6, r: 1.3, fill: line, 'fill-opacity': 0.8 }, p); }
+    return `url(#${id})`;
+  }
+  // a character's picture as a fill: decoded once per picture, cropped to each area around the face
+  const picIds = {};
+  let hiOn = false;   // zoomed in far enough that every area shows its high-res picture
+  function picture(src, hi, big) {
+    if (!src) return null;
+    if (hi && (big || hiOn)) src = hi;
+    if (picIds[src] && document.getElementById(picIds[src])) return `url(#${picIds[src]})`;
+    if (!defs || !defs.isConnected) defs = el('defs', {}, bandG);
+    const id = 'pic' + (patN++);
+    const p = el('pattern', { id, patternUnits: 'objectBoundingBox', width: 1, height: 1, viewBox: '0 0 200 226', preserveAspectRatio: 'xMidYMid slice' }, defs);
+    const im = el('image', { x: 0, y: 0, width: 200, height: 226, preserveAspectRatio: 'xMidYMid slice' }, p);
+    im.setAttribute('href', src);
+    if (hi && src !== hi) im.dataset.hi = hi;   // swapped for the high-res one when you zoom in
+    picIds[src] = id;
+    return `url(#${id})`;
+  }
+  // one area's rectangles, after your hand edits: booths you moved out are cut from it, booths you moved in are added
+  function edited(rects, cut, add) {
+    let out = rects.map((r) => r.slice());
+    for (const c of cut || []) {
+      const nx = [];
+      for (const r of out) {
+        const x0 = Math.max(r[0], c[0]), y0 = Math.max(r[1], c[1]), x1 = Math.min(r[0] + r[2], c[0] + c[2]), y1 = Math.min(r[1] + r[3], c[1] + c[3]);
+        if (x1 - x0 < 0.5 || y1 - y0 < 0.5) { nx.push(r); continue; }
+        if (y0 - r[1] > 0.5) nx.push([r[0], r[1], r[2], y0 - r[1]]);
+        if (r[1] + r[3] - y1 > 0.5) nx.push([r[0], y1, r[2], r[1] + r[3] - y1]);
+        if (x0 - r[0] > 0.5) nx.push([r[0], y0, x0 - r[0], y1 - y0]);
+        if (r[0] + r[2] - x1 > 0.5) nx.push([x1, y0, r[0] + r[2] - x1, y1 - y0]);
+      }
+      out = nx;
+    }
+    return out.concat((add || []).map((r) => r.slice()));
+  }
+  // padded rectangles of ONE area -> the same rectangles plus bridges over the small gaps between neighbours (same area = joined)
+  // (a bridge that would run over another area's rectangles is dropped: only a gap with nothing of anyone else's in it is joined)
+  function joined(P, gap, avoid) {
+    const out = P.map((r) => r.slice());
+    const blocked = (r) => (avoid || []).some((o) => Math.min(r[0] + r[2], o[0] + o[2]) - Math.max(r[0], o[0]) > 1 && Math.min(r[1] + r[3], o[1] + o[3]) - Math.max(r[1], o[1]) > 1);
+    for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
+      const a = P[i], b = P[j];
+      const ox = Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]), oy = Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]);
+      const gx = Math.max(a[0], b[0]) - Math.min(a[0] + a[2], b[0] + b[2]), gy = Math.max(a[1], b[1]) - Math.min(a[1] + a[3], b[1] + b[3]);
+      let br = null;
+      if (oy > 2 && gx > 0 && gx <= gap) br = [Math.min(a[0] + a[2], b[0] + b[2]), Math.max(a[1], b[1]), gx, oy];
+      else if (ox > 2 && gy > 0 && gy <= gap) br = [Math.max(a[0], b[0]), Math.min(a[1] + a[3], b[1] + b[3]), ox, gy];
+      if (br && !blocked(br)) out.push(br);
+    }
+    return out;
+  }
+  // a genre's islands: neighbouring columns of the same height become one run
+  function runsOf(b) {
+    const bs = (b.blocks || []).map((k) => box[k]).filter(Boolean).sort((p, q) => p.x - q.x || p.y0 - q.y0), runs = [];
+    for (const p of bs) {
+      const r = runs.find((r) => Math.abs(p.x - r.x1) <= 45 && Math.abs(p.y0 - r.y0) < 20 && Math.abs(p.y1 - r.y1) < 50);
+      if (r) { r.x1 = p.x; r.y0 = Math.min(r.y0, p.y0); r.y1 = Math.max(r.y1, p.y1); } else runs.push({ x0: p.x, x1: p.x, y0: p.y0, y1: p.y1 });
+    }
+    return runs;
+  }
+  // one outline round the union of the rectangles (no lines where two of them meet)
+  function outline(R) {
+    const xs = [...new Set(R.flatMap((r) => [r[0], r[0] + r[2]]))].sort((p, q) => p - q), ys = [...new Set(R.flatMap((r) => [r[1], r[1] + r[3]]))].sort((p, q) => p - q);
+    const xi = new Map(xs.map((v, i) => [v, i])), yi = new Map(ys.map((v, i) => [v, i]));
+    const W = xs.length - 1, H = ys.length - 1, occ = Array.from({ length: W }, () => new Uint8Array(H));
+    for (const r of R) for (let i = xi.get(r[0]); i < xi.get(r[0] + r[2]); i++) for (let j = yi.get(r[1]); j < yi.get(r[1] + r[3]); j++) occ[i][j] = 1;
+    const at = (i, j) => i >= 0 && j >= 0 && i < W && j < H && occ[i][j];
+    let d = '';
+    for (let j = 0; j <= H; j++) for (const up of [0, 1]) {   // horizontal edges on line j: filled below (up=0) or above (up=1) only
+      let i = 0;
+      while (i < W) {
+        if (!(up ? at(i, j - 1) && !at(i, j) : at(i, j) && !at(i, j - 1))) { i++; continue; }
+        let k = i; while (k + 1 < W && (up ? at(k + 1, j - 1) && !at(k + 1, j) : at(k + 1, j) && !at(k + 1, j - 1))) k++;
+        d += `M${xs[i]} ${ys[j]}H${xs[k + 1]}`; i = k + 1;
+      }
+    }
+    for (let i = 0; i <= W; i++) for (const left of [0, 1]) {
+      let j = 0;
+      while (j < H) {
+        if (!(left ? at(i - 1, j) && !at(i, j) : at(i, j) && !at(i - 1, j))) { j++; continue; }
+        let k = j; while (k + 1 < H && (left ? at(i - 1, k + 1) && !at(i, k + 1) : at(i, k + 1) && !at(i - 1, k + 1))) k++;
+        d += `M${xs[i]} ${ys[j]}V${ys[k + 1]}`; j = k + 1;
+      }
+    }
+    return d;
+  }
+  // two characters half and half (left half of one picture, right half of the other)
+  function pictureTwo(a, b) {
+    if (!a || !b) return picture(a || b, '', false);
+    const key = a + '|' + b;
+    if (picIds[key] && document.getElementById(picIds[key])) return `url(#${picIds[key]})`;
+    if (!defs || !defs.isConnected) defs = el('defs', {}, bandG);
+    const id = 'pic' + (patN++);
+    const p = el('pattern', { id, patternUnits: 'objectBoundingBox', width: 1, height: 1, viewBox: '0 0 200 226', preserveAspectRatio: 'xMidYMid slice' }, defs);
+    [[a, 0], [b, 100]].forEach(([src, x]) => { const im = el('image', { x, y: 0, width: 100, height: 226, preserveAspectRatio: 'xMidYMid slice' }, p); im.setAttribute('href', src); });
+    picIds[key] = id;
+    return `url(#${id})`;
+  }
+  function drawBands(bands) {
+    bandG.textContent = ''; lblG.textContent = ''; cats = {}; defs = null; patN = 0;
+    // one sub-genre can have several patches in the data (hololive has a dozen); drawn apart, each gets its own fill and outline, and where two touch the outline doubles back on itself. Same label and colour: one area.
+    if (bands) {
+      const seen = new Map(), out = [];
+      for (const b of bands) {
+        if ((b.tap || '').startsWith('g:') || !(b.rects || []).length) { out.push(b); continue; }
+        const k = (b.tap || '') + '|' + b.label + '|' + b.color + '|' + (b.img || '') + '|' + (b.img2 || ''), m = seen.get(k);
+        if (!m) { const c = Object.assign({}, b, { rects: edited(b.rects, b.cut, b.add), add: [], cut: (b.cut || []).slice(), avoid: (b.avoid || []).slice() }); seen.set(k, c); out.push(c); continue; }
+        m.rects = m.rects.concat(edited(b.rects, b.cut, b.add)); m.cut = m.cut.concat(b.cut || []); m.avoid = m.avoid.concat(b.avoid || []);
+      }
+      bands = out;
+    }
+    // every area's own rectangles first, so a bridge can be kept off the other areas
+    const isGenre = (b) => (b.tap || '').startsWith('g:');   // a genre's area is its islands; a sub-genre's is its own rectangles
+    const own = (bands || []).map((b) => isGenre(b) ? edited(runsOf(b).map((r) => [r.x0 - 10, r.y0, r.x1 - r.x0 + 20, r.y1 - r.y0]), b.cut, b.add) : edited(b.rects || [], b.cut, b.add));
+    for (const [bi, b] of (bands || []).entries()) {
+      const avoid = own.flatMap((o, j) => j === bi ? [] : o);
+      if (!isGenre(b)) {   // a sub-genre area: its own island segments, labelled on the tallest
+        const rs = edited(b.rects || [], b.cut, b.add);
+        if (!rs.length) continue;
+        const pat = pattern(b.pat, b.color), edge = shade(b.color, 0.7);
+        const pd = b.pad || [4, 2], P = edited(rs.map(([x, y, w, h]) => [x - pd[0], y - pd[1], w + 2 * pd[0], h + 2 * pd[1]]), b.cut, []), J = edited(joined(P, 24, avoid.concat(b.avoid || [])), b.cut, []);   // a booth you moved out stays a hole, even though its neighbours' padding and the bridges would fill it
+        // one fill for the whole area: drawn solid inside a group that carries the opacity, so touching pieces never show a seam or a darker overlap
+        if (window.PERF && b.avoid) { let bad = 0; for (const f of b.avoid) for (const r of J) if (Math.min(f[0] + f[2], r[0] + r[2]) - Math.max(f[0], r[0]) > 0.3 && Math.min(f[1] + f[3], r[1] + r[3]) - Math.max(f[1], r[1]) > 0.3) bad++; try { window.webkit.messageHandlers.pick.postMessage({ perf: 'bandcheck ' + b.label + ' rects ' + J.length + ' foreign-overlaps ' + bad }); } catch (e) {} }
+        const fg = el('g', { opacity: b.img ? 0.22 : 0.32 }, bandG);
+        for (const [X, Y, W, H] of J) el('rect', { class: 'area', x: X, y: Y, width: W, height: H, fill: b.color }, fg);
+        for (const [X, Y, W, H] of P) {
+          // a big area (most of an island side) gets the high-res picture straight away
+          const pic = b.img2 ? pictureTwo(b.img, b.img2) : picture(b.img, b.imgHi, W * H > 2600);
+          if (pic) el('rect', { x: X, y: Y, width: W, height: H, fill: pic, opacity: 0.5, rx: 3 }, bandG);   // the character's picture, faint
+          if (pat) el('rect', { x: X, y: Y, width: W, height: H, fill: pat, rx: 3 }, bandG);
+        }
+        // outline round the whole joined area: a darker edge with a thin white line under it so neighbours separate (same width on screen at any zoom: size() rescales)
+        const od = outline(J);
+        el('path', { class: 'ol', 'data-w': 4.2, d: od, fill: 'none', stroke: '#fff', 'stroke-width': 4.2 / Math.max(scaleNow, 1), 'stroke-opacity': 0.85, 'stroke-linejoin': 'round' }, bandG);
+        el('path', { class: 'ol', 'data-w': 2.2, d: od, fill: 'none', stroke: edge, 'stroke-width': 2.2 / Math.max(scaleNow, 1), 'stroke-linejoin': 'round' }, bandG);
+        const [x, y, w, h] = rs.reduce((a, c) => c[3] > a[3] ? c : a);
+        const t = el('text', { class: 'area-lbl', 'font-weight': 800, fill: b.color, 'text-anchor': 'middle', 'dominant-baseline': 'central',
+          'font-family': '-apple-system', stroke: '#fff', 'stroke-linejoin': 'round', 'paint-order': 'stroke' }, lblG);
+        t.setAttribute('transform', `translate(${x + w / 2} ${y + h / 2}) rotate(-90)`);
+        // "Trinity · Mari, Natsu": the school alone, then with one character, then in full, as you zoom in
+        const [cat, who = ''] = b.label.split(' · '), firstWho = who.split(/[,、・]\s*/)[0];
+        Object.assign(t.dataset, { full: b.label, mid: firstWho ? cat + ' · ' + firstWho : cat, pri: h, tap: b.tap || '' });
+        t.textContent = b.label;
+        const k = cats[cat] ||= { color: b.color, rects: [], tap: b.tap || '' };
+        k.rects.push(...rs);
+        continue;
+      }
+      // neighbouring columns of the same height become one band
+      const runs = runsOf(b);
+      if (!runs.length && !(b.add || []).length) continue;
+      // the genre's runs, any left over from hand edits, and the bridges between runs that sit side by side: one shape, one outline
+      const GP = edited(runs.map((r) => [r.x0 - 19, r.y0 - 6, r.x1 - r.x0 + 38, r.y1 - r.y0 + 10]), b.cut, b.add), GJ = edited(joined(GP, 50, avoid), b.cut, []);
+      const gf = el('g', { opacity: 0.17 }, bandG);
+      for (const [X, Y, W, H] of GJ) el('rect', { class: 'area', x: X, y: Y, width: W, height: H, fill: b.color }, gf);
+      el('path', { class: 'ol', 'data-w': 2, d: outline(GJ), fill: 'none', stroke: b.color, 'stroke-width': 2 / Math.max(scaleNow, 1), 'stroke-opacity': 0.7, 'stroke-linejoin': 'round' }, bandG);
+      if (!runs.length) continue;
+      const r = runs.reduce((a, c) => (c.x1 - c.x0) * (c.y1 - c.y0) > (a.x1 - a.x0) * (a.y1 - a.y0) ? c : a);
+      const w = r.x1 - r.x0 + 38, cx = (r.x0 + r.x1) / 2;
+      const t = el('text', { class: 'gen-lbl', 'font-size': w > 200 ? 18 : 13, 'font-weight': 800, fill: b.color, 'text-anchor': 'middle', 'font-family': '-apple-system',
+        stroke: '#fff', 'stroke-width': 4, 'paint-order': 'stroke', opacity: 0.95 }, lblG);
+      Object.assign(t.dataset, { fs: w > 200 ? 18 : 13, pri: 100000, tap: b.tap || '' });
+      if (w > 200) { t.setAttribute('x', cx); t.setAttribute('y', r.y0 + 24); }
+      else { t.setAttribute('transform', `translate(${cx + 5} ${(r.y0 + r.y1) / 2}) rotate(-90)`); }
+      t.textContent = b.label;
+    }
+    // zoomed out: one label per sub-genre, where most of it is
+    for (const [cat, k] of Object.entries(cats)) {
+      const rs = k.rects.slice().sort((a, b) => a[0] - b[0]), half = rs.reduce((n, r) => n + r[3], 0) / 2;
+      let acc = 0, mx = rs[0][0]; for (const r of rs) { acc += r[3]; if (acc >= half) { mx = r[0]; break; } }
+      // the biggest connected stretch of that column (not the middle of its whole extent, which can sit on another area's booths)
+      const all = rs.filter((r) => r[0] === mx).sort((a, b) => a[1] - b[1]), runs = [];
+      for (const r of all) { const l = runs[runs.length - 1]; if (l && r[1] - l.y1 <= 12) { l.y1 = Math.max(l.y1, r[1] + r[3]); l.h += r[3]; } else runs.push({ y0: r[1], y1: r[1] + r[3], h: r[3] }); }
+      const best = runs.reduce((a, c) => c.h > a.h ? c : a), col = all, y0 = best.y0, y1 = best.y1;
+      const t = el('text', { class: 'cat-lbl', 'font-weight': 800, fill: k.color, 'text-anchor': 'middle', 'dominant-baseline': 'central',
+        'font-family': '-apple-system', stroke: '#fff', 'paint-order': 'stroke' }, lblG);
+      t.setAttribute('transform', `translate(${mx + col[0][2] / 2} ${(y0 + y1) / 2}) rotate(-90)`);
+      t.textContent = cat; t.dataset.pri = half * 2; t.dataset.tap = k.tap;
+    }
+  }
+  function makeX(p) {
+    // placed and scaled with the SVG transform attribute, like your pins (a CSS transform can vanish when zoomed far in)
+    const d = document.createElementNS(NS, 'g'); d.setAttribute('class', 'xp'); d.dataset.x = p[1]; d.dataset.y = p[2];
+    d.setAttribute('transform', `translate(${p[1]} ${p[2]}) scale(${1 / sizeScale})`);
+    if (p[8]) el('circle', { r: 8.5, fill: 'none', stroke: p[8], 'stroke-width': 2.5 }, d);   // your tag
+    el('circle', { r: p[6] ? 6 : 5, fill: p[5] || XC || (p[3] ? FILL[p[3]] : '#9aa3b5'), stroke: p[6] ? '#f5c400' : '#fff', 'stroke-width': p[6] ? 2.5 : 1.5 }, d);   // a favorite: gold ring
+    // a-side booths face the west aisle: label on the left; b-side on the right; ab (both halves) underneath
+    const side = /ab$/.test(p[0]) ? 'ab' : /a$/.test(p[0]) ? 'a' : 'b';
+    const lx = side === 'a' ? -8 : side === 'b' ? 8 : 0, anchor = side === 'a' ? 'end' : side === 'b' ? 'start' : 'middle';
+    const ly = side === 'ab' ? 15 : 3;
+    const b = el('text', { x: lx, y: ly, 'font-size': 8.5, 'text-anchor': anchor, fill: '#1b2a6b', 'font-weight': 700, 'font-family': '-apple-system',
+      stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke', 'stroke-linejoin': 'round' }, d);
+    b.textContent = p[0];
+    const nm = el('text', { x: lx, y: ly + 10, 'font-size': 8, 'text-anchor': anchor, fill: '#444', 'font-weight': 600, 'font-family': '-apple-system',
+      stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke', 'stroke-linejoin': 'round' }, d);
+    nm.textContent = p[4].length > 14 ? p[4].slice(0, 13) + '…' : p[4];
+    return d;
+  }
+  // The other circles' dots. Zoomed out: none, unless a character is picked (XF: only a few, and they're what you're
+  // looking for). Part way in: one path per colour with every dot (a few elements, not
+  // thousands: building those was the lag), redrawn at the new size once a pinch settles. Far in (names shown):
+  // a dot element with its booth and name for each one on or near the screen.
+  let xMode = '', pathScale = 0, xRing = null;
+  const dotFill = (p) => p[5] || XC || (p[3] ? FILL[p[3]] : '#9aa3b5');
+  // mode 'path': every dot; 'fpath': only your favorites (zoomed out, where the rest are hidden)
+  function drawDotsPath(mode) {
+    const by = new Map();
+    for (const p of (mode === 'fpath' ? XFav : X)) {
+      const r = (p[8] ? 7 : p[6] ? 6 : 5) / sizeScale, d = 2 * r, k = dotFill(p) + '|' + (p[8] || '') + '|' + (p[6] ? 1 : 0);
+      let a = by.get(k); if (!a) by.set(k, a = []);
+      a.push('M' + (p[1] - r).toFixed(1) + ' ' + p[2] + 'a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + d.toFixed(2) + ' 0a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 -' + d.toFixed(2) + ' 0');
+    }
+    xg.textContent = ''; xEl.clear(); xon = null; xRing = null;
+    for (const [k, a] of [...by].sort((u, v) => u[0].slice(-1) - v[0].slice(-1))) {   // favorites drawn last, on top
+      const fav = k.endsWith('|1'), tag = k.split('|')[1];
+      el('path', { d: a.join(''), fill: k.split('|')[0], stroke: tag || (fav ? '#f5c400' : '#fff'), 'stroke-width': (((fav || tag) ? 2.5 : 1.5) / sizeScale).toFixed(2) }, xg);
+    }
+    xMode = mode; pathScale = scaleNow;
+  }
+  function cull() {
+    if (!svg) return;
+    const far = document.body.dataset.lod === '0' && !XF;   // zoomed out: only favorites (all of them with a character picked)
+    if (!(far ? XFav : X).length) { if (xg.childElementCount) { xg.textContent = ''; xEl.clear(); } xon = null; xRing = null; xMode = ''; return; }
+    if (scaleNow < 6) {
+      const want = far ? 'fpath' : 'path';
+      if (xMode !== want) drawDotsPath(want);   // a new size after a pinch: settle()
+      markX(); return;
+    }
+    if (xMode !== 'el') { xg.textContent = ''; xEl.clear(); xon = null; xRing = null; xMode = 'el'; }
+    const vv = window.visualViewport, L = vv ? vv.offsetLeft : 0, T = vv ? vv.offsetTop : 0, W = vv ? vv.width : innerWidth, H = vv ? vv.height : innerHeight;
+    const inv = svg.getScreenCTM().inverse();
+    // draw everything within one screen of the view; drop only what's more than two screens away (no flicker at the edges).
+    // WebKit may measure from the layout or the visual viewport when pinch-zoomed: cover both.
+    const bx = (m) => {
+      const ps = [[-m, -m], [1 + m, 1 + m]].flatMap(([fx, fy]) => [[fx * W, fy * H], [L + fx * W, T + fy * H]]).map(([x, y]) => new DOMPoint(x, y).matrixTransform(inv));
+      return [{ x: Math.min(...ps.map((q) => q.x)), y: Math.min(...ps.map((q) => q.y)) }, { x: Math.max(...ps.map((q) => q.x)), y: Math.max(...ps.map((q) => q.y)) }];
+    };
+    const [a, b] = bx(1), [A, B] = bx(2);
+    const near = new Set();
+    for (const p of X) {
+      if (p[1] >= A.x && p[1] <= B.x && p[2] >= A.y && p[2] <= B.y) near.add(p[0]);
+      if (p[1] >= a.x && p[1] <= b.x && p[2] >= a.y && p[2] <= b.y && !xEl.has(p[0])) { const d = makeX(p); xg.appendChild(d); xEl.set(p[0], d); }
+    }
+    for (const [k, d] of xEl) if (!near.has(k)) { d.remove(); xEl.delete(k); }
+    markX();
+  }
+  // every booth's row in its column of a table (table, side): the gap to the next booth is how tall its cut may be
+  const tableOf = (x, y) => isl.find((r) => x >= r.x - 0.5 && x <= r.x + r.w + 0.5 && y >= r.y && y <= r.y + r.h);
+  const sideOf = (t, x) => x > t.x + t.w / 2 + 0.5 ? 1 : x < t.x + t.w / 2 - 0.5 ? 0 : 2;
+  function rowPitch(t, x, y) {
+    const key = lastPins.length + '|' + X.length + '|' + CU.length + '|' + isl.length + '|' + (X[0] ? X[0][0] : '') + (lastPins[0] ? lastPins[0].s : '');
+    if (key !== colKey) {
+      colKey = key; colYs = new Map();
+      for (const [px, py] of lastPins.map((p) => [p.x, p.y]).concat(X.map((p) => [p[1], p[2]]), CU.map((p) => [p[1], p[2]]))) {
+        const u = tableOf(px, py); if (!u) continue;
+        const sd = sideOf(u, px);
+        for (const k of sd === 2 ? [u.i + '|2', u.i + '|0', u.i + '|1'] : [u.i + '|' + sd, u.i + '|2']) { let a = colYs.get(k); if (!a) colYs.set(k, a = []); a.push(py); }   // a booth across the table (ab) is next to the rows of both sides, and they to it
+      }
+      for (const a of colYs.values()) a.sort((m, n) => m - n);
+    }
+    const a = colYs.get(t.i + '|' + sideOf(t, x)) || []; let best = 9;
+    for (let i = 1; i < a.length; i++) { const d = a[i] - a[i - 1]; if (d > 0.5 && (a[i] === y || a[i - 1] === y) && d < best) best = d; }
+    return Math.max(best, 2.5);
+  }
+  // circle cuts beside the dots (Show menu): only zoomed in, only in view, the 48 nearest the middle; a cut that doesn't load is dropped
+  function updateCuts() {}
+  function markX() {
+    if (xon) { xon.classList.remove('on'); xon = null; }
+    if (xRing) { xRing.remove(); xRing = null; }
+    if (!pickedS || !svg) return;
+    if (xMode === 'el') { xon = xEl.get(pickedS) || null; if (xon) xon.classList.add('on'); }
+    else if (xMode === 'path' || xMode === 'fpath') {
+      const p = X.find((q) => q[0] === pickedS);
+      if (p) xRing = el('circle', { cx: p[1], cy: p[2], r: 6.5 / sizeScale, fill: dotFill(p), stroke: '#ec407a', 'stroke-width': 2.5 / sizeScale }, xg);
+    }
+  }
+  // a booth's point in page coordinates (yours or one of the others), for zooming to it
+  // a map point in page coordinates (the map is the page: 16 px side padding, top at 0), whatever the scroll or zoom
+  function toPage(x, y) {
+    const vb = svg.viewBox.baseVal, w = svg.clientWidth - 32, h = svg.clientHeight, k = Math.min(w / vb.width, h / vb.height);
+    return [16 + (w - vb.width * k) / 2 + (x - vb.x) * k, (h - vb.height * k) / 2 + (y - vb.y) * k];
+  }
+  // the picked areas (or, with none, your pins) as page rects, for the app to scroll to (UIScrollView knows the zoom)
+  function areaBoxes() {
+    const out = [];
+    for (const r of bandG.querySelectorAll('rect.area')) {
+      const x = +r.getAttribute('x'), y = +r.getAttribute('y'), a = toPage(x, y), b = toPage(x + +r.getAttribute('width'), y + +r.getAttribute('height'));
+      out.push([a[0], a[1], b[0] - a[0], b[1] - a[1]]);
+    }
+    if (!out.length) for (const p of lastPins) { const a = toPage(p.x, p.y); out.push([a[0] - 8, a[1] - 8, 16, 16]); }
+    return out;
+  }
+  window.focusPoint = (s) => {
+    if (!svg) return null;
+    const p = lastPins.find((q) => q.s === s) || (X.find((q) => q[0] === s) || null);
+    if (!p) return null;
+    // from the page layout (the map is the page: 16 px side padding, top at 0), not the current scroll
+    const x = p.x ?? p[1], y = p.y ?? p[2], vb = svg.viewBox.baseVal;
+    const w = svg.clientWidth - 32, h = svg.clientHeight, k = Math.min(w / vb.width, h / vb.height);
+    const ox = 16 + (w - vb.width * k) / 2, oy = (h - vb.height * k) / 2;
+    return [ox + (x - vb.x) * k, oy + (y - vb.y) * k];
+  };
+  // a genre or sub-genre was picked: scroll its areas (or its pins) into view when they're off screen
+  function bringIntoView() {
+    const r = (bandG.childElementCount ? bandG : g).getBoundingClientRect();
+    if (!r.width) return;
+    const vv = window.visualViewport, L = vv ? vv.offsetLeft : 0, W = vv ? vv.width : innerWidth;
+    if (r.left >= L - 1 && r.right <= L + W + 1) return;   // already all on screen
+    if (r.width < W && r.left < L + W && r.right > L && r.right - Math.max(r.left, L) > r.width * 0.8) return;   // mostly on screen
+    window.scrollBy({ left: r.left + r.width / 2 - (L + W / 2), behavior: 'smooth' });
+  }
+  window.setX = (o) => {
+    cutBad.clear(); colKey = ''; CU = o.cu || []; X = o.x || []; XC = o.c || ''; XF = !!o.far; XFav = X.filter((p) => p[6] || p[8]); if (xg) xg.textContent = ''; xEl.clear(); xon = null; xRing = null; xMode = ''; cull();
+    // a character just picked (or another hall or day with one): move to where their booths are
+    if (o.ck && o.ck !== fitKey) { fitKey = o.ck; setTimeout(fitChar, 60); } else if (!o.ck) fitKey = '';
+  };
+  let fitKey = '';
+  function fitChar() {
+    if (!svg) return;
+    const m = svg.getScreenCTM(); if (!m) return;
+    const pts = X.map((p) => [p[1], p[2]]).concat(lastPins.map((p) => [p.x, p.y]))
+      .map(([x, y]) => new DOMPoint(x, y).matrixTransform(m));
+    if (!pts.length) return;
+    const vv = window.visualViewport, L = vv ? vv.offsetLeft : 0, T = vv ? vv.offsetTop : 0, W = vv ? vv.width : innerWidth, H = vv ? vv.height : innerHeight;
+    const axis = (vals, lo, len) => {   // how far to scroll along one axis: none if they're all in view
+      vals.sort((a, b) => a - b);
+      const a = vals[0], b = vals[vals.length - 1], pad = 40;
+      if (a >= lo + pad / 2 && b <= lo + len - pad / 2) return 0;
+      const mid = b - a <= len - pad ? (a + b) / 2 : vals[Math.floor(vals.length / 2)];   // too spread out: the middle one
+      return mid - (lo + len / 2);
+    };
+    const dx = axis(pts.map((p) => p.x), L, W), dy = axis(pts.map((p) => p.y), T, H);
+    if (dx || dy) window.scrollBy({ left: dx, top: dy, behavior: 'smooth' });
+  }
+  // the picked booth: a ring on your pin, or the other circle's dot outlined (no redraw)
+  window.setPicked = (s) => {
+    pickedS = s || '';
+    if (!svg) return;
+    for (const r of g.querySelectorAll('.ring')) r.remove();
+    if (pickedS) for (const p of g.children) if (p.dataset.s === pickedS) {
+      const c = document.createElementNS(NS, 'circle');
+      for (const [k, v] of Object.entries({ class: 'ring', r: 14, fill: 'none', stroke: '#ec407a', 'stroke-width': 3 })) c.setAttribute(k, v);
+      p.insertBefore(c, p.children[1] || null);
+    }
+    markX();
+  };
+  // Box tool: two taps make a box (the first leaves a marker, the second closes the box, a third starts over). While it is on
+  // every tap belongs to it: no pin, no circle card and no genre name sees it. Pinch and pan still work.
+  let boxOn = false, boxPts = [], boxG = null;
+  function drawBox() {
+    if (!svg) return;
+    if (!boxG || !boxG.isConnected) boxG = el('g', { class: 'boxg' }, svg);
+    boxG.textContent = '';
+    const k = 1 / Math.max(scaleNow, 1);
+    if (boxPts.length === 2) {
+      const [a, b] = boxPts;
+      el('rect', { x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), width: Math.abs(a[0] - b[0]), height: Math.abs(a[1] - b[1]), fill: '#ec407a', 'fill-opacity': 0.16 }, boxG);
+      el('rect', { class: 'ol', 'data-w': 2.4, x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), width: Math.abs(a[0] - b[0]), height: Math.abs(a[1] - b[1]), fill: 'none', stroke: '#ec407a', 'stroke-width': 2.4 * k, 'stroke-dasharray': `${7 * k} ${4 * k}` }, boxG);
+    }
+    for (const [x, y] of boxPts) { el('circle', { cx: x, cy: y, r: 6 * k, fill: '#ec407a', stroke: '#fff', 'stroke-width': 2 * k }, boxG); }
+  }
+  // iOS caps maximum-scale at 10, so past that the layout is made k times wider and shown at 1/k: total zoom = 10 * k
+  let maxZ = 14;
+  window.setMaxZoom = (z) => {
+    maxZ = +z || 14;
+    const m = document.querySelector('meta[name=viewport]'); if (!m) return;
+    if (maxZ <= 10) { m.setAttribute('content', 'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=' + maxZ); return; }
+    const vv = window.visualViewport, dw = vv ? Math.round(vv.width * vv.scale) : screen.width, k = maxZ / 10;
+    m.setAttribute('content', 'width=' + Math.round(dw * k) + ', initial-scale=' + (1 / k).toFixed(4) + ', minimum-scale=' + (1 / k).toFixed(4) + ', maximum-scale=10');
+  };
+  window.addEventListener('orientationchange', () => setTimeout(() => window.setMaxZoom(maxZ), 300));
+  window.setHold = (z) => { holdZoom = Math.max(1, +z || 8); if (svg) { size(); cull(); } };
+  window.setBox = (on) => { boxOn = !!on; if (!on) window.clearBox(); };
+  window.clearBox = () => { boxPts = []; if (boxG) boxG.textContent = ''; };
+  document.addEventListener('click', (e) => {
+    if (!boxOn || !svg) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+    if (boxPts.length >= 2) { boxPts = []; window.webkit.messageHandlers.pick.postMessage({ box: [] }); }
+    boxPts.push([q.x, q.y]); drawBox();
+    if (boxPts.length === 2) { const [a, b] = boxPts; window.webkit.messageHandlers.pick.postMessage({ box: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])] }); }
+  }, true);
+  // a tap on a genre name picks that genre, like its chip (before the pins under it see the tap). The names take no
+  // taps themselves (rotated text is a thin target): the tap is checked against each shown name's box instead.
+  // A booth's touch target is its dot, its booth name and name text, and its circle cut: whichever the tap lands on picks the booth,
+  // before an area name sitting over it can take the tap (the nearest booth centre wins when targets overlap).
+  function boothAt(cx, cy) {
+    let best = null, bd = 1e9;
+    const test = (id, node, pad) => {
+      const r = node.getBoundingClientRect(); if (!r.width || !id) return;
+      if (cx < r.left - pad || cx > r.right + pad || cy < r.top - pad || cy > r.bottom + pad) return;
+      const d = Math.hypot(cx - (r.left + r.right) / 2, cy - (r.top + r.bottom) / 2); if (d < bd) { bd = d; best = id; }
+    };
+    for (const p of g.children) test(p.dataset.s, p, 4);
+    for (const [k, d] of xEl) test(k, d, 4);
+    for (const [k, d] of cutEl) test(k, d, 0);
+    return best;
+  }
+  document.addEventListener('click', (e) => {
+    if (!svg) return;
+    const bs = boothAt(e.clientX, e.clientY);
+    if (bs) { e.stopPropagation(); e.preventDefault(); window.webkit.messageHandlers.pick.postMessage(bs); return; }
+    for (const t of lblG.querySelectorAll('text')) {
+      if (!t.dataset.tap || t.style.visibility === 'hidden') continue;
+      const r = t.getBoundingClientRect();
+      if (!r.width || e.clientX < r.left - 4 || e.clientX > r.right + 4 || e.clientY < r.top - 4 || e.clientY > r.bottom + 4) continue;
+      e.stopPropagation(); e.preventDefault();
+      window.webkit.messageHandlers.pick.postMessage({ area: t.dataset.tap });
+      return;
+    }
+  }, true);
+  // a tap that misses your pins picks the nearest other circle (no per-dot listeners or hit areas)
+  document.addEventListener('click', (e) => {
+    const pool = document.body.dataset.lod === '0' && !XF ? XFav : X;
+    if (!svg || e.target.closest('.pin') || !pool.length) return;
+    const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+    let best = null, bd = 14 / sizeScale; for (const p of pool) { const d = Math.hypot(p[1] - q.x, p[2] - q.y); if (d < bd) { bd = d; best = p; } }
+    if (best) window.webkit.messageHandlers.pick.postMessage(best[0]);
+  });
+  // pins keep their size on screen when you pinch in, so close ones separate
+  function size() {
+    if (!svg) return;
+    const now = zoomNow(); scaleNow = now; sizeScale = Math.min(now, holdZoom); const f = 1 / sizeScale;
+    for (const p of g.children) p.setAttribute('transform', `translate(${p.dataset.x} ${p.dataset.y}) scale(${f})`);
+    for (const d of xEl.values()) d.setAttribute('transform', `translate(${d.dataset.x} ${d.dataset.y}) scale(${f})`);
+    // how much to show follows how big the map is on screen (points per map unit; blocks are 40 units apart):
+    // 0 = overview, 1 = per block with booth codes, 2 = everything
+    const lod = now < 1.8 ? 0 : now < 3.5 ? 1 : 2;
+    for (const r of bandG.getElementsByClassName('ol')) r.setAttribute('stroke-width', +r.dataset.w / Math.max(now, 1));
+    if (boxPts.length) drawBox();
+    if (now >= 2.6 && !hiOn) {   // zoomed in: the high-res pictures everywhere (loaded once, kept)
+      hiOn = true;
+      for (const im of bandG.querySelectorAll('image[data-hi]')) { im.setAttribute('href', im.dataset.hi); delete im.dataset.hi; }
+    }
+    if (document.body.dataset.lod !== String(lod)) document.body.dataset.lod = lod;
+    const deep = now >= 6 ? '1' : '0';
+    if (document.body.dataset.deep !== deep) document.body.dataset.deep = deep;
+    for (const t of lblG.querySelectorAll('.area-lbl')) {
+      t.setAttribute('font-size', (lod ? 10 : 9) * f); t.setAttribute('stroke-width', 7 * f);   // a wide halo: readable over the pins
+      const want = lod === 2 ? t.dataset.full : t.dataset.mid;
+      if (t.textContent !== want) t.textContent = want;
+    }
+    for (const t of lblG.querySelectorAll('.cat-lbl')) { t.setAttribute('font-size', 13 * f); t.setAttribute('stroke-width', 7 * f); }
+    for (const t of lblG.querySelectorAll('.gen-lbl')) { t.setAttribute('font-size', Math.min(+t.dataset.fs, 20 * f)); t.setAttribute('stroke-width', Math.min(4, 4 * 20 * f / +t.dataset.fs)); }   // the genre names: never bigger than 20 pt on screen
+    if (lod === 2) for (const t of svg.querySelectorAll('text.band-label')) t.setAttribute('font-size', Math.min(7.5, 8 * f));   // island number ranges
+  }
+  // at most once a frame while pinching. A frame that never comes (the page was covered by a sheet) must not block
+  // later ones, so a request older than 250 ms is retried.
+  let queued = 0, cqueued = 0, dTimer = 0;
+  const sizeSoon = () => {
+    const t = performance.now(); if (queued && t - queued < 250) return; queued = t;
+    requestAnimationFrame(() => { queued = 0; size(); cull(); clearTimeout(dTimer); dTimer = setTimeout(settle, 160); });
+  };
+  const cullSoon = () => {
+    const t = performance.now(); if (cqueued && t - cqueued < 250) return; cqueued = t;
+    requestAnimationFrame(() => { cqueued = 0; cull(); });
+  };
+  window.visualViewport && visualViewport.addEventListener('resize', sizeSoon);
+  window.visualViewport && visualViewport.addEventListener('scroll', cullSoon);
+  window.addEventListener('scroll', cullSoon, { passive: true });
+  // backstop: catches up if a fling skipped its scroll events, or a zoom its resize events
+  setInterval(() => { if (!svg) return; if (Math.abs(zoomNow() / scaleNow - 1) > 0.02) sizeSoon(); else if (X.length) cull(); }, 400);
+  function zoomNow() { const vb = svg.viewBox.baseVal; return Math.max(svg.getBoundingClientRect().width / (vb && vb.width || 1) * (window.visualViewport ? visualViewport.scale : 1), 0.05); }
+  // a pinch has stopped: the dots at their new size, and the labels sorted out again
+  function settle() {
+    if (!svg) return;
+    if ((xMode === 'path' || xMode === 'fpath') && Math.abs(scaleNow / pathScale - 1) > 0.05) { drawDotsPath(xMode); markX(); }
+    declutter();
+  }
+  // labels that would sit on top of a bigger one are hidden (bigger areas first)
+  function declutter() {
+    if (!svg) return;
+    const lod = document.body.dataset.lod, placed = [];
+    const ts = [...lblG.querySelectorAll('text')].filter((t) => lod === '0' ? !t.classList.contains('area-lbl') : !t.classList.contains('cat-lbl'));
+    ts.sort((a, b) => (+b.dataset.pri || 0) - (+a.dataset.pri || 0));
+    for (const t of ts) {
+      t.style.visibility = '';
+      const r = t.getBoundingClientRect();
+      if (!r.width) continue;
+      const hit = placed.some((p) => r.left < p.right + 2 && r.right > p.left - 2 && r.top < p.bottom + 2 && r.bottom > p.top - 2);
+      if (hit) t.style.visibility = 'hidden'; else placed.push(r);
+    }
+  }
+  window.addEventListener('resize', sizeSoon);
+  { const c0 = cull; cull = function () { c0.apply(this, arguments); updateCuts(); }; }
+  size = timed('size', size); cull = timed('cull', cull); declutter = timed('declutter', declutter); drawDotsPath = timed('dots', drawDotsPath);
+  window.setMap = timed('setMap', window.setMap); window.setX = timed('setX', window.setX); drawBands = timed('bands', drawBands);
+  window.render = (st) => {
+    if (!svg) return;
+    const newBands = st.bk !== bandsKey;
+    if (newBands) { bandsKey = st.bk; drawBands(st.bands); }
+    g.textContent = ''; tint.textContent = ''; lastPins = st.pins || []; colKey = '';
+    if (!(st.bands || []).length) for (const p of lastPins) if (p.c) el('circle', { cx: p.x, cy: p.y, r: 34, fill: p.c, opacity: 0.18 }, tint);   // no areas: soft ones from the pins
+    for (const p of lastPins) {
+      // drawn around 0,0 and moved into place, so zooming can scale it back (see size())
+      const pin = el('g', { class: 'pin', 'data-x': p.x, 'data-y': p.y, 'data-s': p.s }, g);
+      pin.addEventListener('click', () => window.webkit.messageHandlers.pick.postMessage(p.s));
+      el('circle', { r: 16, fill: 'transparent' }, pin);   // a bigger tap target
+      if (p.f && !p.d) el('circle', { r: 12, fill: 'none', stroke: '#f5c400', 'stroke-width': 2 }, pin);
+      if (p.tg) el('circle', { r: 14.5, fill: 'none', stroke: p.tg, 'stroke-width': 3 }, pin);   // your tag: a ring in its colour
+      el('circle', { r: 9.5, fill: p.d ? '#34c759' : p.c || FILL[p.p] || FILL[0], stroke: '#fff', 'stroke-width': 2, opacity: p.d ? 0.85 : 1 }, pin);
+      const t = el('text', { y: 3.5, 'font-size': p.d ? 11 : 9, 'text-anchor': 'middle', fill: p.p === 3 && !p.d && !p.c ? '#4a3500' : '#fff', 'font-weight': 800, 'font-family': '-apple-system' }, pin);
+      t.textContent = p.d ? '✓' : p.n;
+      // the booth, e.g. ア54ab, under the pin (with a white halo so it reads over the map)
+      const b = el('text', { class: 'bc', y: 21, 'font-size': 8.5, 'text-anchor': 'middle', fill: '#1b2a6b', 'font-weight': 700, 'font-family': '-apple-system',
+        stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke', 'stroke-linejoin': 'round' }, pin);
+      b.textContent = p.s;
+      // zoomed right in: who it is
+      const nm = el('text', { class: 'nm', y: 31, 'font-size': 8, 'text-anchor': 'middle', fill: '#444', 'font-weight': 600, 'font-family': '-apple-system',
+        stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke', 'stroke-linejoin': 'round' }, pin);
+      nm.textContent = (p.nm || '').length > 14 ? p.nm.slice(0, 13) + '…' : (p.nm || '');
+    }
+    setPicked(pickedS);
+    size(); updateCuts();
+    if (first) { first = false; document.scrollingElement.scrollLeft = (document.scrollingElement.scrollWidth - innerWidth) / 2; }
+    // a genre level picked: scroll its areas into view. Cleared (the new pick is part of the old one): stay put
+    else if (st.fit && newBands && !(lastSel + '>').startsWith((st.sel || '') + '>'))
+      requestAnimationFrame(() => window.webkit.messageHandlers.pick.postMessage({ fit: areaBoxes() }));
+    lastSel = st.sel || '';
+    cull();
+    declutter();
+    let sent = false; const done = () => { if (!sent) { sent = true; window.webkit.messageHandlers.pick.postMessage({ drawn: st.key }); } };
+    requestAnimationFrame(done); setTimeout(done, 300);   // on screen: the app hides its loading bar
+  };
+  window.render = timed('render', window.render);
+</script><script>
+// desktop zoom and pan (the app gets these from WKWebView's scroll view): wheel zooms about the cursor, drag pans
+let Z = 1; const BASE = 'calc((100vh - 6px) * ';
+const se = () => document.scrollingElement;
+function setZ(z, cx, cy) {
+  z = Math.max(1, Math.min(14, z)); if (!svg || z === Z) return;
+  const r = svg.getBoundingClientRect(), fx = (cx - r.left) / r.width, fy = (cy - r.top) / r.height;
+  Z = z; svg.style.height = BASE + Z + ')';
+  const n = svg.getBoundingClientRect();
+  se().scrollLeft += n.left + fx * n.width - cx; se().scrollTop += n.top + fy * n.height - cy;
+  requestAnimationFrame(() => { size(); cull(); });
+}
+window.zoomBy = (k) => setZ(Z * k, innerWidth / 2, innerHeight / 2);
+window.zoomReset = () => { Z = 0; setZ(1, 0, 0); se().scrollLeft = (se().scrollWidth - innerWidth) / 2; };
+addEventListener('wheel', (e) => { e.preventDefault(); setZ(Z * Math.exp(-e.deltaY * 0.0022), e.clientX, e.clientY); }, { passive: false });
+let drag = null, moved = false;
+addEventListener('mousedown', (e) => { if (e.button === 0) { drag = { x: e.clientX, y: e.clientY, l: se().scrollLeft, t: se().scrollTop }; moved = false; } });
+addEventListener('mousemove', (e) => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 4) moved = true; if (moved) { se().scrollLeft = drag.l - dx; se().scrollTop = drag.t - dy; } });
+addEventListener('mouseup', () => { drag = null; });
+addEventListener('click', (e) => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+</script></body></html>
