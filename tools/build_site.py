@@ -67,7 +67,7 @@ def thumbnail_tiles(sheet, atlas, dest):
 
 def main(output):
     output.mkdir(exist_ok=True, parents=True)
-    for name in ("index.html", "map.html", "README.md", ".nojekyll"):
+    for name in ("index.html", "map.html", "isometric.js", "README.md", ".nojekyll"):
         shutil.copy2(ROOT / name, output / name)
     shutil.copytree(DATA, output / "data", dirs_exist_ok=True)
     atlas = write_catalog(output)
