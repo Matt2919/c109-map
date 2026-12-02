@@ -1,24 +1,30 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Comiket C109 Map</title>
 <style>
 :root{--bg:#f4f6fb;--card:#fff;--ink:#1b2333;--mut:#6b7488;--acc:#3b6cf6;--line:#dfe4ee}
 @media(prefers-color-scheme:dark){:root{--bg:#10131a;--card:#1a1f2b;--ink:#e8ecf5;--mut:#98a2b8;--acc:#7aa2ff;--line:#2a3142}}
-*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.4 -apple-system,"Segoe UI",system-ui,sans-serif}
-body{display:flex;flex-direction:column}
+*{box-sizing:border-box}html,body{margin:0;height:100%;height:100dvh;background:var(--bg);color:var(--ink);font:14px/1.4 -apple-system,"Segoe UI",system-ui,sans-serif}
+body{display:flex;flex-direction:column;overflow:hidden}
 header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;background:var(--card);border-bottom:1px solid var(--line)}
 header b{font-size:15px}
-.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
-.seg button{border:0;background:none;color:var(--ink);padding:6px 11px;cursor:pointer;font:inherit}
+.hdr-g{display:contents}
+#fltbtn{display:none}
+.mshort{display:none}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;flex-shrink:0}
+.seg button{border:0;background:none;color:var(--ink);padding:6px 11px;cursor:pointer;font:inherit;white-space:nowrap}
 .seg button.on{background:var(--acc);color:#fff}
 select,input,button.b{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 9px;cursor:pointer}
 input[type=search]{min-width:190px;cursor:text}
-#main{flex:1;display:flex;min-height:0;position:relative}
+#main{flex:1;display:flex;min-height:0;position:relative;overflow:hidden}
 #mapv{flex:1;position:relative;min-width:0}
-#map{width:100%;height:100%;border:0;background:#eef3fb}
-#zoom{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px}
-#zoom button{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:18px;cursor:pointer}
+#map{width:100%;height:100%;border:0;background:#eef3fb;display:block}
+#zoom{position:absolute;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:6px;z-index:4}
+#zoom button{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;box-shadow:0 2px 8px #0002}
+#sidetab{position:absolute;top:12px;right:12px;z-index:6;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:6px 12px;min-height:36px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 2px 10px #0002;display:flex;align-items:center;gap:4px}
+#sideback{display:none}
 #list{width:340px;max-width:44vw;overflow:auto;border-left:1px solid var(--line);background:var(--card);display:flex;flex-direction:column}
+#list.hidden{display:none!important}
 .row{display:flex;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer;align-items:center;content-visibility:auto;contain-intrinsic-size:0 38px}
 .row:hover,.row.sel{background:color-mix(in srgb,var(--acc) 12%,transparent)}
 .row .sp{font-weight:700;min-width:56px;color:var(--acc)}.row .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -85,27 +91,65 @@ span.acct{color:var(--mut)}
 .arow .chkmark{margin-left:auto;color:var(--acc);font-weight:700}
 .diffrow{padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;background:var(--bg);font-size:13px}
 .diffrow small{color:var(--mut);display:block;margin-top:2px}
-@media(max-width:700px){#list{width:46vw}#detail{width:min(320px,calc(100% - 24px));max-height:46%}#detail.right{right:54px;width:min(300px,calc(100% - 66px))}}
+.dhandle{display:none;width:36px;height:4px;border-radius:99px;background:var(--line);margin:0 auto 8px}
+@media(max-width:768px),(pointer:coarse){
+  #zoom button{width:44px;height:44px;font-size:20px}
+  #sidetab{min-height:40px;padding:7px 13px}
+  #detail .x{padding:6px 10px;font-size:18px}
+}
+@media(max-width:768px){
+  header{flex-direction:column;align-items:stretch;gap:6px;padding:8px 10px}
+  header b{display:none}
+  .dfull{display:none}.mshort{display:inline}
+  #hdr-main{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  #hdr-main::-webkit-scrollbar{display:none}
+  #hdr-main .seg button{padding:6px 9px}
+  #hall{flex:1;min-width:96px}
+  #hdr-tools{display:flex;align-items:center;gap:6px}
+  #q{flex:1;min-width:0;font-size:16px}
+  #fltbtn{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;min-height:36px}
+  #hdr-filters{display:none;flex-wrap:wrap;gap:6px;align-items:center;padding-top:6px;border-top:1px solid var(--line);max-height:42vh;overflow:auto}
+  #hdr.f-open #hdr-filters{display:flex}
+  select,input,button.b{min-height:36px}
+  #hdr-filters select{font-size:16px;max-width:100%}
+  #tman>div,.mcard{padding-bottom:calc(16px + env(safe-area-inset-bottom,0px));max-height:88dvh}
+}
+@media(max-width:700px){
+  #list{width:46vw}
+  #detail{width:min(320px,calc(100% - 24px));max-height:46%}
+  #detail.right{right:54px;width:min(300px,calc(100% - 66px))}
+}
+@media(max-width:700px) and (orientation:portrait){
+  #list{position:absolute;top:0;right:0;bottom:0;width:min(360px,88vw);max-width:88vw;z-index:8;box-shadow:-8px 0 28px #0004;padding-bottom:env(safe-area-inset-bottom,0px)}
+  #sideback.on{display:block;position:absolute;inset:0;background:#0005;z-index:7}
+  #detail,#detail.right{left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));width:auto;min-width:0;max-height:46dvh;border-radius:16px;padding:10px 14px calc(14px + env(safe-area-inset-bottom,0px))}
+  .dhandle{display:block}
+  body.detail-open #zoom{bottom:auto;top:62px}
+}
 </style></head><body>
-<header id="hdr"><b>Comiket C109</b>
+<header id="hdr">
+<div id="hdr-main" class="hdr-g"><b>Comiket C109</b>
 <div class="seg" id="tabs"><button data-t="map" class="on">Map</button><button data-t="list">Circles</button></div>
-<div class="seg" id="days"><button data-d="1" class="on">Day 1 · Tue</button><button data-d="2">Day 2 · Wed</button><button data-d="3">Day 3 · Thu</button></div>
+<div class="seg" id="days"><button data-d="1" class="on"><span class="dfull">Day 1 · Tue</span><span class="mshort">D1</span></button><button data-d="2"><span class="dfull">Day 2 · Wed</span><span class="mshort">D2</span></button><button data-d="3"><span class="dfull">Day 3 · Thu</span><span class="mshort">D3</span></button></div>
 <select id="hall"></select>
-<div class="tbar" id="tagbar"></div><button class="b" id="tags" title="Tags & Browser Backup">🏷 Tags</button>
+<button class="b" id="sidebtn" title="Show/hide circles sidebar">◧ List</button></div>
+<div id="hdr-tools" class="hdr-g"><input id="q" type="search" placeholder="Search name, booth, handle"><button class="b" id="fltbtn" title="Filters & options">⚙ Filters</button><button class="b" id="propbtn" style="display:none" title="Propose local boundary changes">📤 Propose (0)</button><span id="msg">Loading…</span></div>
+<div id="hdr-filters" class="hdr-g"><div class="tbar" id="tagbar"></div><button class="b" id="tags" title="Tags & Browser Backup">🏷 Tags</button>
 <select id="genre"><option value="">All genres</option></select><select id="sub" style="display:none"></select><select id="sub2" style="display:none"></select><select id="sub3" style="display:none"></select>
 <button class="b on" id="cuts" title="Circle cuts next to the dots">Cuts</button>
 <button class="b" id="boxbtn" title="Select a box of booths to edit genres">⬜ Box</button>
-<button class="b" id="propbtn" style="display:none" title="Propose local boundary changes">📤 Propose (0)</button>
-<input id="q" type="search" placeholder="Search name, booth, handle">
-<button class="b" id="en">EN</button><span id="msg">Loading…</span></header>
+<button class="b" id="en">EN</button></div>
+</header>
 <div id="tman"><div></div></div>
 <div id="amod" class="mbackdrop"><div class="mcard"></div></div>
 <div id="pmod" class="mbackdrop"><div class="mcard"></div></div>
 <div id="main">
- <div id="mapv"><iframe id="map" src="map.html?v=6"></iframe>
+ <div id="mapv"><iframe id="map" src="map.html?v=7"></iframe>
+  <button id="sidetab" title="Show/hide circles sidebar">›</button>
   <div id="boxbar"></div>
   <div id="zoom"><button onclick="map.contentWindow.zoomBy(1.5)">+</button><button onclick="map.contentWindow.zoomBy(1/1.5)">−</button><button onclick="map.contentWindow.zoomReset()" title="Fit">⤢</button></div>
   <div id="detail"></div></div>
+ <div id="sideback"></div>
  <div id="list"></div>
  <div id="circles"></div>
 </div>
@@ -122,13 +166,17 @@ const LS = {
   gw: 'c109_gw_v1',
   assign: 'c109_local_assign_v1',
   directUrl: 'c109_direct_url_v1',
+  sidebar: 'c109_sidebar_v1',
 };
 const loadLS = (k, def) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch (e) { return def; } };
 const saveLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 
 const FAV_TAG = '__fav__';
 const clampGW = (w) => Math.min(280, Math.max(72, Math.round(w)));
-const st = { tags: new Set(), tagsAll: false, cuts: loadLS(LS.cuts, true), listGrid: loadLS(LS.listGrid, false), tabGrid: loadLS(LS.tabGrid, true), gw: clampGW(loadLS(LS.gw, 132)), day: 1, lid: '', genre: '', sub: '', sub2: '', sub3: '', q: '', en: loadLS(LS.en, true), tab: 'map', picked: '', boxMode: false, boxSel: [] };
+const portraitMQ = window.matchMedia('(max-width: 700px) and (orientation: portrait)');
+const isMobilePortrait = () => portraitMQ.matches;
+const st = { tags: new Set(), tagsAll: false, cuts: loadLS(LS.cuts, true), listGrid: loadLS(LS.listGrid, false), tabGrid: loadLS(LS.tabGrid, true), gw: clampGW(loadLS(LS.gw, 132)), day: 1, lid: '', genre: '', sub: '', sub2: '', sub3: '', q: '', en: loadLS(LS.en, true), tab: 'map', picked: '', boxMode: false, boxSel: [], sidebar: isMobilePortrait() ? false : loadLS(LS.sidebar, true), filtersOpen: false };
+let lastMapRows = [];
 $('#en').textContent = st.en ? 'EN' : 'JA';
 $('#cuts').classList.toggle('on', st.cuts);
 
@@ -705,7 +753,9 @@ function drawMap() {
   const tk = [...st.tags].sort().join(',') + (st.tagsAll ? 1 : 0);
   w.render({ pins, bands: bands(), bk, sel: [st.genre, st.sub, st.sub2, st.sub3].filter(Boolean).join('>'), fit: false, key: bk + '|' + pins.length + '|' + xs.length + '|' + cu.length + '|' + st.q + st.day + tk + (st.cuts ? 1 : 0) + Object.keys(TAGS.items).length + FAV.size + VISITED.size });
   w.setPicked(st.picked || '');
-  renderList(rows);
+  lastMapRows = rows;
+  if (st.sidebar) renderList(rows);
+  updateFilterBadge();
 }
 
 function globalHits() {
@@ -733,7 +783,8 @@ function toolbarHTML(total, isGrid, which) {
   const zm = isGrid
     ? `<button class="b" data-g="out" data-target="${which}" title="Zoom out grid"${st.gw <= 73 ? ' disabled' : ''}>−</button><button class="b" data-g="in" data-target="${which}" title="Zoom in grid"${st.gw >= 279 ? ' disabled' : ''}>+</button>`
     : '';
-  return `<div class="gbar"><span class="cnt">${total.toLocaleString()} circle${total === 1 ? '' : 's'}</span>${zm}<button class="b" data-g="mode" data-target="${which}" title="${isGrid ? 'List view' : 'Grid view'}">${isGrid ? '☰' : '⊞'}</button></div>`;
+  const cls = which === 'list' ? `<button class="b" data-closeside="1" title="Hide sidebar">✕</button>` : '';
+  return `<div class="gbar"><span class="cnt">${total.toLocaleString()} circle${total === 1 ? '' : 's'}</span>${zm}<button class="b" data-g="mode" data-target="${which}" title="${isGrid ? 'List view' : 'Grid view'}">${isGrid ? '☰' : '⊞'}</button>${cls}</div>`;
 }
 
 function cardHTML(r, crossDay) {
@@ -857,11 +908,12 @@ function pick(s, focus = false) {
 }
 
 function showDetail(s) {
-  const d = $('#detail'); if (!s) { d.style.display = 'none'; return; }
+  const d = $('#detail');
+  if (!s) { d.style.display = 'none'; document.body.classList.remove('detail-open'); return; }
   const row = boothRow(st.lid, s);
-  if (!row) { d.style.display = 'none'; return; }
+  if (!row) { d.style.display = 'none'; document.body.classList.remove('detail-open'); return; }
   const a = row.all || {}, k = row.key;
-  let h = `<span class="x" onclick="pick('')">✕</span><h3>${esc(row.n)}</h3>`;
+  let h = `<div class="dhandle"></div><span class="x" onclick="pick('')">✕</span><h3>${esc(row.n)}</h3>`;
   h += `<div>${esc(s)} · ${esc(hallName(row.lid))}</div>`;
   h += `<div class="actions"><button class="b${isFav(k) ? ' on' : ''}" data-h="${esc(k)}">${isFav(k) ? '★ Favorited' : '☆ Favorite'}</button><button class="b${isVisited(k) ? ' on' : ''}" data-v="${esc(k)}">${isVisited(k) ? '✓ Visited' : 'Mark Visited'}</button><button class="b" id="editgenre" data-edit="${esc(s)}">🏷 Edit Genre</button></div>`;
   const favChip = `<span class="chip${isFav(k) ? ' on' : ''}" data-tag="${FAV_TAG}" data-k="${esc(k)}"><span style="color:#f5c400">★</span>Favorites</span>`;
@@ -878,6 +930,7 @@ function showDetail(s) {
   const items = (st.en ? a.be : a.b) || a.b || [];
   if (items.length) h += `<div class="k">Catalog Items</div>` + items.map((b) => `<div>• ${esc(Array.isArray(b) ? b[0] : b)}</div>`).join('');
   d.innerHTML = h; d.style.display = 'block';
+  document.body.classList.add('detail-open');
 }
 
 const SITE_INFO = {
@@ -923,14 +976,31 @@ function renderCirclesTab() {
   mountPaged(A, rows, !!q, true, st.tabGrid, 'tab');
 }
 
+function applySidebar(save = false) {
+  const showList = st.tab === 'map' && st.sidebar;
+  $('#list').classList.toggle('hidden', !showList);
+  $('#sideback').classList.toggle('on', showList && isMobilePortrait());
+  const sb = $('#sidebtn'), tb = $('#sidetab');
+  if (sb) { sb.style.display = st.tab === 'map' ? '' : 'none'; sb.classList.toggle('on', st.sidebar); }
+  if (tb) { tb.style.display = st.tab === 'map' ? '' : 'none'; tb.textContent = st.sidebar ? '›' : '☰ List'; }
+  if (save && !isMobilePortrait()) saveLS(LS.sidebar, st.sidebar);
+  if (showList && lastMapRows) renderList(lastMapRows);
+}
+function updateFilterBadge() {
+  const fb = $('#fltbtn'); if (!fb) return;
+  const n = st.tags.size + (st.genre ? 1 : 0) + (st.sub ? 1 : 0) + (st.sub2 ? 1 : 0) + (st.sub3 ? 1 : 0) + (st.boxMode ? 1 : 0);
+  fb.textContent = n > 0 ? `⚙ Filters (${n})` : '⚙ Filters';
+  fb.classList.toggle('on', st.filtersOpen || n > 0);
+}
 function setTab(t) {
   st.tab = t;
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
-  $('#mapv').style.display = $('#list').style.display = t === 'map' ? '' : 'none';
+  $('#mapv').style.display = t === 'map' ? '' : 'none';
   $('#circles').style.display = t === 'list' ? 'block' : 'none';
+  applySidebar(false);
   refresh();
 }
-function refresh() { st.tab === 'map' ? drawMap() : renderCirclesTab(); }
+function refresh() { updateFilterBadge(); st.tab === 'map' ? drawMap() : renderCirclesTab(); }
 
 function tagCount(id) {
   if (id === FAV_TAG) return FAV.size;
@@ -1324,6 +1394,14 @@ $('#tagbar').onclick = (e) => {
   fillTags(); showDetail(''); refresh();
 };
 $('#tabs').onclick = (e) => e.target.dataset.t && setTab(e.target.dataset.t);
+$('#sidebtn').onclick = $('#sidetab').onclick = () => { st.sidebar = !st.sidebar; applySidebar(true); };
+$('#sideback').onclick = () => { st.sidebar = false; applySidebar(false); };
+$('#fltbtn').onclick = () => { st.filtersOpen = !st.filtersOpen; $('#hdr').classList.toggle('f-open', st.filtersOpen); updateFilterBadge(); };
+portraitMQ.addEventListener('change', () => {
+  st.sidebar = isMobilePortrait() ? false : loadLS(LS.sidebar, true);
+  applySidebar(false);
+});
+applySidebar(false); updateFilterBadge();
 $('#cuts').onclick = () => { st.cuts = !st.cuts; saveLS(LS.cuts, st.cuts); $('#cuts').classList.toggle('on', st.cuts); refresh(); };
 $('#days').onclick = (e) => {
   const d = +e.target.dataset.d; if (!d) return;
@@ -1345,6 +1423,7 @@ $('#en').onclick = () => {
 };
 
 document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-closeside]')) { st.sidebar = false; applySidebar(true); e.stopPropagation(); return; }
   const gb = e.target.closest('[data-g]');
   if (gb) {
     const act = gb.dataset.g, tgt = gb.dataset.target || (st.tab === 'list' ? 'tab' : 'list');
@@ -1377,10 +1456,12 @@ document.addEventListener('click', (e) => {
       $('#hall').value = st.lid;
     }
     st.picked = targetS;
+    if (isMobilePortrait() && e.target.closest('#list')) st.sidebar = false;
     setTab('map');
     requestAnimationFrame(() => requestAnimationFrame(() => pick(targetS, true)));
     return;
   }
+  if (isMobilePortrait() && e.target.closest('#list')) { st.sidebar = false; applySidebar(false); }
   pick(targetS, true);
 });
 
