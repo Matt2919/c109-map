@@ -1,0 +1,83 @@
+"""Build the static Pages site from the public catalog and circle artwork."""
+
+import argparse
+import hashlib
+import json
+import shutil
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "data"
+TILE = 4
+
+
+def read_json(name):
+    return json.loads((DATA / name).read_bytes())
+
+
+def write_catalog(output):
+    atlas = read_json("cuts_atlas.json")
+    cuts = atlas.pop("m")
+    halls = defaultdict(list)
+    for source in ("ba_circles.json", "all_circles.json"):
+        for circle in read_json(source)["circles"]:
+            hall = circle.get("l") or "d1-e123"
+            day = hall[1:].split("-")[0]
+            cut = cuts.get(f"{day}:{circle['s']}")
+            if cut:
+                circle["cut"] = cut
+            halls[hall].append(circle)
+
+    catalog = output / "catalog"
+    catalog.mkdir(exist_ok=True)
+    files = {}
+    areas = read_json("map_areas.json")
+    search = {}
+    for hall, circles in halls.items():
+        search[hall] = [[c["s"], c.get("n"), c.get("ne"), c.get("w"), c.get("we"),
+                         (c.get("x") or {}).get("h"), c.get("g"), c.get("wc"), c.get("cut")]
+                        for c in circles if c.get("p")]
+        payload = json.dumps({"circles": circles, "area": areas.get(hall)}, ensure_ascii=False, separators=(",", ":")).encode()
+        digest = hashlib.sha256(payload).hexdigest()[:12]
+        files[hall] = f"{hall}-{digest}.json"
+        (catalog / files[hall]).write_bytes(payload)
+    payload = json.dumps(search, ensure_ascii=False, separators=(",", ":")).encode()
+    search_file = f"search-{hashlib.sha256(payload).hexdigest()[:12]}.json"
+    (catalog / search_file).write_bytes(payload)
+    (catalog / "index.json").write_text(json.dumps({"halls": files, "search": search_file,
+                                                   "atlas": atlas, "tile": TILE}))
+    return atlas
+
+
+def thumbnail_tiles(sheet, atlas, dest):
+    cols, rows = atlas["cols"], atlas["rows"]
+    with Image.open(DATA / "cuts" / sheet) as image:
+        # Downsample the whole sheet once. Four-by-four tiles limit each grid request to 16 cuts.
+        cw, ch = 98, 140
+        small = image.resize((cols * cw, rows * ch), Image.Resampling.LANCZOS)
+        for y in range(0, rows, TILE):
+            for x in range(0, cols, TILE):
+                tile = small.crop((x * cw, y * ch, (x + TILE) * cw, (y + TILE) * ch))
+                tile.save(dest / f"{sheet[:-5]}-{x // TILE}-{y // TILE}.webp", quality=72, method=2)
+
+
+def main(output):
+    output.mkdir(exist_ok=True, parents=True)
+    for name in ("index.html", "map.html", "README.md", ".nojekyll"):
+        shutil.copy2(ROOT / name, output / name)
+    shutil.copytree(DATA, output / "data", dirs_exist_ok=True)
+    atlas = write_catalog(output)
+    thumbs = output / "thumbs"
+    thumbs.mkdir(exist_ok=True)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        list(pool.map(lambda sheet: thumbnail_tiles(sheet, atlas, thumbs), atlas["sheets"]))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    main(parser.parse_args().output)

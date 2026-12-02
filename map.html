@@ -469,6 +469,23 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
     if (r.width < W && r.left < L + W && r.right > L && r.right - Math.max(r.left, L) > r.width * 0.8) return;   // mostly on screen
     window.scrollBy({ left: r.left + r.width / 2 - (L + W / 2), behavior: 'smooth' });
   }
+  window.markFavorite = (spaces, active) => {
+    const changed = new Set(spaces);
+    for (const p of X) {
+      if (!changed.has(p[0])) continue;
+      p[6] = active ? 1 : 0;
+      const previous = xEl.get(p[0]);
+      if (previous) {
+        const next = makeX(p);
+        previous.replaceWith(next);
+        xEl.set(p[0], next);
+      }
+    }
+    XFav = X.filter(p => p[6] || p[8]);
+    if (xMode === 'path' || xMode === 'fpath') drawDotsPath(xMode);
+    else if (!xMode && XFav.length) cull();
+    markX();
+  };
   window.setX = (o) => {
     cutBad.clear(); colKey = ''; CU = o.cu || []; X = o.x || []; XC = o.c || ''; XF = !!o.far; XFav = X.filter((p) => p[6] || p[8]); if (xg) xg.textContent = ''; xEl.clear(); xon = null; xRing = null; xMode = ''; cull();
     // a character just picked (or another hall or day with one): move to where their booths are
