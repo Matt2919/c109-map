@@ -74,6 +74,17 @@ input[type=search]{min-width:190px;cursor:text}
 .acct{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:8px;padding:3px 8px;font-size:12px;text-decoration:none;color:var(--acc);background:var(--bg)}
 .acct:hover{border-color:var(--acc)}
 span.acct{color:var(--mut)}
+#boxbar{position:absolute;top:10px;left:50%;transform:translateX(-50%);display:none;align-items:center;gap:8px;padding:6px 12px;background:var(--card);border:1px solid var(--line);border-radius:999px;box-shadow:0 4px 16px #0002;z-index:6;font-size:13px;white-space:nowrap}
+.mbackdrop{position:fixed;inset:0;background:#0006;display:none;align-items:center;justify-content:center;z-index:10}
+.mcard{background:var(--card);border-radius:12px;padding:16px;width:min(520px,94vw);max-height:86vh;overflow:auto;box-shadow:0 12px 36px #0004}
+.mcard h3{margin:0 0 8px;font-size:16px}
+.msec{margin-top:12px}
+.msec-h{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin-bottom:4px}
+.arow{display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:4px;cursor:pointer;background:var(--bg)}
+.arow.on{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 14%,transparent)}
+.arow .chkmark{margin-left:auto;color:var(--acc);font-weight:700}
+.diffrow{padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;background:var(--bg);font-size:13px}
+.diffrow small{color:var(--mut);display:block;margin-top:2px}
 @media(max-width:700px){#list{width:46vw}#detail{width:min(320px,calc(100% - 24px));max-height:46%}#detail.right{right:54px;width:min(300px,calc(100% - 66px))}}
 </style></head><body>
 <header id="hdr"><b>Comiket C109</b>
@@ -83,11 +94,16 @@ span.acct{color:var(--mut)}
 <div class="tbar" id="tagbar"></div><button class="b" id="tags" title="Tags & Browser Backup">🏷 Tags</button>
 <select id="genre"><option value="">All genres</option></select><select id="sub" style="display:none"></select><select id="sub2" style="display:none"></select><select id="sub3" style="display:none"></select>
 <button class="b on" id="cuts" title="Circle cuts next to the dots">Cuts</button>
+<button class="b" id="boxbtn" title="Select a box of booths to edit genres">⬜ Box</button>
+<button class="b" id="propbtn" style="display:none" title="Propose local boundary changes">📤 Propose (0)</button>
 <input id="q" type="search" placeholder="Search name, booth, handle">
 <button class="b" id="en">EN</button><span id="msg">Loading…</span></header>
 <div id="tman"><div></div></div>
+<div id="amod" class="mbackdrop"><div class="mcard"></div></div>
+<div id="pmod" class="mbackdrop"><div class="mcard"></div></div>
 <div id="main">
  <div id="mapv"><iframe id="map" src="map.html?v=5"></iframe>
+  <div id="boxbar"></div>
   <div id="zoom"><button onclick="map.contentWindow.zoomBy(1.5)">+</button><button onclick="map.contentWindow.zoomBy(1/1.5)">−</button><button onclick="map.contentWindow.zoomReset()" title="Fit">⤢</button></div>
   <div id="detail"></div></div>
  <div id="list"></div>
@@ -104,17 +120,22 @@ const LS = {
   listGrid: 'c109_list_grid_v1',
   tabGrid: 'c109_tab_grid_v1',
   gw: 'c109_gw_v1',
+  assign: 'c109_local_assign_v1',
+  directUrl: 'c109_direct_url_v1',
 };
 const loadLS = (k, def) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch (e) { return def; } };
 const saveLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 
 const FAV_TAG = '__fav__';
 const clampGW = (w) => Math.min(280, Math.max(72, Math.round(w)));
-const st = { tags: new Set(), tagsAll: false, cuts: loadLS(LS.cuts, true), listGrid: loadLS(LS.listGrid, false), tabGrid: loadLS(LS.tabGrid, true), gw: clampGW(loadLS(LS.gw, 132)), day: 1, lid: '', genre: '', sub: '', sub2: '', sub3: '', q: '', en: loadLS(LS.en, true), tab: 'map', picked: '' };
+const st = { tags: new Set(), tagsAll: false, cuts: loadLS(LS.cuts, true), listGrid: loadLS(LS.listGrid, false), tabGrid: loadLS(LS.tabGrid, true), gw: clampGW(loadLS(LS.gw, 132)), day: 1, lid: '', genre: '', sub: '', sub2: '', sub3: '', q: '', en: loadLS(LS.en, true), tab: 'map', picked: '', boxMode: false, boxSel: [] };
 $('#en').textContent = st.en ? 'EN' : 'JA';
 $('#cuts').classList.toggle('on', st.cuts);
 
 let D = {}, CUTS = null, ATLAS_META = null;
+let LOCAL_ASSIGN = loadLS(LS.assign, {});
+if (!LOCAL_ASSIGN || typeof LOCAL_ASSIGN !== 'object' || Array.isArray(LOCAL_ASSIGN)) LOCAL_ASSIGN = {};
+let assignVer = 0;
 let FAV = new Set(loadLS(LS.favs, []));
 let VISITED = new Set(loadLS(LS.visited, []));
 let TAGS = loadLS(LS.tags, { defs: {}, items: {} });
@@ -207,6 +228,28 @@ function autoAtBooth(a, s) {
   const subAt = (i) => (i < b.length && b[i] >= 0 && b[i] < a.subs.length) ? a.subs[b[i]] : null;
   return { g, sub: subAt(1), sub2: subAt(2), sub3: subAt(3), more: b.slice(4).filter((i) => i >= 0 && i < a.subs.length).map((i) => a.subs[i]), pic: '' };
 }
+function effectiveAssign(k) {
+  if (Object.prototype.hasOwnProperty.call(LOCAL_ASSIGN, k)) {
+    const o = LOCAL_ASSIGN[k];
+    if (!o || o.d || !o.g) return null;
+    return [o.g, o.s || '', o.ss || ''];
+  }
+  return D.assign ? (D.assign[k] || null) : null;
+}
+function persistLocalAssign() {
+  saveLS(LS.assign, LOCAL_ASSIGN);
+  assignVer++;
+  AT_CACHE.clear();
+  BAND_CACHE.clear();
+  updateProposeBtn();
+}
+function updateProposeBtn() {
+  const n = Object.keys(LOCAL_ASSIGN).length;
+  const b = $('#propbtn');
+  if (!b) return;
+  b.style.display = n > 0 ? '' : 'none';
+  b.textContent = `📤 Propose (${n})`;
+}
 function atBooth(lid, s) {
   const ck = lid + '|' + s;
   if (AT_CACHE.has(ck)) return AT_CACHE.get(ck);
@@ -214,7 +257,8 @@ function atBooth(lid, s) {
   const day = lid.slice(1, lid.indexOf('-'));
   const alt = (s.endsWith('a') || s.endsWith('b')) && !s.endsWith('ab') ? s.slice(0, -1) + 'ab' : '';
   const auto = autoAtBooth(a, s) || (alt ? autoAtBooth(a, alt) : null);
-  const o = D.assign && (D.assign[day + ':' + s] || (alt ? D.assign[day + ':' + alt] : null));
+  const hasKey = (k) => Object.prototype.hasOwnProperty.call(LOCAL_ASSIGN, k) || (D.assign && Object.prototype.hasOwnProperty.call(D.assign, k));
+  const o = hasKey(day + ':' + s) ? effectiveAssign(day + ':' + s) : (alt && hasKey(day + ':' + alt) ? effectiveAssign(day + ':' + alt) : null);
   let res = auto;
   if (o && o[0]) {
     const g = a.genres.find((x) => x.id === o[0]);
@@ -357,8 +401,10 @@ function bands() {
   const rawAddS = new Map(), rawAddG = new Map();
   const pushMap = (m, k, v) => { let arr = m.get(k); if (!arr) m.set(k, arr = []); arr.push(v); };
 
-  if (D.assign && a.cells) {
-    for (const [k, o] of Object.entries(D.assign)) {
+  if ((D.assign || Object.keys(LOCAL_ASSIGN).length) && a.cells) {
+    const allAssignKeys = new Set([...Object.keys(D.assign || {}), ...Object.keys(LOCAL_ASSIGN)]);
+    for (const k of allAssignKeys) {
+      const o = effectiveAssign(k);
       if (!k.startsWith(dayPrefix) || !o || !o[0]) continue;
       let sp = k.slice(dayPrefix.length);
       if (!cells[sp] && (sp.endsWith('a') || sp.endsWith('b')) && !sp.endsWith('ab') && cells[sp.slice(0, -1) + 'ab']) sp = sp.slice(0, -1) + 'ab';
@@ -635,7 +681,7 @@ function drawMap() {
   }
   const far = filtered;
   w.setX({ x: xs, cu, c: '', far });
-  const bk = [st.lid, st.genre, st.sub, st.sub2, st.sub3, st.en].join('|');
+  const bk = [st.lid, st.genre, st.sub, st.sub2, st.sub3, st.en, assignVer].join('|');
   const tk = [...st.tags].sort().join(',') + (st.tagsAll ? 1 : 0);
   w.render({ pins, bands: bands(), bk, sel: [st.genre, st.sub, st.sub2, st.sub3].filter(Boolean).join('>'), fit: false, key: bk + '|' + pins.length + '|' + xs.length + '|' + cu.length + '|' + st.q + st.day + tk + (st.cuts ? 1 : 0) + Object.keys(TAGS.items).length + FAV.size + VISITED.size });
   w.setPicked(st.picked || '');
@@ -752,7 +798,10 @@ function renderList(rows) {
 
 window.onMapMessage = (m) => {
   if (typeof m === 'string') pick(m === st.picked ? '' : m);
-  else if (m && m.area) {
+  else if (m && Array.isArray(m.box)) {
+    st.boxSel = m.box.length === 4 ? boxed(m.box, st.lid) : [];
+    renderBoxBar();
+  } else if (m && m.area) {
     const [k, v] = [m.area.slice(0, m.area.indexOf(':')), m.area.slice(m.area.indexOf(':') + 1)];
     if (k === 'g') { st.genre = v; st.sub = ''; st.sub2 = ''; st.sub3 = ''; }
     else if (k === 's') { st.sub = st.sub === v ? '' : v; st.sub2 = ''; st.sub3 = ''; }
@@ -791,7 +840,7 @@ function showDetail(s) {
   const a = row.all || {}, k = row.key;
   let h = `<span class="x" onclick="pick('')">✕</span><h3>${esc(row.n)}</h3>`;
   h += `<div>${esc(s)} · ${esc(hallName(row.lid))}</div>`;
-  h += `<div class="actions"><button class="b${isFav(k) ? ' on' : ''}" data-h="${esc(k)}">${isFav(k) ? '★ Favorited' : '☆ Favorite'}</button><button class="b${isVisited(k) ? ' on' : ''}" data-v="${esc(k)}">${isVisited(k) ? '✓ Visited' : 'Mark Visited'}</button></div>`;
+  h += `<div class="actions"><button class="b${isFav(k) ? ' on' : ''}" data-h="${esc(k)}">${isFav(k) ? '★ Favorited' : '☆ Favorite'}</button><button class="b${isVisited(k) ? ' on' : ''}" data-v="${esc(k)}">${isVisited(k) ? '✓ Visited' : 'Mark Visited'}</button><button class="b" id="editgenre" data-edit="${esc(s)}">🏷 Edit Genre</button></div>`;
   const favChip = `<span class="chip${isFav(k) ? ' on' : ''}" data-tag="${FAV_TAG}" data-k="${esc(k)}"><span style="color:#f5c400">★</span>Favorites</span>`;
   const customChips = tagList().map(([id, t]) => `<span class="chip${tagIds(k).includes(id) ? ' on' : ''}" data-tag="${id}" data-k="${esc(k)}"><i class="dot" style="background:${esc(t.color)};margin:0"></i>${esc(t.name)}</span>`).join('');
   h += '<div class="k">Tags (saved in browser)</div>' + favChip + customChips;
@@ -953,6 +1002,294 @@ $('#tman').addEventListener('click', (e) => {
   }
 });
 
+function boxed(b, lid) {
+  const a = D.areas && D.areas[lid];
+  if (!a || !a.cells || !Array.isArray(b) || b.length !== 4) return [];
+  const out = [];
+  for (const [sp, r] of Object.entries(a.cells)) {
+    if (!r || r.length !== 4) continue;
+    const cx = r[0] + r[2] / 2, cy = r[1] + r[3] / 2;
+    if (cx >= b[0] && cx <= b[2] && cy >= b[1] && cy <= b[3]) out.push(sp);
+  }
+  return out.sort((x, y) => x.localeCompare(y, 'ja'));
+}
+function renderBoxBar() {
+  const bar = $('#boxbar');
+  if (!bar) return;
+  if (!st.boxMode) { bar.style.display = 'none'; bar.innerHTML = ''; return; }
+  bar.style.display = 'flex';
+  if (!st.boxSel.length) {
+    bar.innerHTML = `<span>Click two corners on the map to draw a box</span><button class="b" data-box="done">Cancel</button>`;
+  } else {
+    bar.innerHTML = `<button class="b on" data-box="assign">Assign ${st.boxSel.length} booths…</button><button class="b" data-box="clear">Clear</button><button class="b" data-box="done">Done</button>`;
+  }
+}
+function setBoxMode(on) {
+  st.boxMode = !!on;
+  if (!st.boxMode) st.boxSel = [];
+  $('#boxbtn').classList.toggle('on', st.boxMode);
+  const w = map.contentWindow;
+  w.setBox && w.setBox(st.boxMode);
+  renderBoxBar();
+}
+$('#boxbtn').onclick = () => {
+  if (st.tab !== 'map') setTab('map');
+  setBoxMode(!st.boxMode);
+};
+$('#boxbar').onclick = (e) => {
+  const act = e.target.dataset.box;
+  if (!act) return;
+  if (act === 'done') setBoxMode(false);
+  else if (act === 'clear') { st.boxSel = []; map.contentWindow.clearBox && map.contentWindow.clearBox(); renderBoxBar(); }
+  else if (act === 'assign' && st.boxSel.length) openAssign(st.boxSel, '');
+};
+
+function openAssign(spaces, singleName) {
+  const a = D.areas && D.areas[st.lid];
+  const m = $('#amod'), card = m.firstElementChild;
+  if (!a) { alert('This hall has no genre map yet.'); return; }
+  const bulk = spaces.length > 1 || (!singleName && st.boxMode);
+  const altOf = (sp) => (sp.endsWith('a') || sp.endsWith('b')) && !sp.endsWith('ab') ? sp.slice(0, -1) + 'ab' : '';
+  const currentOf = (sp) => {
+    const k = st.day + ':' + sp, ak = altOf(sp) ? (st.day + ':' + altOf(sp)) : '';
+    const hasK = Object.prototype.hasOwnProperty.call(LOCAL_ASSIGN, k) || (D.assign && Object.prototype.hasOwnProperty.call(D.assign, k));
+    const hasAK = ak && (Object.prototype.hasOwnProperty.call(LOCAL_ASSIGN, ak) || (D.assign && Object.prototype.hasOwnProperty.call(D.assign, ak)));
+    if (hasK) { const o = effectiveAssign(k); return o ? { g: o[0], s: o[1], ss: o[2] } : null; }
+    if (hasAK) { const o = effectiveAssign(ak); return o ? { g: o[0], s: o[1], ss: o[2] } : null; }
+    const at = autoAtBooth(a, sp) || (altOf(sp) ? autoAtBooth(a, altOf(sp)) : null);
+    if (!at) return null;
+    const chs = [at.sub3, ...(at.more || [])].filter(Boolean).map((x) => x.chip);
+    return { g: at.g.id, s: at.sub ? at.sub.chip : '', ss: chs.length ? chs.join('|') : (at.sub2 ? at.sub2.chip : '') };
+  };
+  let g = '', sub = '', sub2 = '', tags = [], pic = '';
+  const loadState = (g0, s0, ss0) => {
+    g = g0 || ''; sub = s0 || '';
+    const r = resolveSub(a, g, sub, ss0 || '');
+    sub2 = r.club ? r.club.chip : '';
+    tags = [r.main, ...(r.more || [])].filter(Boolean).map((x) => x.chip);
+    if (!r.main && !r.club && ss0) sub2 = parseAssignTags(ss0).tags[0] || '';
+    pic = r.pic || '';
+  };
+  if (bulk) {
+    const counts = new Map(), vals = new Map();
+    for (const sp of spaces) {
+      const c = currentOf(sp); if (!c) continue;
+      const k = `${c.g}|${c.s}|${c.ss}`;
+      counts.set(k, (counts.get(k) || 0) + 1); vals.set(k, c);
+    }
+    let bestK = '', bestN = 0;
+    for (const [k, n] of counts) if (n > bestN) { bestN = n; bestK = k; }
+    if (bestK) { const x = vals.get(bestK); loadState(x.g, x.s, x.ss); }
+    else g = a.genres[0] ? a.genres[0].id : '';
+  } else {
+    const c = currentOf(spaces[0]);
+    if (c) loadState(c.g, c.s, c.ss);
+    else g = a.genres[0] ? a.genres[0].id : '';
+  }
+
+  const uniq = (l) => { const seen = new Set(); return l.filter((x) => !seen.has(x.chip) && seen.add(x.chip)).sort((u, v) => u.chip.localeCompare(v.chip)); };
+  const sName = (s) => st.en ? s.chip : s.chipJa;
+  const isModified = (sp) => {
+    const k = st.day + ':' + sp, ak = altOf(sp) ? (st.day + ':' + altOf(sp)) : '';
+    return (Object.prototype.hasOwnProperty.call(LOCAL_ASSIGN, k) && !LOCAL_ASSIGN[k].d)
+      || (D.assign && Object.prototype.hasOwnProperty.call(D.assign, k) && !(LOCAL_ASSIGN[k] && LOCAL_ASSIGN[k].d))
+      || (ak && ((Object.prototype.hasOwnProperty.call(LOCAL_ASSIGN, ak) && !LOCAL_ASSIGN[ak].d) || (D.assign && Object.prototype.hasOwnProperty.call(D.assign, ak) && !(LOCAL_ASSIGN[ak] && LOCAL_ASSIGN[ak].d))));
+  };
+
+  const renderModal = () => {
+    const subs = uniq(a.subs.filter((x) => x.g === g && !x.p));
+    const kids = sub ? uniq(a.subs.filter((x) => x.g === g && x.p === sub && x.lv !== 2)) : [];
+    const chars = sub ? a.subs.filter((x) => x.g === g && x.lv === 2 && x.pp === sub).sort((u, v) => (u.p || '').localeCompare(v.p || '') || u.chip.localeCompare(v.chip)) : [];
+    const isBA = chars.length > 0;
+    const charRows = chars.concat(tags.filter((t) => !chars.some((c) => c.chip === t)).map((t) => a.subs.find((x) => x.g === g && x.lv === 2 && x.chip === t)).filter(Boolean));
+    let inBox = '';
+    if (bulk) {
+      const gn = new Map();
+      for (const sp of spaces) {
+        const c = currentOf(sp), go = c && a.genres.find((x) => x.id === c.g);
+        if (go) { const nm = st.en ? go.en : go.ja; gn.set(nm, (gn.get(nm) || 0) + 1); }
+      }
+      inBox = [...gn.entries()].sort((u, v) => v[1] - u[1]).map(([nm, n]) => `${n} ${nm}`).join(' · ') || '—';
+    }
+    const canSave = !!(g && (!subs.length || sub));
+    const canReset = spaces.some(isModified);
+
+    let html = `<h3>${esc(bulk ? `Assign ${spaces.length} booths` : `${spaces[0]} · ${singleName}`)}</h3>`;
+    if (bulk) html += `<div class="msec"><div class="msec-h">In the box now</div><div>${esc(inBox)}</div></div>`;
+    html += `<div class="msec"><div class="msec-h">Genre</div><select id="ag" style="width:100%">${a.genres.map((x) => `<option value="${esc(x.id)}"${x.id === g ? ' selected' : ''}>${esc(st.en ? x.en : x.ja)}</option>`).join('')}</select></div>`;
+    if (subs.length) {
+      html += `<div class="msec"><div class="msec-h">Sub-genre</div>`
+        + subs.map((s) => `<div class="arow${sub === s.chip ? ' on' : ''}" data-asub="${esc(s.chip)}"><i class="dot" style="background:${esc(s.color)};margin:0"></i><span>${esc(sName(s))}</span><span class="chkmark">${sub === s.chip ? '✓' : ''}</span></div>`).join('')
+        + `</div>`;
+    }
+    if (kids.length) {
+      html += `<div class="msec"><div class="msec-h">${isBA ? 'Club' : 'Sub-sub-genre'}</div>`
+        + `<div class="arow${!sub2 ? ' on' : ''}" data-akid=""><span>None</span><span class="chkmark">${!sub2 ? '✓' : ''}</span></div>`
+        + kids.map((s) => `<div class="arow${sub2 === s.chip ? ' on' : ''}" data-akid="${esc(s.chip)}"><i class="dot" style="background:${esc(s.color)};margin:0"></i><span>${esc(sName(s))}</span><span class="chkmark">${sub2 === s.chip ? '✓' : ''}</span></div>`).join('')
+        + `</div>`;
+    }
+    if (isBA) {
+      html += `<div class="msec"><div class="msec-h">Characters (first is main)</div>`
+        + charRows.map((s) => {
+            const idx = tags.indexOf(s.chip), badge = idx === 0 ? 'main' : (idx > 0 ? '+' : '');
+            const cl = kids.find((k) => k.chip === s.p);
+            const clTxt = cl ? sName(cl) : `${s.pp || ''} · ${s.p || ''}`;
+            return `<div class="arow${idx >= 0 ? ' on' : ''}" data-ach="${esc(s.chip)}"><i class="dot" style="background:${esc(s.color)};margin:0"></i><div><div>${esc(sName(s))}</div><small style="color:var(--mut)">${esc(clTxt)}</small></div><span class="chkmark">${badge ? badge + ' ✓' : ''}</span></div>`;
+          }).join('')
+        + `</div>`;
+      if (tags.length >= 2) {
+        html += `<div class="msec"><div class="msec-h">Picture</div><select id="apic" style="width:100%"><option value=""${!pic ? ' selected' : ''}>Automatic</option>${tags.map((ch) => `<option value="${esc(ch)}"${pic === ch ? ' selected' : ''}>${esc(ch)}</option>`).join('')}<option value="both"${pic === 'both' ? ' selected' : ''}>Both, half and half</option></select></div>`;
+      }
+    }
+    html += `<div class="actions" style="margin-top:14px;justify-content:flex-end">`
+      + (canReset ? `<button class="b" data-aact="reset" style="color:#d33;margin-right:auto">Back to automatic</button>` : '')
+      + `<button class="b" data-aact="cancel">Cancel</button><button class="b on" data-aact="save"${canSave ? '' : ' disabled'}>Save Locally</button></div>`;
+    card.innerHTML = html;
+    card.querySelector('#ag').onchange = (ev) => {
+      g = ev.target.value;
+      const nextSubs = uniq(a.subs.filter((x) => x.g === g && !x.p));
+      if (!nextSubs.some((x) => x.chip === sub)) { sub = ''; sub2 = ''; tags = []; pic = ''; }
+      renderModal();
+    };
+    const apic = card.querySelector('#apic');
+    if (apic) apic.onchange = (ev) => { pic = ev.target.value; };
+  };
+
+  card.onclick = (ev) => {
+    const sb = ev.target.closest('[data-asub]');
+    if (sb) { sub = sb.dataset.asub; sub2 = ''; tags = []; pic = ''; renderModal(); return; }
+    const kb = ev.target.closest('[data-akid]');
+    if (kb) {
+      sub2 = kb.dataset.akid;
+      const chars = sub ? a.subs.filter((x) => x.g === g && x.lv === 2 && x.pp === sub) : [];
+      tags = tags.filter((ch) => { const c = chars.find((x) => x.chip === ch); return c && c.p === sub2; });
+      if (tags.length < 2) pic = '';
+      renderModal(); return;
+    }
+    const cb = ev.target.closest('[data-ach]');
+    if (cb) {
+      const ch = cb.dataset.ach, idx = tags.indexOf(ch);
+      if (idx >= 0) tags.splice(idx, 1); else tags.push(ch);
+      if (!tags.includes(pic) && pic !== 'both') pic = '';
+      if (tags.length < 2) pic = '';
+      if (tags.length) {
+        const first = a.subs.find((x) => x.g === g && x.lv === 2 && x.pp === sub && x.chip === tags[0]);
+        if (first) sub2 = first.p || '';
+      }
+      renderModal(); return;
+    }
+    const act = ev.target.dataset.aact;
+    if (act === 'cancel') { m.style.display = 'none'; return; }
+    if (act === 'reset') {
+      for (const sp of spaces) {
+        const k = st.day + ':' + sp, ak = altOf(sp) ? (st.day + ':' + altOf(sp)) : '';
+        if (D.assign && D.assign[k]) LOCAL_ASSIGN[k] = { g: '', s: '', ss: '', d: true }; else delete LOCAL_ASSIGN[k];
+        if (ak) { if (D.assign && D.assign[ak]) LOCAL_ASSIGN[ak] = { g: '', s: '', ss: '', d: true }; else delete LOCAL_ASSIGN[ak]; }
+      }
+      persistLocalAssign(); m.style.display = 'none'; if (st.boxMode) setBoxMode(false);
+      refresh(); if (st.picked) showDetail(st.picked); return;
+    }
+    if (act === 'save') {
+      const ss = tags.length ? tags.concat(tags.length >= 2 && pic ? ['=' + pic] : []).join('|') : sub2;
+      for (const sp of spaces) LOCAL_ASSIGN[st.day + ':' + sp] = { g, s: sub, ss };
+      persistLocalAssign(); m.style.display = 'none'; if (st.boxMode) setBoxMode(false);
+      refresh(); if (st.picked) showDetail(st.picked);
+    }
+  };
+  m.onclick = (ev) => { if (ev.target === m) m.style.display = 'none'; };
+  renderModal();
+  m.style.display = 'flex';
+}
+
+function areaLabelFor(lid, o) {
+  const a = D.areas && D.areas[lid];
+  if (!o) return 'Automatic';
+  if (!a) return [o.g, o.s, o.ss].filter(Boolean).join(' · ') || 'Automatic';
+  const g = a.genres.find((x) => x.id === o.g);
+  const gName = g ? (st.en ? g.en : g.ja) : o.g;
+  return [gName, o.s, o.ss].filter(Boolean).join(' · ') || 'Automatic';
+}
+function beforeForKey(k) {
+  const day = k.slice(0, k.indexOf(':')), sp = k.slice(k.indexOf(':') + 1);
+  const lid = Object.keys(D.pins || {}).find((l) => l.startsWith('d' + day + '-') && D.pins[l].pins && D.pins[l].pins[sp]) || ('d' + day + '-e123');
+  const d0 = D.assign && D.assign[k];
+  if (d0 && d0[0]) return { lid, label: areaLabelFor(lid, { g: d0[0], s: d0[1], ss: d0[2] }) };
+  const a = D.areas && D.areas[lid];
+  const at = a ? autoAtBooth(a, sp) : null;
+  if (!at) return { lid, label: 'Unassigned' };
+  const chs = [at.sub3, ...(at.more || [])].filter(Boolean).map((x) => x.chip);
+  return { lid, label: areaLabelFor(lid, { g: at.g.id, s: at.sub ? at.sub.chip : '', ss: chs.length ? chs.join('|') : (at.sub2 ? at.sub2.chip : '') }) };
+}
+function openPropose() {
+  const keys = Object.keys(LOCAL_ASSIGN);
+  if (!keys.length) return;
+  const m = $('#pmod'), card = m.firstElementChild;
+  const groups = new Map();
+  for (const k of keys.sort()) {
+    const o = LOCAL_ASSIGN[k];
+    const bf = beforeForKey(k);
+    const af = o.d ? 'Automatic (reset)' : areaLabelFor(bf.lid, o);
+    const gk = `${bf.lid}|${bf.label}|${af}`;
+    let g = groups.get(gk);
+    if (!g) groups.set(gk, g = { lid: bf.lid, before: bf.label, after: af, spaces: [] });
+    g.spaces.push(k.slice(k.indexOf(':') + 1));
+  }
+  const summaryLines = [...groups.values()].map((g) => `- **${hallName(g.lid)}**: ${g.before} → **${g.after}** (${g.spaces.length}: ${g.spaces.slice(0, 10).join(', ')}${g.spaces.length > 10 ? ', …' : ''})`);
+  const savedDirUrl = loadLS(LS.directUrl, '');
+  card.innerHTML = `<h3>Propose Boundary Changes (${keys.length} booth${keys.length === 1 ? '' : 's'})</h3>`
+    + `<p style="color:var(--mut);font-size:12px;margin:0 0 10px">Your edits are active locally in this browser. Submit them as a proposal for review.</p>`
+    + [...groups.values()].map((g) => `<div class="diffrow"><b>${esc(hallName(g.lid))}</b> · ${esc(g.before)} → <b>${esc(g.after)}</b><small>${g.spaces.length} booth${g.spaces.length === 1 ? '' : 's'}: ${esc(g.spaces.slice(0, 12).join(', '))}${g.spaces.length > 12 ? ', …' : ''}</small></div>`).join('')
+    + `<div class="msec"><div class="msec-h">Your name / handle (optional)</div><input id="pauth" type="text" placeholder="e.g. @handle or anon" style="width:100%"></div>`
+    + `<div class="msec"><div class="msec-h">Note (optional)</div><input id="pnote" type="text" placeholder="Why these booths belong here" style="width:100%"></div>`
+    + `<div class="actions" style="margin-top:12px"><button class="b on" id="pgh">Submit Proposal on GitHub</button><button class="b" id="pcopy">Copy Proposal JSON</button><button class="b" id="pdisc" style="color:#d33;margin-left:auto">Discard Local Edits</button></div>`
+    + `<details style="margin-top:10px;font-size:12px;color:var(--mut)"><summary style="cursor:pointer">Direct Server URL (optional)</summary><div style="display:flex;gap:6px;margin-top:6px"><input id="pdurl" type="url" value="${esc(savedDirUrl)}" placeholder="https://..." style="flex:1"><button class="b" id="psend">Send</button></div></details>`
+    + `<div id="pstatus" style="margin-top:8px;font-size:12px;color:var(--mut)"></div>`
+    + `<p style="text-align:right;margin-bottom:0"><button class="b" id="pclose">Close</button></p>`;
+
+  const buildPayload = () => ({
+    author: ($('#pauth').value || '').trim() || 'anonymous',
+    note: ($('#pnote').value || '').trim(),
+    source: 'c109-pages',
+    changes: LOCAL_ASSIGN,
+  });
+  card.querySelector('#pclose').onclick = () => { m.style.display = 'none'; };
+  card.querySelector('#pdisc').onclick = () => {
+    if (confirm('Discard all local boundary edits?')) {
+      LOCAL_ASSIGN = {}; persistLocalAssign(); m.style.display = 'none'; refresh(); if (st.picked) showDetail(st.picked);
+    }
+  };
+  card.querySelector('#pcopy').onclick = async () => {
+    try { await navigator.clipboard.writeText(JSON.stringify(buildPayload())); $('#pstatus').textContent = 'Copied proposal JSON to clipboard.'; }
+    catch (e) { $('#pstatus').textContent = JSON.stringify(buildPayload()); }
+  };
+  card.querySelector('#pgh').onclick = async () => {
+    const payload = buildPayload();
+    const title = `Boundary proposal: ${keys.length} booth${keys.length === 1 ? '' : 's'} (${payload.author})`;
+    const body = `### Proposed C109 Boundary Changes\n- **From:** ${payload.author}\n${payload.note ? `- **Note:** ${payload.note}\n` : ''}\n${summaryLines.join('\n')}\n\n\`\`\`c109-proposal\n${JSON.stringify(payload)}\n\`\`\`\n`;
+    const url = `https://github.com/Matt2919/c109-map/issues/new?labels=proposal&title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
+    if (url.length > 6500) {
+      try { await navigator.clipboard.writeText(body); } catch (e) {}
+      window.open(`https://github.com/Matt2919/c109-map/issues/new?labels=proposal&title=${encodeURIComponent(title)}`, '_blank', 'noopener');
+      $('#pstatus').textContent = 'Proposal is large — copied full markdown+JSON to clipboard. Paste it into the GitHub issue.';
+    } else {
+      window.open(url, '_blank', 'noopener');
+      $('#pstatus').textContent = 'Opened GitHub issue draft in a new tab.';
+    }
+  };
+  card.querySelector('#psend').onclick = async () => {
+    const url = ($('#pdurl').value || '').trim().replace(/\/+$/, '');
+    if (!url) return;
+    saveLS(LS.directUrl, url);
+    try {
+      const r = await fetch(url + '/c109/proposals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(buildPayload()) });
+      $('#pstatus').textContent = r.ok ? 'Sent proposal to server.' : ('Server returned HTTP ' + r.status);
+    } catch (e) { $('#pstatus').textContent = 'Failed to reach server: ' + e.message; }
+  };
+  m.onclick = (ev) => { if (ev.target === m) m.style.display = 'none'; };
+  m.style.display = 'flex';
+}
+$('#propbtn').onclick = openPropose;
+updateProposeBtn();
 $('#tags').onclick = openTagMan;
 $('#tagbar').onclick = (e) => {
   const tm = e.target.closest('[data-tm]');
@@ -990,6 +1327,12 @@ document.addEventListener('click', (e) => {
     else if (act === 'in') { st.gw = clampGW(st.gw * 1.28); saveLS(LS.gw, st.gw); }
     else if (act === 'out') { st.gw = clampGW(st.gw / 1.28); saveLS(LS.gw, st.gw); }
     refresh(); e.stopPropagation(); return;
+  }
+  const ed = e.target.closest('[data-edit]');
+  if (ed) {
+    const row = circlesForDay(st.day).find((r) => r.s === ed.dataset.edit && r.lid === st.lid);
+    openAssign([ed.dataset.edit], row ? row.n : ed.dataset.edit);
+    e.stopPropagation(); return;
   }
   const ch = e.target.closest('.chip[data-tag]'); if (ch) { toggleTag(ch.dataset.k, ch.dataset.tag); e.stopPropagation(); return; }
   const fv = e.target.closest('[data-h]'); if (fv) { toggleFav(fv.dataset.h); e.stopPropagation(); return; }
