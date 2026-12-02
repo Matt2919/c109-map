@@ -553,19 +553,24 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
     const pad = isTouch() ? 10 : 4;
     const ctm = svg.getScreenCTM(); if (!ctm) return null;
     const k = Math.hypot(ctm.a, ctm.b) / sizeScale;   // screen px per glyph unit (dots are drawn at scale 1/sizeScale)
-    const centre = (node) => { const q = new DOMPoint(+node.dataset.x, +node.dataset.y).matrixTransform(ctm); return [q.x, q.y]; };
+    const pt = (x, y) => { const q = new DOMPoint(x, y).matrixTransform(ctm); return [q.x, q.y]; };
     let best = null, bd = 1e9;
-    const dot = (id, node, rad) => {
+    const dot = (id, x0, y0, rad) => {
       if (!id) return;
-      const [x, y] = centre(node), d = Math.hypot(cx - x, cy - y);
+      const [x, y] = pt(x0, y0), d = Math.hypot(cx - x, cy - y);
       if (d <= rad * k + pad && d < bd) { bd = d; best = id; }
     };
-    for (const p of g.children) dot(p.dataset.s, p, 12);
-    for (const [id, d] of xEl) dot(id, d, d.firstChild && d.firstChild.getAttribute('r') === '8.5' ? 8.5 : 6.5);
+    for (const p of g.children) dot(p.dataset.s, +p.dataset.x, +p.dataset.y, 12);
+    if (xMode === 'el') {
+      for (const [id, d] of xEl) dot(id, +d.dataset.x, +d.dataset.y, d.firstChild && d.firstChild.getAttribute('r') === '8.5' ? 8.5 : 6.5);
+    } else {
+      const pool = document.body.dataset.lod === '0' && !XF ? XFav : X;
+      for (const p of pool) dot(p[0], p[1], p[2], p[8] ? 8.5 : p[6] ? 6 : 5);
+    }
     if (best) return best;
     const inBox = (r, p) => r.width && cx >= r.left - p && cx <= r.right + p && cy >= r.top - p && cy <= r.bottom + p;
     for (const [id, d] of cutEl) {
-      const r = d.getBoundingClientRect(); if (!inBox(r, 0)) continue;
+      const r = (d.firstChild || d).getBoundingClientRect(); if (!inBox(r, 0)) continue;
       const dd = Math.hypot(cx - (r.left + r.right) / 2, cy - (r.top + r.bottom) / 2); if (dd < bd) { bd = dd; best = id; }
     }
     if (best) return best;
