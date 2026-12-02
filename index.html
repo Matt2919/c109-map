@@ -127,6 +127,14 @@ span.acct{color:var(--mut)}
   .dhandle{display:block}
   body.detail-open #zoom{bottom:auto;top:62px}
 }
+.booth-open,.mark,#detail .x{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.booth-open{text-align:left;padding:0}
+.mark{display:inline-grid;place-items:center;padding:0;width:32px;height:32px;flex-shrink:0;border-radius:6px}
+.mark:focus-visible,.booth-open:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.ccard .ctop{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.ccard .cname{grid-column:1/-1;width:100%}
+@media(pointer:coarse){.mark{min-height:44px;width:min(44px,100%)}.row .mark{width:44px}.booth-open{min-height:40px}}
+#retry[hidden]{display:none}
 </style></head><body>
 <header id="hdr">
 <div id="hdr-main" class="hdr-g"><b>Comiket C109</b>
@@ -134,7 +142,7 @@ span.acct{color:var(--mut)}
 <div class="seg" id="days"><button data-d="1" class="on"><span class="dfull">Day 1 · Tue</span><span class="mshort">D1</span></button><button data-d="2"><span class="dfull">Day 2 · Wed</span><span class="mshort">D2</span></button><button data-d="3"><span class="dfull">Day 3 · Thu</span><span class="mshort">D3</span></button></div>
 <select id="hall"></select>
 <button class="b" id="sidebtn" title="Show/hide circles sidebar">◧ List</button></div>
-<div id="hdr-tools" class="hdr-g"><input id="q" type="search" placeholder="Search name, booth, handle"><button class="b" id="fltbtn" title="Filters & options">⚙ Filters</button><button class="b" id="propbtn" style="display:none" title="Propose local boundary changes">📤 Propose (0)</button><span id="msg">Loading…</span></div>
+<div id="hdr-tools" class="hdr-g"><input id="q" type="search" placeholder="Search name, booth, handle"><button class="b" id="fltbtn" title="Filters & options">⚙ Filters</button><button class="b" id="propbtn" style="display:none" title="Propose local boundary changes">📤 Propose (0)</button><span id="msg" role="status">Loading…</span><button id="retry" class="b" hidden>Retry</button></div>
 <div id="hdr-filters" class="hdr-g"><div class="tbar" id="tagbar"></div><button class="b" id="tags" title="Tags & Browser Backup">🏷 Tags</button>
 <select id="genre"><option value="">All genres</option></select><select id="sub" style="display:none"></select><select id="sub2" style="display:none"></select><select id="sub3" style="display:none"></select>
 <button class="b on" id="cuts" title="Circle cuts next to the dots">Cuts</button>
@@ -145,7 +153,7 @@ span.acct{color:var(--mut)}
 <div id="amod" class="mbackdrop"><div class="mcard"></div></div>
 <div id="pmod" class="mbackdrop"><div class="mcard"></div></div>
 <div id="main">
- <div id="mapv"><iframe id="map" src="map.html?v=10"></iframe>
+ <div id="mapv"><iframe id="map" title="Interactive hall map" src="map.html?v=11"></iframe>
   <button id="sidetab" title="Show/hide circles sidebar">›</button>
   <div id="boxbar"></div>
   <div id="zoom"><button onclick="map.contentWindow.zoomBy(1.5)">+</button><button onclick="map.contentWindow.zoomBy(1/1.5)">−</button><button onclick="map.contentWindow.zoomReset()" title="Fit">⤢</button></div>
@@ -176,12 +184,13 @@ const FAV_TAG = '__fav__';
 const clampGW = (w) => Math.min(280, Math.max(72, Math.round(w)));
 const portraitMQ = window.matchMedia('(max-width: 700px) and (orientation: portrait)');
 const isMobilePortrait = () => portraitMQ.matches;
-const st = { tags: new Set(), tagsAll: false, cuts: loadLS(LS.cuts, true), listGrid: loadLS(LS.listGrid, false), tabGrid: loadLS(LS.tabGrid, true), gw: clampGW(loadLS(LS.gw, 132)), day: 1, lid: '', genre: '', sub: '', sub2: '', sub3: '', q: '', en: loadLS(LS.en, true), tab: 'map', picked: '', boxMode: false, boxSel: [], sidebar: isMobilePortrait() ? false : loadLS(LS.sidebar, true), filtersOpen: false };
+const st = { tags: new Set(), tagsAll: false, cuts: loadLS(LS.cuts, true), listGrid: loadLS(LS.listGrid, false), tabGrid: loadLS(LS.tabGrid, true), gw: clampGW(loadLS(LS.gw, 132)), day: 1, lid: '', genre: '', sub: '', sub2: '', sub3: '', q: '', queryKey: '', en: loadLS(LS.en, true), tab: 'map', picked: '', boxMode: false, boxSel: [], sidebar: isMobilePortrait() ? false : loadLS(LS.sidebar, true), filtersOpen: false };
 let lastMapRows = [];
 $('#en').textContent = st.en ? 'EN' : 'JA';
 $('#cuts').classList.toggle('on', st.cuts);
 
-let D = {}, CUTS = null, ATLAS_META = null;
+let D = {}, CUTS = {}, ATLAS_META = null, catalog = null;
+const loadedHalls = new Set(), pendingHalls = new Map();
 let LOCAL_ASSIGN = loadLS(LS.assign, {});
 if (!LOCAL_ASSIGN || typeof LOCAL_ASSIGN !== 'object' || Array.isArray(LOCAL_ASSIGN)) LOCAL_ASSIGN = {};
 let assignVer = 0;
@@ -220,19 +229,41 @@ function persistFavs() { saveLS(LS.favs, [...FAV]); fillTags(); }
 function persistVisited() { saveLS(LS.visited, [...VISITED]); }
 function persistTags() { saveLS(LS.tags, TAGS); fillTags(); }
 
+function updateMark(k, favorite, membershipChanged) {
+  const pressed = favorite ? isFav(k) : isVisited(k);
+  if (membershipChanged) {
+    const list = st.tab === 'map' ? $('#list') : $('#circles');
+    preservePage(list);
+    refresh();
+  } else {
+    const attr = favorite ? 'data-h' : 'data-v';
+    for (const btn of document.querySelectorAll('.mark[' + attr + '="' + CSS.escape(k) + '"]')) {
+      btn.classList.toggle('on', pressed);
+      btn.setAttribute('aria-pressed', pressed);
+    }
+    if (st.tab === 'map') {
+      const spaces = lastMapRows.filter(r => r.key === k).map(r => r.s);
+      if (spaces.length) {
+        if (favorite && map.contentWindow.markFavorite) map.contentWindow.markFavorite(spaces, pressed);
+        else drawMap(false);
+      }
+    }
+  }
+  if (st.picked && boothRow(st.lid, st.picked)?.key === k) showDetail(st.picked);
+}
+
 function toggleFav(k) {
   if (!k) return;
+  const wasVisible = passesTags(k);
   FAV.has(k) ? FAV.delete(k) : FAV.add(k);
   persistFavs();
-  refresh();
-  if (st.picked) showDetail(st.picked);
+  updateMark(k, true, wasVisible !== passesTags(k));
 }
 function toggleVisited(k) {
   if (!k) return;
   VISITED.has(k) ? VISITED.delete(k) : VISITED.add(k);
   persistVisited();
-  refresh();
-  if (st.picked) showDetail(st.picked);
+  updateMark(k, false, false);
 }
 function toggleTag(k, id) {
   if (id === FAV_TAG) { toggleFav(k); return; }
@@ -334,16 +365,18 @@ function genreColor(lid, s) {
 }
 
 let ALL_ROWS = [], BY_DAY = { 1: [], 2: [], 3: [] }, BY_LID = {}, BY_LID_SPACE = {};
-function buildCircleIndex() {
-  ALL_ROWS = []; BY_DAY = { 1: [], 2: [], 3: [] }; BY_LID = {}; BY_LID_SPACE = {};
-  const src = (D.ba ? D.ba.circles : []).concat(D.all ? D.all.circles : []);
+const searchKey = value => value.normalize('NFKC').trim().toLowerCase();
+function circleRow(c, l) {
+  const day = +l.slice(1, l.indexOf('-'));
+  if (c.cut) CUTS[day + ':' + c.s] = c.cut;
+  const handle = c.x?.h && '@' + c.x.h.replace(/^@/, '');
+  const _q = searchKey([c.s, c.n, c.ne, c.w, c.we, handle, c.g, c.wc && String(c.wc)].filter(Boolean).join('\n'));
+  return { day, lid: l, s: c.s, n: st.en ? (c.ne || c.n) : c.n, all: c, px: c.p, key: keyOfCircle(c, l), _q };
+}
+function indexCircles(src) {
   for (const c of src) {
-    const l = c.l || 'd1-e123';
     if (!c.p) continue;
-    const day = +l.slice(1, l.indexOf('-'));
-    const key = keyOfCircle(c, l);
-    const _q = [c.s, c.n, c.ne, c.w, c.we, c.x && c.x.h, c.g, c.wc && String(c.wc)].filter(Boolean).join('\n').toLowerCase();
-    const r = { day, lid: l, s: c.s, n: st.en ? (c.ne || c.n) : c.n, all: c, px: c.p, key, _q };
+    const l = c.l || 'd1-e123', r = circleRow(c, l), day = r.day;
     ALL_ROWS.push(r);
     if (BY_DAY[day]) BY_DAY[day].push(r);
     (BY_LID[l] || (BY_LID[l] = [])).push(r);
@@ -354,7 +387,7 @@ function circlesForDay(day) { return BY_DAY[day] || []; }
 function boothRow(lid, s) { const m = BY_LID_SPACE[lid]; return m ? m.get(s) : null; }
 
 function match(r) {
-  const q = st.q.trim().toLowerCase();
+  const q = st.queryKey;
   if (!passesTags(r.key)) return false;
   if (st.genre) {
     const at = atBooth(r.lid, r.s);
@@ -720,11 +753,11 @@ function fillGenres() {
 
 const cutRef = (day, space) => (st.cuts && CUTS && CUTS[day + ':' + space]) || null;
 
-let drawn = '';
-function drawMap() {
+let drawn = '', atlasWindow = null;
+function drawMap(updateList = true) {
   const w = map.contentWindow; if (!w || !w.setMap || !D.pins) return;
   const p = D.pins[st.lid]; if (!p) return;
-  if (ATLAS_META && w.setAtlas) w.setAtlas(ATLAS_META);
+  if (ATLAS_META && w.setAtlas && atlasWindow !== w.setMap) { w.setAtlas(ATLAS_META); atlasWindow = w.setMap; }
   if (drawn !== st.lid) { w.setMap(p.svg, []); drawn = st.lid; w.setHold(8); w.zoomReset && w.zoomReset(); }
   const hallAll = BY_LID[st.lid] || [];
   const rows = hallAll.filter((r) => match(r));
@@ -755,13 +788,26 @@ function drawMap() {
   w.render({ pins, bands: bands(), bk, sel: [st.genre, st.sub, st.sub2, st.sub3].filter(Boolean).join('>'), fit: false, key: bk + '|' + pins.length + '|' + xs.length + '|' + cu.length + '|' + st.q + st.day + tk + (st.cuts ? 1 : 0) + Object.keys(TAGS.items).length + FAV.size + VISITED.size });
   w.setPicked(st.picked || '');
   lastMapRows = rows;
-  if (st.sidebar) renderList(rows);
+  if (updateList && st.sidebar) renderList(rows);
+  updateResultsButton();
   updateFilterBadge();
 }
 
+let searchRows = null, searchRequest = null;
+function loadSearch() {
+  if (searchRows || !catalog) return Promise.resolve();
+  if (!searchRequest) {
+    searchRequest = jsonFile('catalog/' + catalog.search).then(groups => {
+      searchRows = Object.entries(groups).flatMap(([lid, circles]) => circles.map(
+        ([s, n, ne, w, we, h, g, wc, cut]) => circleRow({s, n, ne, w, we, x: {h}, g, wc, cut}, lid)
+      ));
+    }).finally(() => { searchRequest = null; });
+  }
+  return searchRequest;
+}
 function globalHits() {
-  const q = st.q.trim().toLowerCase(), out = [];
-  for (const r of ALL_ROWS) {
+  const q = st.queryKey, out = [];
+  for (const r of searchRows || ALL_ROWS) {
     if (!passesTags(r.key)) continue;
     if (!q || r._q.includes(q)) out.push(r);
   }
@@ -770,14 +816,23 @@ function globalHits() {
 
 const dots = (k) => tagIds(k).map((t) => `<i class="dot cdot" style="background:${esc(TAGS.defs[t].color)}" title="${esc(TAGS.defs[t].name)}"></i>`).join('');
 
-function cutSpriteStyle(day, space) {
+function cutSpriteStyle(day, space, grid = false) {
   const ci = CUTS && ATLAS_META && CUTS[day + ':' + space];
   if (!ci) return '';
   const [si, idx] = ci;
-  const col = idx % ATLAS_META.cols, row = Math.floor(idx / ATLAS_META.cols);
-  const px = ATLAS_META.cols > 1 ? (col / (ATLAS_META.cols - 1)) * 100 : 0;
-  const py = ATLAS_META.rows > 1 ? (row / (ATLAS_META.rows - 1)) * 100 : 0;
-  return `background-image:url('data/cuts/${esc(ATLAS_META.sheets[si])}');background-size:${ATLAS_META.cols * 100}% ${ATLAS_META.rows * 100}%;background-position:${px.toFixed(4)}% ${py.toFixed(4)}%`;
+  let cols = ATLAS_META.cols, rows = ATLAS_META.rows;
+  let col = idx % cols, row = Math.floor(idx / cols);
+  let file = 'data/cuts/' + ATLAS_META.sheets[si];
+  if (grid && catalog) {
+    const tile = catalog.tile;
+    const sheet = ATLAS_META.sheets[si].replace(/\.webp$/, '');
+    file = 'thumbs/' + sheet + '-' + Math.floor(col / tile) + '-' + Math.floor(row / tile) + '.webp';
+    cols = rows = tile;
+    col %= tile; row %= tile;
+  }
+  const px = cols > 1 ? col * 100 / (cols - 1) : 0;
+  const py = rows > 1 ? row * 100 / (rows - 1) : 0;
+  return `background-image:url('${esc(file)}');background-size:${cols * 100}% ${rows * 100}%;background-position:${px}% ${py}%`;
 }
 
 function toolbarHTML(total, isGrid, which) {
@@ -788,15 +843,19 @@ function toolbarHTML(total, isGrid, which) {
   return `<div class="gbar"><span class="cnt">${total.toLocaleString()} circle${total === 1 ? '' : 's'}</span>${zm}<button class="b" data-g="mode" data-target="${which}" title="${isGrid ? 'List view' : 'Grid view'}">${isGrid ? '☰' : '⊞'}</button>${cls}</div>`;
 }
 
+function marksHTML(r) {
+  const key = esc(r.key), name = esc(r.n);
+  return `<button class="mark chk${isVisited(r.key) ? ' on' : ''}" data-v="${key}" aria-label="Visited: ${name}" aria-pressed="${isVisited(r.key)}" title="Visited">✓</button><button class="mark star${isFav(r.key) ? ' on' : ''}" data-h="${key}" aria-label="Favorite: ${name}" aria-pressed="${isFav(r.key)}" title="Favorite">★</button>`;
+}
 function cardHTML(r, crossDay) {
   const dNum = r.day || st.day, k = r.key, dense = st.gw < 105;
-  const sp = cutSpriteStyle(dNum, r.s);
+  const sp = cutSpriteStyle(dNum, r.s, true);
   const sel = r.s === st.picked && (!crossDay || dNum === st.day) ? ' sel' : '';
   const loc = dense ? r.s : (crossDay ? `D${dNum} ${hallName(r.lid)} ${r.s}` : `${hallName(r.lid)} ${r.s}`);
   const dayAttr = crossDay ? ` data-day="${dNum}" data-lid="${esc(r.lid)}"` : (st.tab === 'list' ? ` data-day="${dNum}" data-lid="${esc(r.lid)}"` : '');
   return `<div class="ccard${sel}" data-s="${esc(r.s)}"${dayAttr}>`
-    + `<div class="ccut${sp ? ' has' : ''}"${sp ? ` style="${sp}"` : ''}>${sp ? '' : '🖼'}</div>`
-    + `<div class="cmeta"><div class="ctop"><span class="cname">${esc(r.n)}</span><span class="chk${isVisited(k) ? ' on' : ''}" data-v="${esc(k)}" title="Visited">✓</span><span class="star${isFav(k) ? ' on' : ''}" data-h="${esc(k)}">★</span></div>`
+    + `<div class="ccut${sp ? ' has' : ''}"${sp ? ` data-style="${sp}"` : ''}>${sp ? '' : '🖼'}</div>`
+    + `<div class="cmeta"><div class="ctop"><button class="cname booth-open" aria-label="Open booth ${esc(r.s)}: ${esc(r.n)}">${esc(r.n)}</button>${marksHTML(r)}</div>`
     + `<div class="cloc">${dots(k)}${esc(loc)}</div></div></div>`;
 }
 
@@ -807,12 +866,23 @@ function rowHTML(r, crossDay) {
   const sel = r.s === st.picked && (!crossDay || dNum === st.day) ? ' sel' : '';
   const dayAttr = (crossDay || st.tab === 'list') ? ` data-day="${dNum}" data-lid="${esc(r.lid)}"` : '';
   const spTxt = (crossDay || st.tab === 'list') ? `D${dNum} ${r.s}` : r.s;
-  return `<div class="row${sel}" data-s="${esc(r.s)}"${dayAttr}><span class="sp">${esc(spTxt)}</span><span class="nm">${dots(k)}${esc(r.n)}${sub ? '<br><small>' + esc(sub) + '</small>' : ''}</span><span class="chk${isVisited(k) ? ' on' : ''}" data-v="${esc(k)}" title="Visited">✓</span><span class="star${isFav(k) ? ' on' : ''}" data-h="${esc(k)}">★</span></div>`;
+  return `<div class="row${sel}" data-s="${esc(r.s)}"${dayAttr}><span class="sp">${esc(spTxt)}</span><button class="nm booth-open" aria-label="Open booth ${esc(r.s)}: ${esc(r.n)}">${dots(k)}${esc(r.n)}${sub ? '<br><small>' + esc(sub) + '</small>' : ''}</button>${marksHTML(r)}</div>`;
 }
 
+function preservePage(container) {
+  const entries = container.querySelectorAll('[data-s]');
+  if (!entries.length) return;
+  const top = container.getBoundingClientRect().top + container.querySelector('.gbar').offsetHeight;
+  const anchor = Array.from(entries).find(el => el.getBoundingClientRect().bottom > top);
+  container.restorePage = { count: entries.length, scroll: container.scrollTop, space: anchor?.dataset.s,
+    lid: anchor?.dataset.lid, offset: anchor?.getBoundingClientRect().top };
+}
 function mountPaged(container, items, crossDay, grouped, isGrid, which) {
   const STEP = 160;
   let shown = 0;
+  const restore = container.restorePage;
+  delete container.restorePage;
+  container.thumbObserver?.disconnect();
   container.onscroll = null;
   if (!items.length) {
     container.innerHTML = toolbarHTML(0, isGrid, which) + '<div class="row"><small>Nothing matches.</small></div>';
@@ -856,9 +926,31 @@ function mountPaged(container, items, crossDay, grouped, isGrid, which) {
     flushGrid();
     if (secBuf) wrap.insertAdjacentHTML('beforeend', secBuf + '</div></div>');
   };
+  const observer = isGrid && new IntersectionObserver(entries => {
+    for (const {target, isIntersecting} of entries) {
+      if (!isIntersecting) continue;
+      target.style.cssText = target.dataset.style;
+      observer.unobserve(target);
+    }
+  }, {root: container, rootMargin: '150px'});
+  container.thumbObserver = observer || null;
+  const observeThumbs = () => {
+    if (observer) for (const cut of container.querySelectorAll('.ccut[data-style]:not([data-observed])')) {
+      cut.dataset.observed = '';
+      observer.observe(cut);
+    }
+  };
   renderChunk(false);
+  if (restore) {
+    while (shown < Math.min(items.length, restore.count)) renderChunk(true);
+    container.scrollTop = restore.scroll;
+    const anchor = Array.from(container.querySelectorAll('[data-s]')).find(el =>
+      el.dataset.s === restore.space && el.dataset.lid === restore.lid);
+    if (anchor) container.scrollTop += anchor.getBoundingClientRect().top - restore.offset;
+  }
+  observeThumbs();
   container.onscroll = () => {
-    if (shown < items.length && container.scrollTop + container.clientHeight >= container.scrollHeight - 400) renderChunk(true);
+    if (shown < items.length && container.scrollTop + container.clientHeight >= container.scrollHeight - 400) { renderChunk(true); observeThumbs(); }
   };
 }
 
@@ -978,7 +1070,7 @@ function showDetail(s) {
   const row = boothRow(st.lid, s);
   if (!row) { d.style.display = 'none'; document.body.classList.remove('detail-open'); return; }
   const a = row.all || {}, k = row.key;
-  let h = `<div class="dhandle"></div><span class="x" onclick="pick('')">✕</span><h3>${esc(row.n)}</h3>`;
+  let h = `<div class="dhandle"></div><button class="x" aria-label="Close booth details" onclick="pick('')">✕</button><h3>${esc(row.n)}</h3>`;
   h += `<div>${esc(s)} · ${esc(hallName(row.lid))}</div>`;
   h += `<div class="actions"><button class="b${isFav(k) ? ' on' : ''}" data-h="${esc(k)}">${isFav(k) ? '★ Favorited' : '☆ Favorite'}</button><button class="b${isVisited(k) ? ' on' : ''}" data-v="${esc(k)}">${isVisited(k) ? '✓ Visited' : 'Mark Visited'}</button><button class="b" id="editgenre" data-edit="${esc(s)}">🏷 Edit Genre</button><button class="b" data-share="${esc(s)}" title="Copy link to this booth">🔗 Share</button></div>`;
   const favChip = `<span class="chip${isFav(k) ? ' on' : ''}" data-tag="${FAV_TAG}" data-k="${esc(k)}"><span style="color:#f5c400">★</span>Favorites</span>`;
@@ -1041,13 +1133,25 @@ function renderCirclesTab() {
   mountPaged(A, rows, !!q, true, st.tabGrid, 'tab');
 }
 
+function updateResultsButton() {
+  const tab = $('#sidetab');
+  if (!st.q.trim() || st.sidebar) {
+    tab.textContent = st.sidebar ? '›' : '☰ List';
+    tab.setAttribute('aria-label', st.sidebar ? 'Hide booth list' : 'Show booth list');
+    return;
+  }
+  const hits = globalHits();
+  const day = hits.length === 1 ? ' · Day ' + hits[0].day : '';
+  tab.textContent = hits.length.toLocaleString() + (hits.length === 1 ? ' result' : ' results') + day;
+  tab.setAttribute('aria-label', 'Show search results across all days: ' + tab.textContent);
+}
 function applySidebar(save = false) {
   const showList = st.tab === 'map' && st.sidebar;
   $('#list').classList.toggle('hidden', !showList);
   $('#sideback').classList.toggle('on', showList && isMobilePortrait());
   const sb = $('#sidebtn'), tb = $('#sidetab');
   if (sb) { sb.style.display = st.tab === 'map' ? '' : 'none'; sb.classList.toggle('on', st.sidebar); }
-  if (tb) { tb.style.display = st.tab === 'map' ? '' : 'none'; tb.textContent = st.sidebar ? '›' : '☰ List'; }
+  if (tb) { tb.style.display = st.tab === 'map' ? '' : 'none'; updateResultsButton(); }
   if (save && !isMobilePortrait()) saveLS(LS.sidebar, st.sidebar);
   if (showList && lastMapRows) renderList(lastMapRows);
 }
@@ -1065,7 +1169,38 @@ function setTab(t) {
   applySidebar(false);
   refresh();
 }
-function refresh() { updateFilterBadge(); st.tab === 'map' ? drawMap() : renderCirclesTab(); }
+let refreshVersion = 0, pendingPick = null;
+function refresh() {
+  const version = ++refreshVersion;
+  updateFilterBadge();
+  const render = () => {
+    if (st.tab === 'map') drawMap(); else renderCirclesTab();
+    const target = pendingPick;
+    pendingPick = null;
+    if (target) requestAnimationFrame(() => {
+      if (st.tab === 'map' && st.lid === target.lid && st.picked === target.space) pick(target.space, true);
+    });
+  };
+  if (!D.pins) return;
+  const missing = [];
+  const newHall = catalog?.halls[st.lid] && !loadedHalls.has(st.lid);
+  if (newHall) missing.push(loadHall(st.lid));
+  if (catalog && st.q.trim() && !searchRows) missing.push(loadSearch());
+  $('#retry').hidden = true;
+  $('#main').inert = !!missing.length;
+  if (!missing.length) { msg(''); render(); return; }
+  msg(st.q.trim() ? 'Searching all days…' : 'Loading hall…');
+  Promise.all(missing).then(() => {
+    if (version !== refreshVersion) return;
+    $('#main').inert = false;
+    if (newHall) fillGenres();
+    msg(''); render();
+  }).catch(() => {
+    if (version !== refreshVersion) return;
+    msg('Could not load circles.');
+    $('#retry').hidden = false;
+  });
+}
 
 function tagCount(id) {
   if (id === FAV_TAG) return FAV.size;
@@ -1447,7 +1582,13 @@ function openPropose() {
   m.onclick = (ev) => { if (ev.target === m) m.style.display = 'none'; };
   m.style.display = 'flex';
 }
-$('#propbtn').onclick = openPropose;
+$('#propbtn').onclick = async () => {
+  const days = new Set(Object.keys(LOCAL_ASSIGN).map(key => key.split(':')[0]));
+  try {
+    await Promise.all(Object.keys(catalog?.halls || {}).filter(h => days.has(h.slice(1, h.indexOf('-')))).map(loadHall));
+    openPropose();
+  } catch { msg('Could not load proposal details. Tap Propose to retry.'); }
+};
 updateProposeBtn();
 $('#tags').onclick = openTagMan;
 $('#tagbar').onclick = (e) => {
@@ -1483,10 +1624,10 @@ $('#sub').onchange = (e) => { st.sub = e.target.value; st.sub2 = ''; st.sub3 = '
 $('#sub2').onchange = (e) => { st.sub2 = e.target.value; st.sub3 = ''; fillSub3(); refresh(); };
 $('#sub3').onchange = (e) => { st.sub3 = e.target.value; refresh(); };
 let qTimer = 0;
-$('#q').oninput = (e) => { clearTimeout(qTimer); const v = e.target.value; qTimer = setTimeout(() => { st.q = v; refresh(); }, 120); };
+$('#q').oninput = (e) => { clearTimeout(qTimer); const v = e.target.value; qTimer = setTimeout(() => { st.q = v; st.queryKey = searchKey(v); refresh(); }, 120); };
 $('#en').onclick = () => {
   st.en = !st.en; saveLS(LS.en, st.en); $('#en').textContent = st.en ? 'EN' : 'JA';
-  for (const r of ALL_ROWS) r.n = st.en ? (r.all.ne || r.all.n) : r.all.n;
+  for (const r of ALL_ROWS.concat(searchRows || [])) r.n = st.en ? (r.all.ne || r.all.n) : r.all.n;
   fillGenres(); refresh(); if (st.picked) showDetail(st.picked);
 };
 
@@ -1530,48 +1671,81 @@ document.addEventListener('click', (e) => {
     }
     st.picked = targetS;
     if (isMobilePortrait() && e.target.closest('#list')) st.sidebar = false;
+    pendingPick = {lid: targetLid, space: targetS};
     setTab('map');
-    requestAnimationFrame(() => requestAnimationFrame(() => pick(targetS, true)));
     return;
   }
   if (isMobilePortrait() && e.target.closest('#list')) { st.sidebar = false; applySidebar(false); }
   pick(targetS, true);
 });
 
+async function jsonFile(path, optional = false) {
+  const response = await fetch(path);
+  if (optional && response.status === 404) return null;
+  if (!response.ok) throw new Error(path + ' HTTP ' + response.status);
+  return response.json();
+}
+function loadHall(hall) {
+  const file = catalog?.halls[hall];
+  if (!file || loadedHalls.has(hall)) return Promise.resolve();
+  if (!pendingHalls.has(hall)) {
+    const request = jsonFile('catalog/' + file).then(({circles, area}) => {
+      D.areas[hall] = area;
+      indexCircles(circles);
+      loadedHalls.add(hall);
+    }).finally(() => pendingHalls.delete(hall));
+    pendingHalls.set(hall, request);
+  }
+  return pendingHalls.get(hall);
+}
+
 async function load() {
-  const json = (n) => fetch('data/' + n).then((r) => { if (!r.ok) throw new Error(n + ' ' + r.status); return r.json(); });
+  $('#hdr').inert = true;
   try {
-    const [pins, areas, fix, all, ba, assign, atlas] = await Promise.all([
-      json('pinmaps.json'), json('map_areas.json'), json('pin_fix.json'), json('all_circles.json'), json('ba_circles.json'),
-      json('assignments.json').catch(() => ({})),
-      json('cuts_atlas.json').catch(() => null),
+    const [manifest, pins, fix, assign] = await Promise.all([
+      jsonFile('catalog/index.json', true), jsonFile('data/pinmaps.json'),
+      jsonFile('data/pin_fix.json'), jsonFile('data/assignments.json').catch(() => ({})),
     ]);
     const d2 = pins['d2-s12'];
     if (d2) for (const d of ['d1-s12', 'd3-s12']) if (!pins[d]) pins[d] = { ...d2, pins: {} };
-    D = { pins, areas, fix, all, ba, assign: assign || {} };
-    buildCircleIndex();
-    if (atlas) {
-      CUTS = atlas.m;
-      ATLAS_META = { cols: atlas.cols, rows: atlas.rows, cw: atlas.cw, ch: atlas.ch, sheets: atlas.sheets };
+    catalog = manifest;
+    D = { pins, areas: {}, fix, assign };
+    const params = new URLSearchParams(location.search);
+    const hall = params.get('hall') || params.get('lid');
+    const day = Number(params.get('day') || params.get('d'));
+    const initialHall = Object.hasOwn(pins, hall) ? hall : 'd' + ([1, 2, 3].includes(day) ? day : 1) + '-e123';
+    if (catalog) {
+      ATLAS_META = catalog.atlas;
+      await loadHall(initialHall);
+      if (!hall && ['booth', 'b', 's'].some(key => params.has(key))) {
+        await Promise.all(Object.keys(catalog.halls).filter(h => !day || h.startsWith('d' + day + '-')).map(loadHall));
+      }
+    } else {
+      // A plain static checkout can still use the original public exports.
+      const [ba, all, atlas, areas] = await Promise.all([
+        jsonFile('data/ba_circles.json'), jsonFile('data/all_circles.json'), jsonFile('data/cuts_atlas.json', true), jsonFile('data/map_areas.json'),
+      ]);
+      D.areas = areas;
+      indexCircles(ba.circles); indexCircles(all.circles);
+      if (atlas) { CUTS = atlas.m; ATLAS_META = atlas; }
     }
-    const initTarget = resolveURLBooth();
-    if (initTarget) {
-      st.day = initTarget.day;
-      document.querySelectorAll('#days button').forEach((b) => b.classList.toggle('on', +b.dataset.d === st.day));
-    }
-    fillTags(); fillHalls();
-    if (initTarget) { st.lid = initTarget.lid; $('#hall').value = st.lid; }
-    fillGenres(); msg('');
-    const initMap = () => {
-      if (ATLAS_META && map.contentWindow && map.contentWindow.setAtlas) map.contentWindow.setAtlas(ATLAS_META);
-      drawMap();
-      if (initTarget) requestAnimationFrame(() => requestAnimationFrame(() => pick(initTarget.s, true)));
-    };
-    if (map.contentWindow && map.contentWindow.setMap) initMap();
-    else map.addEventListener('load', initMap, { once: true });
-  } catch (e) {
-    msg('Failed to load map data: ' + e.message);
+    const target = resolveURLBooth();
+    st.lid = target?.lid || initialHall;
+    st.day = Number(st.lid.slice(1, st.lid.indexOf('-')));
+    await loadHall(st.lid);
+    if (!map.contentWindow.setMap) await new Promise(resolve => map.addEventListener('load', resolve, {once: true}));
+    for (const btn of document.querySelectorAll('#days button')) btn.classList.toggle('on', +btn.dataset.d === st.day);
+    fillTags(); fillHalls(); fillGenres(); msg('');
+    drawMap();
+    if (target) pick(target.s, true);
+    $('#hdr').inert = false;
+  } catch (error) {
+    msg('Could not load map data: ' + error.message);
+    $('#hdr').inert = false;
+    $('#retry').hidden = false;
+    $('#retry').onclick = () => location.reload();
   }
 }
+$('#retry').onclick = refresh;
 load();
 </script></body></html>
