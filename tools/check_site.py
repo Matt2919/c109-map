@@ -28,13 +28,14 @@ def main() -> int:
     check_js(ROOT / "index.html", index_html)
     check_js(ROOT / "map.html", map_html)
 
-    assert "#vp{position:fixed;inset:0;overflow:auto;" in map_html, "map.html must use #vp as the single scroll container"
+    assert "#vp{position:fixed;inset:0;overflow:hidden;touch-action:none;" in map_html, "map.html must use overflow:hidden #vp so iOS Safari never hijacks touch"
     assert '<div id="vp"><div id="m"></div></div>' in map_html, "map.html must wrap #m inside #vp"
     assert "touch-action:none" in map_html, "map.html must disable native touch-action so custom pan/pinch works"
-    assert "touchPrevented = true" in map_html, "map.html 1-finger touchmove must preventDefault immediately for iOS Safari"
+    assert "touchPrevented = true" in map_html, "map.html 1-finger touch must preventDefault immediately for iOS Safari"
     assert "handleMapTap(" in map_html, "map.html must route touch taps through handleMapTap"
 
     assert "user-scalable=no" in index_html, "index.html must lock outer shell against stray pinches"
+    assert "#map{width:100%;height:100%;border:0;background:#eef3fb;display:block;touch-action:none}" in index_html, "index.html must set touch-action:none on #map"
     assert "gesturestart" in index_html, "index.html must block Safari gesture pinch on the outer shell"
     assert "$('#main').inert = false;" in index_html.split(".catch(() => {")[1], "refresh() catch must clear #main.inert"
 
