@@ -20,3 +20,5 @@ To preview the published layout locally, install Pillow in a Python virtual envi
 python tools/build_site.py /tmp/c109-site
 python -m http.server --directory /tmp/c109-site
 ```
+
+Isometric opens to a first-floor venue overview. Select a covered C109 hall to load its booth map. Use **1F** to return to the overview. East 4–6 appear for orientation. The schematic follows the [Tokyo Big Sight first-floor plan](https://www.bigsight.jp/english/organizer/facilities/pdf/Facility_all_df.pdf).

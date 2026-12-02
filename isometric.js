@@ -1,10 +1,88 @@
-// The camera works in projected hall coordinates. Booth hit testing uses the inverse transform.
-function createIsometricMap(canvas, onPick) {
+// First-floor schematic based on the Tokyo Big Sight facility floor plan.
+const firstFloor = [
+  { key: 'e123', name: 'East 1–3', rect: [235, 364, 280, 96] },
+  { key: 'e456', name: 'East 4–6', rect: [188, 505, 282, 94], closed: true },
+  {
+    key: 'e7',
+    name: 'East 7–8',
+    rect: [13, 383, 194, 237],
+    outline: [
+      [13, 620],
+      [165, 383],
+      [207, 383],
+      [160, 487],
+      [160, 620],
+    ],
+  },
+  {
+    key: 'w12',
+    name: 'West 1–2',
+    rect: [655, 261, 207, 159],
+    outline: [
+      [655, 261],
+      [862, 261],
+      [862, 420],
+      [800, 420],
+      [800, 325],
+      [721, 325],
+      [721, 420],
+      [655, 420],
+    ],
+  },
+  { key: 's12', name: 'South 1–2', rect: [782, 60, 74, 145], rotate: true },
+];
+const floorConnections = [
+  // The East concourse runs between the two rows of exhibition halls.
+  [
+    [161, 466],
+    [520, 466],
+    [520, 493],
+    [161, 493],
+  ],
+  // The West atrium connects to the South wing and the East concourse.
+  [
+    [520, 472],
+    [655, 317],
+    [674, 338],
+    [546, 492],
+  ],
+  [
+    [785, 205],
+    [855, 205],
+    [855, 261],
+    [785, 261],
+  ],
+];
+const rectangle = ([x, y, w, h]) => [
+  [x, y],
+  [x + w, y],
+  [x + w, y + h],
+  [x, y + h],
+];
+
+// The camera uses projected venue coordinates. Booth interactions invert the active hall placement.
+function createIsometricMap(canvas, onPick, onHall) {
   const ctx = canvas.getContext('2d');
   const xSlope = 0.24,
     ySlope = 0.49,
     yOffset = -0.83;
-  const project = (x, y) => [x + yOffset * y, xSlope * x + ySlope * y];
+  const projectVenue = (x, y) => [x + yOffset * y, xSlope * x + ySlope * y];
+  const projectFloor = ([x, y]) => projectVenue(x * 5, y * 5);
+  const roofs = firstFloor.map((wing) => ({
+    ...wing,
+    points: (wing.outline || rectangle(wing.rect)).map(projectFloor),
+  }));
+  const connectors = floorConnections.map((shape) => shape.map(projectFloor));
+  const boundsOf = (points) =>
+    [0, 1].map((i) => [Math.min(...points.map((p) => p[i])), Math.max(...points.map((p) => p[i]))]);
+  const venueBounds = boundsOf(roofs.flatMap((roof) => roof.points));
+  let placement,
+    inversePlacement,
+    hallUnit = 1;
+  const project = (x, y) => {
+    const venue = placement.transformPoint({ x, y });
+    return projectVenue(venue.x, venue.y);
+  };
   let hall,
     cells = [],
     bySpace = new Map(),
@@ -88,6 +166,7 @@ function createIsometricMap(canvas, onPick) {
     ctx.lineWidth = 0.7 / scale;
     ctx.stroke();
     ctx.restore();
+    drawVenue();
     ctx.save();
     ctx.translate(ox, oy);
     ctx.scale(scale, scale);
@@ -100,6 +179,7 @@ function createIsometricMap(canvas, onPick) {
     ctx.save();
     ctx.translate(ox, oy);
     ctx.transform(scale, xSlope * scale, yOffset * scale, ySlope * scale, 0, 0);
+    ctx.transform(placement.a, placement.b, placement.c, placement.d, placement.e, placement.f);
     ctx.fillStyle = '#697abc';
     ctx.fill(tables);
     ctx.fillStyle = filtered ? '#788cd5' : '#cfdbff';
@@ -113,7 +193,7 @@ function createIsometricMap(canvas, onPick) {
       ctx.fillStyle = '#f2ff94';
       ctx.fillRect(active.x, active.y, active.w, active.h);
     }
-    if (scale >= cutZoom) drawCuts();
+    if (scale * hallUnit >= cutZoom - 1e-8) drawCuts();
     ctx.restore();
     drawWalls();
     for (const booth of visited) {
@@ -127,10 +207,11 @@ function createIsometricMap(canvas, onPick) {
       ctx.arc(x, y, 2, 0, 2 * Math.PI);
       ctx.fill();
     }
-    drawGenreLabels();
+    if (atOverview()) drawHallName(activeWing, '#e5fa70');
+    else drawGenreLabels();
     ctx.font = '600 10px ui-monospace, monospace';
     ctx.textAlign = 'center';
-    if (scale >= 1.15)
+    if (scale * hallUnit >= 1.15)
       for (const label of labels) {
         const [x, y] = screen(label.xy);
         if (x > 8 && x < width - 8 && y > 12 && y < height - 4) {
@@ -170,8 +251,55 @@ function createIsometricMap(canvas, onPick) {
       }
     }
   }
+  function polygon(points, color, edge) {
+    ctx.beginPath();
+    for (const [x, y] of points) ctx.lineTo(x, y);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    if (edge) {
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+
+  function roofHeight() {
+    return Math.max(5, Math.min(32, 16 * scale));
+  }
+
+  function drawVenue() {
+    for (const link of connectors) polygon(link.map(screen), '#637be199');
+    const rise = roofHeight();
+    for (const roof of roofs) {
+      if (roof.key === activeWing.key) continue;
+      const base = roof.points.map(screen);
+      const elevated = base.map(([x, y]) => [x, y - rise]);
+      for (let i = 0; i < base.length; i++) {
+        const next = (i + 1) % base.length;
+        polygon([base[i], base[next], elevated[next], elevated[i]], '#192a71');
+      }
+      polygon(elevated, roof.closed ? '#43568e' : '#546cb6', '#8ca7ed');
+      drawHallName(roof, '#f8faff', rise);
+    }
+  }
+
+  function drawHallName(wing, color, rise = 0) {
+    const [x, y, w, h] = wing.rect;
+    const labelY = wing.key === 'w12' ? y + 34 : y + h * 0.56;
+    const [sx, sy] = screen(projectFloor([x + w * (wing.key === 'e7' ? 0.65 : 0.5), labelY]));
+    if (sx < 0 || sx > width || sy < 0 || sy > height) return;
+    ctx.font = '700 12px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#1a2b64';
+    ctx.strokeText(wing.name, sx, sy - rise);
+    ctx.fillStyle = color;
+    ctx.fillText(wing.name, sx, sy - rise);
+  }
+
   function drawWalls() {
-    const rise = Math.min(20, 8 * scale);
+    const rise = Math.min(20, 8 * scale * hallUnit);
     const corners = perimeter.map(screen);
     for (let i = 0; i < corners.length; i++) {
       const [x1, y1] = corners[i];
@@ -197,7 +325,7 @@ function createIsometricMap(canvas, onPick) {
     const nearby = [];
     for (const cut of tableCuts) {
       const [x, y] = screen(cut.center);
-      const margin = Math.max(cut.cell.w, cut.cell.h) * scale;
+      const margin = Math.max(cut.cell.w, cut.cell.h) * scale * hallUnit;
       if (x < -margin || y < -margin || x > width + margin || y > height + margin) continue;
       nearby.push({ cut, distance: Math.hypot(x - width / 2, y - height / 2) });
     }
@@ -226,8 +354,10 @@ function createIsometricMap(canvas, onPick) {
       const size = Math.min((turned ? h : w) / sw, (turned ? w : h) / sh) * 0.9;
       ctx.save();
       ctx.translate(x + w / 2, y + h / 2);
-      // The top of the cut points up the table's long axis, toward the back of the hall.
-      if (turned) ctx.rotate(-Math.PI / 2);
+      // Keep the artwork's down axis pointing toward the foreground after hall placement.
+      const m = ctx.getTransform();
+      if (turned) ctx.rotate(m.b >= 0 ? -Math.PI / 2 : Math.PI / 2);
+      else if (m.d < 0) ctx.rotate(Math.PI);
       ctx.drawImage(
         image,
         col * sw,
@@ -268,21 +398,22 @@ function createIsometricMap(canvas, onPick) {
 
   function drawGenreLabels() {
     const placed = [];
-    ctx.font = '600 13px system-ui, sans-serif';
+    ctx.font = '800 15px system-ui, sans-serif';
     ctx.textAlign = 'center';
+    const slope = ySlope / yOffset;
+    const signHeight = 26;
     for (const { text, color, anchor } of genreLabels) {
       const [x, y] = screen(anchor);
-      const w = Math.min(220, ctx.measureText(text).width + 20);
-      const lift = y - 38;
-      const halfWidth = w / 2 + 9;
-      const halfHeight = (w * xSlope) / 2 + 9;
+      const caption = text.toLocaleUpperCase();
+      const w = Math.min(width * 0.58, 258, ctx.measureText(caption).width + 23);
+      const lift = y - 36;
       const box = {
-        left: x - halfWidth,
-        right: x + halfWidth,
-        top: lift - halfHeight,
-        bottom: lift + halfHeight,
+        left: x - w / 2 - 7,
+        right: x + w / 2,
+        top: lift - signHeight / 2 - (Math.abs(slope) * w) / 2 - 4,
+        bottom: lift + signHeight / 2 + (Math.abs(slope) * w) / 2,
       };
-      if (box.left < 6 || box.right > width - 6 || box.top < 52 || y > height - 6) continue;
+      if (box.left < 6 || box.right > width - 6 || box.top < 48 || y > height - 6) continue;
       if (
         placed.some(
           (p) =>
@@ -294,13 +425,43 @@ function createIsometricMap(canvas, onPick) {
       )
         continue;
       placed.push(box);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = '#ecf3ff';
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(x, y);
-      ctx.lineTo(x, lift + 7);
+      ctx.lineTo(x, lift + signHeight / 2);
       ctx.stroke();
-      drawLabel(text, x, lift, w, 24, color);
+
+      // The sign stands vertically with its baseline along the near edge of the tables.
+      ctx.save();
+      ctx.transform(1, slope, 0, 1, x, lift);
+      const left = -w / 2,
+        right = w / 2,
+        top = -signHeight / 2,
+        bottom = signHeight / 2;
+      polygon(
+        [
+          [left, top],
+          [left - 6, top - 7],
+          [left - 6, bottom - 7],
+          [left, bottom],
+        ],
+        '#162653',
+      );
+      polygon(
+        [
+          [left, top],
+          [left - 6, top - 7],
+          [right - 6, top - 7],
+          [right, top],
+        ],
+        color,
+      );
+      ctx.fillStyle = '#223775';
+      ctx.fillRect(left, top, w, signHeight);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(caption, 0, 5, w - 15);
+      ctx.restore();
     }
   }
 
@@ -313,10 +474,12 @@ function createIsometricMap(canvas, onPick) {
     path.rect(c.x + 0.13, c.y + 0.16, Math.max(0.2, c.w - 0.26), Math.max(0.2, c.h - 0.32));
   }
   function addTableFaces({ x, y, w, h }) {
-    const left = project(x, y + h);
-    const corner = project(x + w, y + h);
-    const right = project(x + w, y);
-    const depth = 2.8;
+    const frontX = activeWing.rotate ? x : x + w;
+    const backX = activeWing.rotate ? x + w : x;
+    const left = project(backX, y + h);
+    const corner = project(frontX, y + h);
+    const right = project(frontX, y);
+    const depth = 2.8 * hallUnit;
     for (const [path, start, end] of [
       [tableFaces.front, left, corner],
       [tableFaces.end, corner, right],
@@ -332,12 +495,24 @@ function createIsometricMap(canvas, onPick) {
     width = canvas.clientWidth;
     height = canvas.clientHeight;
     if (hall !== id) {
+      const firstView = !hall;
       hall = id;
       cells = [];
       bySpace = new Map();
       tables = new Path2D();
       tops = new Path2D();
       const svg = new DOMParser().parseFromString(geometry.svg, 'image/svg+xml');
+      const [x, y, w, h] = svg.documentElement.getAttribute('viewBox').split(/\s+/).map(Number);
+      const wing = firstFloor.find((wing) => id.endsWith('-' + wing.key));
+      activeWing = wing;
+      const [left, top, venueW, venueH] = wing.rect.map((n) => n * 5);
+      const sx = (wing.rotate ? venueH : venueW) / w;
+      const sy = (wing.rotate ? venueW : venueH) / h;
+      placement = wing.rotate
+        ? new DOMMatrix([0, -sx, sy, 0, left - y * sy, top + venueH + x * sx])
+        : new DOMMatrix([sx, 0, 0, sy, left - x * sx, top - y * sy]);
+      inversePlacement = placement.inverse();
+      hallUnit = Math.sqrt(sx * sy);
       tableFaces = { front: new Path2D(), end: new Path2D() };
       const tableRects = Array.from(svg.querySelectorAll('rect[fill="#cfe3f7"]'), (r) => ({
         x: +r.getAttribute('x'),
@@ -365,19 +540,16 @@ function createIsometricMap(canvas, onPick) {
           addTableFaces(c);
         }
       }
-      const [x, y, w, h] = svg.documentElement.getAttribute('viewBox').split(/\s+/).map(Number);
-      // Use one exterior around the full plan. Dashed hall subdivisions are open aisles.
-      const left = Math.min(x, ...cells.map((c) => c.x)) - 3;
-      const top = Math.min(y, ...cells.map((c) => c.y)) - 3;
-      const right = Math.max(x + w, ...cells.map((c) => c.x + c.w)) + 3;
-      const bottom = Math.max(y + h, ...cells.map((c) => c.y + c.h)) + 3;
-      perimeter = [project(left, top), project(right, top), project(right, bottom), project(left, bottom)];
-      bounds = [0, 1].map((i) => [
-        Math.min(...perimeter.map((p) => p[i])),
-        Math.max(...perimeter.map((p) => p[i])),
-      ]);
-      center = bounds.map(([a, b]) => (a + b) / 2);
-      scale = Math.max(1.8, Math.min(4, width / 320));
+      // One perimeter around the active booth plan keeps interior aisles open.
+      const outerLeft = Math.min(x, ...cells.map((c) => c.x)) - 3;
+      const outerTop = Math.min(y, ...cells.map((c) => c.y)) - 3;
+      const outerRight = Math.max(x + w, ...cells.map((c) => c.x + c.w)) + 3;
+      const outerBottom = Math.max(y + h, ...cells.map((c) => c.y + c.h)) + 3;
+      perimeter = rectangle([outerLeft, outerTop, outerRight - outerLeft, outerBottom - outerTop]).map(
+        ([a, b]) => project(a, b),
+      );
+      bounds = boundsOf(perimeter);
+      fit(firstView ? venueBounds : bounds);
     }
     matches = new Set(visible.map((r) => r.s));
     filtered = options.filtered;
@@ -424,24 +596,29 @@ function createIsometricMap(canvas, onPick) {
   }
   function zoomBy(factor, x = width / 2, y = height / 2) {
     const old = scale;
-    scale = Math.max(0.08, Math.min(28, scale * factor));
+    scale = Math.max(0.08, Math.min(28 / hallUnit, scale * factor));
     center = [
       center[0] + (x - width / 2) * (1 / old - 1 / scale),
       center[1] + (y - height / 2) * (1 / old - 1 / scale),
     ];
     schedule();
   }
-  function fit() {
-    if (!bounds) return;
-    center = bounds.map(([a, b]) => (a + b) / 2);
-    scale = 0.9 * Math.min(width / (bounds[0][1] - bounds[0][0]), height / (bounds[1][1] - bounds[1][0]));
+  function fitScale(target) {
+    return 0.9 * Math.min(width / (target[0][1] - target[0][0]), height / (target[1][1] - target[1][0]));
+  }
+  function atOverview() {
+    return scale <= fitScale(venueBounds) * 1.15;
+  }
+  function fit(target = venueBounds) {
+    center = target.map(([a, b]) => (a + b) / 2);
+    scale = fitScale(target);
     schedule();
   }
   function select(s, focus) {
     selected = s;
     const c = bySpace.get(s);
     if (c && focus) {
-      scale = Math.max(scale, 3);
+      scale = Math.max(scale, 3 / hallUnit);
       center = point(c);
       center[1] += (height * 0.14) / scale;
     }
@@ -453,7 +630,29 @@ function createIsometricMap(canvas, onPick) {
       .slice()
       .reverse()
       .find((p) => Math.hypot(x - p.x, y - p.y) < 11);
-    const [a, b] = worldAt(x, y);
+    if (!pin)
+      for (const roof of roofs) {
+        if (roof.closed) continue;
+        const active = roof.key === activeWing.key;
+        if (active && !atOverview()) continue;
+        const vertices = roof.points.map(screen);
+        const inside = (tapY) => {
+          let hit = false;
+          for (let i = 0, j = vertices.length - 1; i < vertices.length; j = i++) {
+            const [ax, ay] = vertices[i],
+              [bx, by] = vertices[j];
+            if (ay > tapY !== by > tapY && x < ((bx - ax) * (tapY - ay)) / (by - ay) + ax) hit = !hit;
+          }
+          return hit;
+        };
+        if (inside(y) || (!active && inside(y + roofHeight()))) {
+          if (active) fit(bounds);
+          else onHall(roof.key);
+          return;
+        }
+      }
+    const [venueX, venueY] = worldAt(x, y);
+    const { x: a, y: b } = inversePlacement.transformPoint({ x: venueX, y: venueY });
     const cell = cells.find(
       (c) => matches.has(c.s) && a >= c.x && a <= c.x + c.w && b >= c.y && b <= c.y + c.h,
     );
@@ -521,5 +720,11 @@ function createIsometricMap(canvas, onPick) {
     e.preventDefault();
   };
   new ResizeObserver(schedule).observe(canvas);
-  return { setData, select, zoomBy, zoomReset: fit, zoomForCuts: () => zoomBy(Math.max(1, cutZoom / scale)) };
+  return {
+    setData,
+    select,
+    zoomBy,
+    zoomReset: () => fit(),
+    zoomForCuts: () => zoomBy(Math.max(1, cutZoom / (scale * hallUnit))),
+  };
 }
