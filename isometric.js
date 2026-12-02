@@ -8,7 +8,7 @@ function createIsometricMap(canvas, onPick) {
     labels = [],
     tables,
     tops,
-    walls = [],
+    perimeter = [],
     genreLabels = [],
     colorPaths = new Map(),
     visited = [];
@@ -23,6 +23,11 @@ function createIsometricMap(canvas, onPick) {
     height = 0,
     frame = 0;
   const pins = [];
+  const cutZoom = 5;
+  const cutImages = new Map();
+  let tableCuts = [],
+    inflight = 0;
+
   function point(cell) {
     return project(cell.x + cell.w / 2, cell.y + cell.h / 2);
   }
@@ -98,6 +103,7 @@ function createIsometricMap(canvas, onPick) {
       ctx.fillStyle = '#f2ff94';
       ctx.fillRect(active.x, active.y, active.w, active.h);
     }
+    if (scale >= cutZoom) drawCuts();
     ctx.restore();
     drawWalls();
     for (const booth of visited) {
@@ -157,26 +163,77 @@ function createIsometricMap(canvas, onPick) {
   }
   function drawWalls() {
     const rise = Math.min(20, 8 * scale);
-    for (const outline of walls) {
-      const corners = outline.map(screen);
-      for (let i = 0; i < corners.length; i++) {
-        const [x1, y1] = corners[i];
-        const [x2, y2] = corners[(i + 1) % corners.length];
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.lineTo(x2, y2 - rise);
-        ctx.lineTo(x1, y1 - rise);
-        ctx.closePath();
-        ctx.fillStyle = i % 2 ? '#536ac0' : '#778cd6';
-        ctx.fill();
-        ctx.beginPath();
-        ctx.moveTo(x1, y1 - rise);
-        ctx.lineTo(x2, y2 - rise);
-        ctx.strokeStyle = '#bdccff';
-        ctx.lineWidth = 1.3;
-        ctx.stroke();
+    const corners = perimeter.map(screen);
+    for (let i = 0; i < corners.length; i++) {
+      const [x1, y1] = corners[i];
+      const [x2, y2] = corners[(i + 1) % corners.length];
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.lineTo(x2, y2 - rise);
+      ctx.lineTo(x1, y1 - rise);
+      ctx.closePath();
+      ctx.fillStyle = i % 2 ? '#536ac0' : '#778cd6';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(x1, y1 - rise);
+      ctx.lineTo(x2, y2 - rise);
+      ctx.strokeStyle = '#bdccff';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+    }
+  }
+
+  function drawCuts() {
+    const nearby = [];
+    for (const cut of tableCuts) {
+      const [x, y] = screen(cut.center);
+      const margin = Math.max(cut.cell.w, cut.cell.h) * scale;
+      if (x < -margin || y < -margin || x > width + margin || y > height + margin) continue;
+      nearby.push({ cut, distance: Math.hypot(x - width / 2, y - height / 2) });
+    }
+    nearby.sort((a, b) => a.distance - b.distance);
+    const wanted = new Set();
+    for (const { cut } of nearby) {
+      const { file, cols, rows, col, row } = cut.sprite;
+      if (!wanted.has(file) && wanted.size >= 72) continue;
+      wanted.add(file);
+      if (!cutImages.has(file) && inflight < 8) {
+        const image = new Image();
+        cutImages.set(file, image);
+        inflight++;
+        image.onload = image.onerror = () => {
+          inflight--;
+          schedule();
+        };
+        image.src = file;
       }
+      const image = cutImages.get(file);
+      if (!image?.complete || !image.naturalWidth) continue;
+      const sw = image.naturalWidth / cols,
+        sh = image.naturalHeight / rows;
+      const { x, y, w, h } = cut.cell;
+      const turned = w > h;
+      const size = Math.min((turned ? h : w) / sw, (turned ? w : h) / sh) * 0.9;
+      ctx.save();
+      ctx.translate(x + w / 2, y + h / 2);
+      if (turned) ctx.rotate(Math.PI / 2);
+      ctx.drawImage(
+        image,
+        col * sw,
+        row * sh,
+        sw,
+        sh,
+        (-sw * size) / 2,
+        (-sh * size) / 2,
+        sw * size,
+        sh * size,
+      );
+      ctx.restore();
+    }
+    for (const [file, image] of cutImages) {
+      if (cutImages.size <= 96) break;
+      if (image.complete && !wanted.has(file)) cutImages.delete(file);
     }
   }
 
@@ -230,11 +287,6 @@ function createIsometricMap(canvas, onPick) {
       for (const r of svg.querySelectorAll('rect[fill="#cfe3f7"]')) {
         tables.rect(...['x', 'y', 'width', 'height'].map((k) => Number(r.getAttribute(k))));
       }
-      // The dashed rectangles in the plan mark hall boundaries.
-      walls = Array.from(svg.querySelectorAll('rect[stroke="#5b8cc0"][stroke-dasharray]'), (r) => {
-        const [x, y, w, h] = ['x', 'y', 'width', 'height'].map((k) => Number(r.getAttribute(k)));
-        return [project(x, y), project(x + w, y), project(x + w, y + h), project(x, y + h)];
-      });
       labels = Array.from(svg.querySelectorAll('.isle-label'), (t) => ({
         xy: project(+t.getAttribute('x'), +t.getAttribute('y')),
         text: t.textContent.trim(),
@@ -248,8 +300,16 @@ function createIsometricMap(canvas, onPick) {
         cellPath(tops, c);
       }
       const [x, y, w, h] = svg.documentElement.getAttribute('viewBox').split(/\s+/).map(Number);
-      const ps = [project(x, y), project(x + w, y), project(x, y + h), project(x + w, y + h)];
-      bounds = [0, 1].map((i) => [Math.min(...ps.map((p) => p[i])), Math.max(...ps.map((p) => p[i]))]);
+      // Use one exterior around the full plan. Dashed hall subdivisions are open aisles.
+      const left = Math.min(x, ...cells.map((c) => c.x)) - 3;
+      const top = Math.min(y, ...cells.map((c) => c.y)) - 3;
+      const right = Math.max(x + w, ...cells.map((c) => c.x + c.w)) + 3;
+      const bottom = Math.max(y + h, ...cells.map((c) => c.y + c.h)) + 3;
+      perimeter = [project(left, top), project(right, top), project(right, bottom), project(left, bottom)];
+      bounds = [0, 1].map((i) => [
+        Math.min(...perimeter.map((p) => p[i])),
+        Math.max(...perimeter.map((p) => p[i])),
+      ]);
       center = bounds.map(([a, b]) => (a + b) / 2);
       scale = Math.max(1.8, Math.min(4, width / 320));
     }
@@ -259,9 +319,12 @@ function createIsometricMap(canvas, onPick) {
     favorites = [];
     colorPaths = new Map();
     visited = [];
+    tableCuts = [];
     const groups = new Map();
     for (const c of cells) {
       if (!matches.has(c.s)) continue;
+      const sprite = options.cut && options.cut(c.s);
+      if (sprite) tableCuts.push({ cell: c, sprite, center: point(c) });
       if (options.favorite(c.key)) favorites.push(c);
       if (options.visited(c.key)) visited.push(c);
       const color = options.color(c.s);
@@ -392,5 +455,5 @@ function createIsometricMap(canvas, onPick) {
     e.preventDefault();
   };
   new ResizeObserver(schedule).observe(canvas);
-  return { setData, select, zoomBy, zoomReset: fit };
+  return { setData, select, zoomBy, zoomReset: fit, zoomForCuts: () => zoomBy(Math.max(1, cutZoom / scale)) };
 }
