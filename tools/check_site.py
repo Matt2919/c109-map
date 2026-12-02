@@ -28,8 +28,8 @@ def main() -> int:
     check_js(ROOT / "index.html", index_html)
     check_js(ROOT / "map.html", map_html)
 
-    assert "html{height:100%;overflow:auto}" in map_html, "map.html must keep html as the single scroll container"
-    assert "body{min-height:100%;overflow:visible}" in map_html, "map.html body must not create a competing scroll container"
+    assert "#vp{position:fixed;inset:0;overflow:auto;" in map_html, "map.html must use #vp as the single scroll container"
+    assert '<div id="vp"><div id="m"></div></div>' in map_html, "map.html must wrap #m inside #vp"
     assert "touch-action:none" in map_html, "map.html must disable native touch-action so custom pan/pinch works"
     assert "touchPrevented = true" in map_html, "map.html 1-finger touchmove must preventDefault immediately for iOS Safari"
     assert "handleMapTap(" in map_html, "map.html must route touch taps through handleMapTap"

@@ -1,8 +1,8 @@
 <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <style>
-  html,body{margin:0;background:#eef3fb;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none;overscroll-behavior:none}
-  html{height:100%;overflow:auto}
-  body{min-height:100%;overflow:visible}
+  html,body{margin:0;height:100%;overflow:hidden;background:#eef3fb;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none;overscroll-behavior:none}
+  #vp{position:fixed;inset:0;overflow:auto;touch-action:none;overscroll-behavior:none;-webkit-overflow-scrolling:auto}
+  #m{display:inline-block;vertical-align:top}
   /* fill the height and scroll sideways (East 1–3 is ~3.4:1); a tall map just fits */
   #m > svg{height:calc(100vh - 6px);width:auto;max-width:none;display:block;overflow:visible;padding:0 16px}
   .cutg svg{overflow:hidden}
@@ -13,7 +13,7 @@
   .xg, .lblg, .cutg, .boxg, .pulseg { pointer-events:none }
   body:not([data-deep="1"]) .xg text { display:none }   /* the other circles' labels: only close up (they sit side by side) */
   .xp.on circle { stroke:#ec407a; stroke-width:2.5 }
-</style></head><body><div id="m"></div>
+</style></head><body><div id="vp"><div id="m"></div></div>
 <script>
 // browser shim: the page talks to the host through webkit.messageHandlers.pick; here that is a call on the parent page
 window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.onMapMessage && parent.onMapMessage(m); } catch (e) {} } } } };
@@ -24,6 +24,7 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
   if (window.PERF) setInterval(() => { const ks = Object.keys(PT).filter((k) => PT[k] > 4); if (ks.length) { try { window.webkit.messageHandlers.pick.postMessage({ perf: ks.map((k) => k + ' ' + PT[k].toFixed(0) + 'ms').join(', ') }); } catch (e) {} } for (const k in PT) delete PT[k]; }, 2000);
   window.onerror = (m, s, l, c) => { try { window.webkit.messageHandlers.pick.postMessage({ err: m + ' @' + l + ':' + c }); } catch (e) {} };
   const NS = 'http://www.w3.org/2000/svg';
+  const vpEl = document.getElementById('vp'), se = () => vpEl;
   const FILL = ['#1b2a6b', '#b0703c', '#9aa5b1', '#e8a400'];
   let svg = null, bandG, tint, xg, g, cg, lblG, pulseG = null, pulseRaf = 0, box = {}, cats = {};
   let lastSel = '';
@@ -58,7 +59,7 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
     for (const r of svg.querySelectorAll('rect[fill="#d9dee8"]')) { r.style.pointerEvents = 'none'; svg.insertBefore(r, svg.firstChild); }   // the restroom boxes sit behind the row letters and everything else
     X = []; xEl.clear(); xon = null; lastPins = []; first = true; bandsKey = null; pickedS = ''; boothTable.clear();
     boxOn = false; boxPts = []; boxG = null;   // a new hall: no box, and the tool off
-    window.scrollTo(0, 0);
+    se().scrollTo(0, 0);
   };
   // a darker shade of a colour, for outlines and pattern lines
   const shade = (hex, f) => { const n = parseInt(hex.slice(1), 16); const c = (v) => Math.round(v * f).toString(16).padStart(2, '0');
@@ -467,7 +468,7 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
     const vv = window.visualViewport, L = vv ? vv.offsetLeft : 0, W = vv ? vv.width : innerWidth;
     if (r.left >= L - 1 && r.right <= L + W + 1) return;   // already all on screen
     if (r.width < W && r.left < L + W && r.right > L && r.right - Math.max(r.left, L) > r.width * 0.8) return;   // mostly on screen
-    window.scrollBy({ left: r.left + r.width / 2 - (L + W / 2), behavior: 'smooth' });
+    se().scrollBy({ left: r.left + r.width / 2 - (L + W / 2), behavior: 'smooth' });
   }
   window.markFavorite = (spaces, active) => {
     const changed = new Set(spaces);
@@ -507,7 +508,7 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
       return mid - (lo + len / 2);
     };
     const dx = axis(pts.map((p) => p.x), L, W), dy = axis(pts.map((p) => p.y), T, H);
-    if (dx || dy) window.scrollBy({ left: dx, top: dy, behavior: 'smooth' });
+    if (dx || dy) se().scrollBy({ left: dx, top: dy, behavior: 'smooth' });
   }
   // the picked booth: a ring on your pin, or the other circle's dot outlined (no redraw)
   window.setPicked = (s) => {
@@ -668,13 +669,13 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
   };
   window.visualViewport && visualViewport.addEventListener('resize', sizeSoon);
   window.visualViewport && visualViewport.addEventListener('scroll', cullSoon);
-  window.addEventListener('scroll', cullSoon, { passive: true });
+  vpEl.addEventListener('scroll', cullSoon, { passive: true });
   // backstop: catches up if a fling skipped its scroll events, or a zoom its resize events (skip when idle)
   let lastVpKey = '';
   setInterval(() => {
     if (!svg) return;
     if (Math.abs(zoomNow() / scaleNow - 1) > 0.02) { sizeSoon(); return; }
-    const vpKey = `${scrollX}|${scrollY}|${innerWidth}|${innerHeight}|${scaleNow.toFixed(3)}`;
+    const vpKey = `${vpEl.scrollLeft}|${vpEl.scrollTop}|${innerWidth}|${innerHeight}|${scaleNow.toFixed(3)}`;
     if (vpKey !== lastVpKey) { lastVpKey = vpKey; if (X.length) cull(); }
   }, 400);
   function zoomNow() { const vb = svg.viewBox.baseVal; return Math.max(svg.getBoundingClientRect().width / (vb && vb.width || 1) * (window.visualViewport ? visualViewport.scale : 1), 0.05); }
@@ -730,7 +731,7 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
     }
     setPicked(pickedS);
     size(); updateCuts();
-    if (first) { first = false; document.scrollingElement.scrollLeft = (document.scrollingElement.scrollWidth - innerWidth) / 2; }
+    if (first) { first = false; se().scrollLeft = (se().scrollWidth - innerWidth) / 2; }
     // a genre level picked: scroll its areas into view. Cleared (the new pick is part of the old one): stay put
     else if (st.fit && newBands && !(lastSel + '>').startsWith((st.sel || '') + '>'))
       requestAnimationFrame(() => window.webkit.messageHandlers.pick.postMessage({ fit: areaBoxes() }));
@@ -744,7 +745,6 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
 </script><script>
 // desktop zoom and pan (the app gets these from WKWebView's scroll view): wheel zooms about the cursor, drag pans
 let Z = 1; const BASE = 'calc((100vh - 6px) * ';
-const se = () => document.scrollingElement;
 function setZ(z, cx, cy) {
   z = Math.max(1, Math.min(14, z)); if (!svg || z === Z) return;
   const r = svg.getBoundingClientRect(), fx = (cx - r.left) / r.width, fy = (cy - r.top) / r.height;
