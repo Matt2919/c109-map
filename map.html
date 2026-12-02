@@ -31,6 +31,8 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
   let isl = [], colKey = '', colYs = new Map();
   const CUT_MIN = 2, CUT_MAX = 1500, CUT_PX = 30;   // cuts from this zoom on; at most this many frames (never fewer than the booths in view); every cut is CUT_PX tall on screen at any zoom, like the dots and names
   let CU = [];   // the booths a picked genre hides: [booth, x, y, cut]
+  let ATLAS = null;
+  window.setAtlas = (a) => { ATLAS = a; };
   const cutEl = new Map(), cutBad = new Set();   // booth -> its cut picture beside the dot (zoomed in, near the middle of the view, at most 48)
   function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; }
   window.setMap = (html, words) => {
@@ -339,7 +341,77 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
     return Math.max(best, 2.5);
   }
   // circle cuts beside the dots (Show menu): only zoomed in, only in view, the 48 nearest the middle; a cut that doesn't load is dropped
-  function updateCuts() {}
+  // circle cuts beside the dots: only zoomed in, only in view; every booth in view gets its cut
+  function updateCuts() {
+    if (!svg || !cg || !ATLAS) return;
+    const want = new Map(); let strictKeys = [];
+    if (scaleNow >= CUT_MIN) {
+      const vv = window.visualViewport, L = vv ? vv.offsetLeft : 0, T = vv ? vv.offsetTop : 0, W = vv ? vv.width : innerWidth, H = vv ? vv.height : innerHeight;
+      const inv = svg.getScreenCTM().inverse();
+      const c = new DOMPoint(L + W / 2, T + H / 2).matrixTransform(inv);
+      const ps = [[-0.25, -0.25], [1.25, 1.25]].flatMap(([fx, fy]) => [[fx * W, fy * H], [L + fx * W, T + fy * H]]).map(([x, y]) => new DOMPoint(x, y).matrixTransform(inv));
+      const x0 = Math.min(...ps.map((q) => q.x)), x1 = Math.max(...ps.map((q) => q.x)), y0 = Math.min(...ps.map((q) => q.y)), y1 = Math.max(...ps.map((q) => q.y)), cand = [];
+      const inside = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+      const vp = [[0, 0], [1, 1]].flatMap(([fx, fy]) => [[fx * W, fy * H], [L + fx * W, T + fy * H]]).map(([x, y]) => new DOMPoint(x, y).matrixTransform(inv));
+      const vx0 = Math.min(...vp.map((q) => q.x)), vx1 = Math.max(...vp.map((q) => q.x)), vy0 = Math.min(...vp.map((q) => q.y)), vy1 = Math.max(...vp.map((q) => q.y));
+      const strict = (x, y) => x >= vx0 && x <= vx1 && y >= vy0 && y <= vy1;
+      for (const p of lastPins) if (p.ci && inside(p.x, p.y)) cand.push([p.s, p.x, p.y, p.ci, 0, 0, null, strict(p.x, p.y) ? 0 : 1]);
+      for (const p of X) if (p[7] && inside(p[1], p[2])) cand.push([p[0], p[1], p[2], p[7], 0, 1, null, strict(p[1], p[2]) ? 0 : 1]);
+      for (const p of CU) if (inside(p[1], p[2])) cand.push([p[0], p[1], p[2], p[3], 0, 2, null, strict(p[1], p[2]) ? 0 : 1]);
+      cand.sort((u, v) => u[7] - v[7] || u[5] - v[5] || Math.hypot(u[1] - c.x, u[2] - c.y) - Math.hypot(v[1] - c.x, v[2] - c.y));
+      strictKeys = cand.filter((q) => q[7] === 0).map((q) => q[0]);
+      for (const q of cand.slice(0, Math.max(CUT_MAX, strictKeys.length))) {
+        const t = isl.find((r) => q[1] >= r.x - 0.5 && q[1] <= r.x + r.w + 0.5 && q[2] >= r.y && q[2] <= r.y + r.h);
+        q[4] = t && q[1] > t.x + t.w / 2 + 0.5 ? -1 : 1; q[6] = t || null; want.set(q[0], q);
+      }
+    }
+    for (const [k, d] of cutEl) if (!want.has(k)) { d.remove(); cutEl.delete(k); }
+    const wallG = new Map();
+    for (const q of want.values()) if (q[6] && Math.max(q[6].w, q[6].h) >= 200) { let a = wallG.get(q[6].i); if (!a) wallG.set(q[6].i, a = []); a.push(q); }
+    const sideAB = (sp) => /ab$/.test(sp) ? 0 : /a$/.test(sp) ? -1 : 1;
+    function wallBox(q, grp) {
+      const t = q[6], horiz = t.w > t.h, off = 6 / sizeScale, side = sideAB(q[0]), pos = horiz ? q[1] : q[2];
+      const along = grp.map((o) => horiz ? o[1] : o[2]).sort((m, n) => m - n).filter((v, i, a) => i === 0 || v - a[i - 1] > 6);
+      const i = along.findIndex((v) => Math.abs(v - pos) <= 6);
+      let best = 1e9; if (i > 0) best = Math.min(best, pos - along[i - 1]); if (i >= 0 && i < along.length - 1) best = Math.min(best, along[i + 1] - pos);
+      const partner = side !== 0 && grp.some((o) => o !== q && Math.abs((horiz ? o[1] : o[2]) - pos) <= 6 && sideAB(o[0]) === -side);
+      const h = CUT_PX / sizeScale, w = h * 0.71, gp = 1 / sizeScale;
+      if (horiz) {
+        const cx = pos + (partner ? side * (w / 2 + gp) : 0);
+        return { x: cx - w / 2, y: t.y < 100 ? t.y + t.h + off : t.y - off - h, w, h };
+      }
+      const left = t.x > 700;
+      let x;
+      if (left) x = t.x - off - w - (partner && side === -1 ? w + gp : 0);
+      else x = t.x + t.w + off + (partner && side === 1 ? w + gp : 0);
+      return { x, y: pos - h / 2, w, h };
+    }
+    const sheetW = ATLAS.cols * ATLAS.cw, sheetH = ATLAS.rows * ATLAS.ch;
+    for (const [k, q] of want) {
+      const [si, ci] = q[3];
+      const cutKey = si + ':' + ci;
+      let d = cutEl.get(k);
+      if (!d || d.dataset.cut !== cutKey) {
+        if (d) d.remove();
+        d = el('g', { 'data-cut': cutKey }, cg);
+        el('rect', { fill: '#fff' }, d);
+        const sx = (ci % ATLAS.cols) * ATLAS.cw, sy = Math.floor(ci / ATLAS.cols) * ATLAS.ch;
+        const sub = el('svg', { viewBox: `${sx} ${sy} ${ATLAS.cw} ${ATLAS.ch}`, preserveAspectRatio: 'xMidYMid meet' }, d);
+        el('image', { href: 'data/cuts/' + ATLAS.sheets[si], width: sheetW, height: sheetH }, sub);
+        cutEl.set(k, d);
+      }
+      const t = q[6], off = 6 / sizeScale;
+      let x, y, w, h;
+      if (t && Math.max(t.w, t.h) >= 200) ({ x, y, w, h } = wallBox(q, wallG.get(t.i)));
+      else {
+        h = CUT_PX / sizeScale; w = h * 0.71;
+        x = q[4] < 0 ? q[1] - off - w : q[1] + off; y = q[2] - h / 2;
+      }
+      const r = d.firstChild, sub = d.lastChild;
+      for (const [n, v] of Object.entries({ x, y, width: w, height: h, rx: 2 / sizeScale, stroke: '#1b2a6b', 'stroke-width': 1 / sizeScale })) r.setAttribute(n, v);
+      for (const [n, v] of Object.entries({ x: x + 1 / sizeScale, y: y + 1 / sizeScale, width: w - 2 / sizeScale, height: h - 2 / sizeScale })) sub.setAttribute(n, v);
+    }
+  }
   function markX() {
     if (xon) { xon.classList.remove('on'); xon = null; }
     if (xRing) { xRing.remove(); xRing = null; }

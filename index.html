@@ -45,8 +45,8 @@ input[type=search]{min-width:190px;cursor:text}
 <div class="seg" id="days"><button data-d="1" class="on">Day 1 · Tue</button><button data-d="2">Day 2 · Wed</button><button data-d="3">Day 3 · Thu</button></div>
 <select id="hall"></select>
 <div class="seg" id="show"><button data-s="all" class="on">All</button><button data-s="ba">Blue Archive</button><button data-s="saved">Saved</button></div>
-<select id="genre"><option value="">All genres</option></select><select id="sub" style="display:none"></select>
-<select id="tag"><option value="">All tags</option></select><button class="b" id="tags" title="Tags & Browser Backup">🏷 Tags</button>
+<select id="genre"><option value="">All genres</option></select><select id="sub" style="display:none"></select><select id="sub2" style="display:none"></select><select id="sub3" style="display:none"></select>
+<select id="tag"><option value="">All tags</option></select><button class="b" id="tags" title="Tags & Browser Backup">🏷 Tags</button><button class="b on" id="cuts" title="Circle cuts next to the dots">Cuts</button>
 <input id="q" type="search" placeholder="Search name, booth, handle">
 <button class="b" id="en">EN</button><span id="msg">Loading…</span></header>
 <div id="tman"><div></div></div>
@@ -64,14 +64,16 @@ const LS = {
   tags: 'c109_tags_v1',
   visited: 'c109_visited_v1',
   en: 'c109_en_v1',
+  cuts: 'c109_cuts_v1',
 };
 const loadLS = (k, def) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch (e) { return def; } };
 const saveLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 
-const st = { tag: '', day: 1, lid: '', show: 'all', genre: '', sub: '', q: '', en: loadLS(LS.en, true), tab: 'map', picked: '' };
+const st = { tag: '', cuts: loadLS(LS.cuts, true), day: 1, lid: '', show: 'all', genre: '', sub: '', sub2: '', sub3: '', q: '', en: loadLS(LS.en, true), tab: 'map', picked: '' };
 $('#en').textContent = st.en ? 'EN' : 'JA';
+$('#cuts').classList.toggle('on', st.cuts);
 
-let D = {};
+let D = {}, CUTS = null, ATLAS_META = null;
 let FAV = new Set(loadLS(LS.favs, []));
 let VISITED = new Set(loadLS(LS.visited, []));
 let TAGS = loadLS(LS.tags, { defs: {}, items: {} });
@@ -125,11 +127,20 @@ function toggleTag(k, id) {
   if (st.picked) showDetail(st.picked);
 }
 
-const genreColor = (lid, s) => {
-  const a = D.areas && D.areas[lid]; if (!a) return '';
-  const b = a.booth[s]; if (!b) return '';
-  const g = a.genres[b[0]]; return g ? g.color : '';
-};
+function atBooth(lid, s) {
+  const a = D.areas && D.areas[lid]; if (!a) return null;
+  const b = a.booth[s]; if (!b || b.length < 2 || b[0] < 0 || b[0] >= a.genres.length) return null;
+  const g = a.genres[b[0]];
+  const subAt = (i) => (i < b.length && b[i] >= 0 && b[i] < a.subs.length) ? a.subs[b[i]] : null;
+  return { g, sub: subAt(1), sub2: subAt(2), sub3: subAt(3), more: b.slice(4).filter((i) => i >= 0 && i < a.subs.length).map((i) => a.subs[i]) };
+}
+
+function genreColor(lid, s) {
+  const at = atBooth(lid, s); if (!at) return '';
+  if (!st.genre) return at.g.color || '';
+  const hasK3 = sub3List().length > 0, hasK2 = sub2List().length > 0;
+  return ((hasK3 ? at.sub3 && at.sub3.color : null) || (hasK2 ? at.sub2 && at.sub2.color : null) || (at.sub && at.sub.color) || at.g.color || '');
+}
 
 function circlesForDay(day, showMode) {
   const src = showMode === 'ba' ? (D.ba ? D.ba.circles : []) : (D.ba ? D.ba.circles : []).concat(D.all ? D.all.circles : []);
@@ -149,12 +160,17 @@ function match(r) {
   const q = st.q.trim().toLowerCase();
   if (st.tag && !tagIds(r.key).includes(st.tag)) return false;
   if (st.genre) {
-    const a = D.areas && D.areas[r.lid];
-    const b = a && a.booth[r.s];
-    const g = b && a.genres[b[0]];
-    if (!g || g.id !== st.genre) return false;
-    if (st.sub && b[1] < 0) return false;
-    if (st.sub) { const sb = a.subs[b[1]]; if (!sb || sb.chip !== st.sub) return false; }
+    const at = atBooth(r.lid, r.s);
+    if (!at || at.g.id !== st.genre) return false;
+    if (st.sub && (!at.sub || at.sub.chip !== st.sub)) return false;
+    if (st.sub2) {
+      if (st.sub2 === '__none__') { if (at.sub2) return false; }
+      else if (!at.sub2 || at.sub2.chip !== st.sub2) return false;
+    }
+    if (st.sub3) {
+      if (st.sub3 === '__none__') { if (at.sub3) return false; }
+      else if ((!at.sub3 || at.sub3.chip !== st.sub3) && !at.more.some((m) => m.chip === st.sub3)) return false;
+    }
   }
   if (!q) return true;
   const a = r.all || {};
@@ -173,17 +189,72 @@ function fillHalls() {
   sel.value = st.lid;
 }
 function topSubs() { const a = D.areas && D.areas[st.lid]; return a && st.genre ? a.subs.filter((x) => x.g === st.genre && !x.p) : []; }
+function sub2List() { const a = D.areas && D.areas[st.lid]; return (a && st.genre && st.sub) ? a.subs.filter((x) => x.g === st.genre && x.p === st.sub && x.lv !== 2) : []; }
+function sub3List() { const a = D.areas && D.areas[st.lid]; return (a && st.genre && st.sub && st.sub2 && st.sub2 !== '__none__') ? a.subs.filter((x) => x.g === st.genre && x.lv === 2 && x.p === st.sub2 && x.pp === st.sub) : []; }
 function fillSubs() {
   const L = topSubs(), el = $('#sub');
   el.style.display = L.length ? '' : 'none';
   el.innerHTML = '<option value="">All sub-genres</option>' + L.map((x) => `<option value="${esc(x.chip)}">${esc(st.en ? x.en : x.ja)}</option>`).join('');
+  if (!L.some((x) => x.chip === st.sub)) st.sub = '';
   el.value = st.sub;
+  fillSub2();
+}
+function fillSub2() {
+  const L = sub2List(), el = $('#sub2');
+  el.style.display = L.length ? '' : 'none';
+  const noneOpt = st.genre === '336' && L.length ? `<option value="__none__">${st.en ? 'None' : 'なし'}</option>` : '';
+  el.innerHTML = '<option value="">All clubs / groups</option>' + L.map((x) => `<option value="${esc(x.chip)}">${esc(st.en ? x.en : x.ja)}</option>`).join('') + noneOpt;
+  if (st.sub2 !== '__none__' && !L.some((x) => x.chip === st.sub2)) st.sub2 = '';
+  el.value = st.sub2;
+  fillSub3();
+}
+function fillSub3() {
+  const L = sub3List(), el = $('#sub3');
+  el.style.display = L.length ? '' : 'none';
+  const noneOpt = st.genre === '336' && L.length ? `<option value="__none__">${st.en ? 'None' : 'なし'}</option>` : '';
+  el.innerHTML = '<option value="">All characters</option>' + L.map((x) => `<option value="${esc(x.chip)}">${esc(st.en ? x.en : x.ja)}</option>`).join('') + noneOpt;
+  if (st.sub3 !== '__none__' && !L.some((x) => x.chip === st.sub3)) st.sub3 = '';
+  el.value = st.sub3;
 }
 function bands() {
   const a = D.areas && D.areas[st.lid]; if (!a) return [];
-  const g = a.genres.find((x) => x.id === st.genre), L = topSubs();
+  const g = a.genres.find((x) => x.id === st.genre), L = topSubs(), L2 = sub2List(), L3 = sub3List();
+  const member = (s, tap) => ({
+    label: st.en ? s.en : s.ja, color: s.color, blocks: [], rects: s.rects || [], pat: s.pat || '', tap,
+    img: s.img ? 'data/chr/' + s.img + '.jpg' : '', imgHi: s.img ? 'data/chr/' + s.img + '_hi.jpg' : '', cut: [], add: [],
+  });
+  const restOf = (s, taken, tap) => {
+    const rest = (s.rects || []).filter((r) => !taken.has(JSON.stringify(r)));
+    return rest.length ? { label: st.en ? s.en : s.ja, color: s.color, blocks: [], rects: rest, tap, cut: [], add: [] } : null;
+  };
   if (!g) return a.genres.filter((x) => x.blocks.length).map((x) => ({ label: st.en ? x.en : x.ja, color: x.color, blocks: x.blocks, rects: [], tap: 'g:' + x.id, cut: [], add: [] }));
-  if (L.length) return L.filter((x) => !st.sub || x.chip === st.sub).map((x) => ({ label: st.en ? x.en : x.ja, color: x.color, blocks: [], rects: x.rects, pat: x.pat || '', tap: 's:' + x.chip, cut: [], add: [] }));
+  if (L2.length) {
+    if (!st.sub2) {
+      const taken = new Set(L2.flatMap((x) => (x.rects || []).map((r) => JSON.stringify(r))));
+      const out = [];
+      const curS = L.find((x) => x.chip === st.sub);
+      if (curS) { const r = restOf(curS, taken, 's:' + curS.chip); if (r) out.push(r); }
+      return out.concat(L2.map((x) => member(x, 's2:' + x.chip)));
+    }
+    if (st.sub2 === '__none__') {
+      const taken = new Set(L2.flatMap((x) => (x.rects || []).map((r) => JSON.stringify(r))));
+      const curS = L.find((x) => x.chip === st.sub);
+      const r = curS ? restOf(curS, taken, 's:' + curS.chip) : null;
+      return r ? [r] : [];
+    }
+    const club = L2.find((x) => x.chip === st.sub2);
+    if (L3.length && club) {
+      const taken3 = new Set(L3.flatMap((x) => (x.rects || []).map((r) => JSON.stringify(r))));
+      const out = [];
+      if (!st.sub3 || st.sub3 === '__none__') { const r = restOf(club, taken3, 's2:' + club.chip); if (r) out.push(r); }
+      if (st.sub3 !== '__none__') {
+        for (const ch of L3) if (!st.sub3 || ch.chip === st.sub3) out.push(member(ch, 's3:' + ch.chip));
+      }
+      return out;
+    }
+    return club ? [member(club, 's2:' + club.chip)] : [];
+  }
+  if (L.length) return L.filter((x) => !st.sub || x.chip === st.sub).map((x) => member(x, 's:' + x.chip));
   return [{ label: st.en ? g.en : g.ja, color: g.color, blocks: g.blocks, rects: [], tap: 'g:' + g.id, cut: [], add: [] }];
 }
 function fillGenres() {
@@ -192,26 +263,38 @@ function fillGenres() {
   $('#genre').value = st.genre; fillSubs();
 }
 
+const cutRef = (day, space) => (st.cuts && CUTS && CUTS[day + ':' + space]) || null;
+
 let drawn = '';
 function drawMap() {
   const w = map.contentWindow; if (!w || !w.setMap || !D.pins) return;
   const p = D.pins[st.lid]; if (!p) return;
   if (drawn !== st.lid) { w.setMap(p.svg, []); drawn = st.lid; w.setHold(8); w.zoomReset && w.zoomReset(); }
+  const hallAll = circlesForDay(st.day, 'all').filter((r) => r.lid === st.lid);
   const rows = circlesForDay(st.day, st.show).filter((r) => r.lid === st.lid && match(r));
-  const pins = [], xs = [];
+  const pins = [], xs = [], shownSpaces = new Set();
   for (const r of rows) {
     const xy = r.px || pos(r.lid, r.s); if (!xy) continue;
-    const k = r.key, tg = tagColor(k), fav = isFav(k), vis = isVisited(k);
+    shownSpaces.add(r.s);
+    const k = r.key, tg = tagColor(k), fav = isFav(k), vis = isVisited(k), ci = cutRef(st.day, r.s);
     if (vis) {
-      pins.push({ x: xy[0], y: xy[1], s: r.s, n: '✓', p: 0, c: genreColor(r.lid, r.s) || undefined, f: fav, d: true, nm: r.n, ...(tg ? { tg } : {}) });
+      pins.push({ x: xy[0], y: xy[1], s: r.s, n: '✓', p: 0, c: genreColor(r.lid, r.s) || undefined, f: fav, d: true, nm: r.n, ...(tg ? { tg } : {}), ...(ci ? { ci } : {}) });
     } else {
-      xs.push([r.s, xy[0], xy[1], 0, r.n, genreColor(r.lid, r.s) || '', fav ? 1 : 0, '', tg]);
+      xs.push([r.s, xy[0], xy[1], 0, r.n, genreColor(r.lid, r.s) || '', fav ? 1 : 0, ci || '', tg]);
+    }
+  }
+  const cu = [];
+  if (st.cuts && CUTS && (st.genre || st.q || st.tag || st.show !== 'all')) {
+    for (const r of hallAll) {
+      if (shownSpaces.has(r.s)) continue;
+      const xy = r.px || pos(r.lid, r.s), ci = CUTS[st.day + ':' + r.s];
+      if (xy && ci) cu.push([r.s, xy[0], xy[1], ci]);
     }
   }
   const far = !!(st.genre || st.q || st.tag || st.show !== 'all');
-  w.setX({ x: xs, cu: [], c: '', far });
-  const bk = [st.lid, st.genre, st.sub, st.en].join('|');
-  w.render({ pins, bands: bands(), bk, sel: [st.genre, st.sub].filter(Boolean).join('>'), fit: false, key: bk + '|' + pins.length + '|' + xs.length + '|' + st.q + st.show + st.day + st.tag + Object.keys(TAGS.items).length + FAV.size + VISITED.size });
+  w.setX({ x: xs, cu, c: '', far });
+  const bk = [st.lid, st.genre, st.sub, st.sub2, st.sub3, st.en].join('|');
+  w.render({ pins, bands: bands(), bk, sel: [st.genre, st.sub, st.sub2, st.sub3].filter(Boolean).join('>'), fit: false, key: bk + '|' + pins.length + '|' + xs.length + '|' + cu.length + '|' + st.q + st.show + st.day + st.tag + (st.cuts ? 1 : 0) + Object.keys(TAGS.items).length + FAV.size + VISITED.size });
   w.setPicked(st.picked || '');
   renderList(rows);
 }
@@ -250,8 +333,10 @@ window.onMapMessage = (m) => {
   if (typeof m === 'string') pick(m === st.picked ? '' : m);
   else if (m && m.area) {
     const [k, v] = [m.area.slice(0, m.area.indexOf(':')), m.area.slice(m.area.indexOf(':') + 1)];
-    if (k === 'g') { st.genre = v; st.sub = ''; }
-    else if (k === 's') st.sub = st.sub === v ? '' : v;
+    if (k === 'g') { st.genre = v; st.sub = ''; st.sub2 = ''; st.sub3 = ''; }
+    else if (k === 's') { st.sub = st.sub === v ? '' : v; st.sub2 = ''; st.sub3 = ''; }
+    else if (k === 's2') { st.sub2 = st.sub2 === v ? '' : v; st.sub3 = ''; }
+    else if (k === 's3') { st.sub3 = st.sub3 === v ? '' : v; }
     fillGenres(); refresh();
   }
 };
@@ -274,6 +359,12 @@ function showDetail(s) {
   h += `<div>${esc(s)} · ${esc(hallName(row.lid))}</div>`;
   h += `<div class="actions"><button class="b${isFav(k) ? ' on' : ''}" data-h="${esc(k)}">${isFav(k) ? '★ Favorited' : '☆ Favorite'}</button><button class="b${isVisited(k) ? ' on' : ''}" data-v="${esc(k)}">${isVisited(k) ? '✓ Visited' : 'Mark Visited'}</button></div>`;
   h += '<div class="k">Tags (saved in browser)</div>' + (tagList().map(([id, t]) => `<span class="chip${tagIds(k).includes(id) ? ' on' : ''}" data-tag="${id}" data-k="${esc(k)}"><i class="dot" style="background:${esc(t.color)};margin:0"></i>${esc(t.name)}</span>`).join('') || '<small>No tags yet — click 🏷 Tags above to create one.</small>');
+  const ci = CUTS && ATLAS_META && CUTS[st.day + ':' + s];
+  if (ci) {
+    const [si, idx] = ci, sx = (idx % ATLAS_META.cols) * ATLAS_META.cw, sy = Math.floor(idx / ATLAS_META.cols) * ATLAS_META.ch;
+    const sw = ATLAS_META.cols * ATLAS_META.cw, sh = ATLAS_META.rows * ATLAS_META.ch;
+    h += `<div class="k">Circle Cut</div><svg viewBox="${sx} ${sy} ${ATLAS_META.cw} ${ATLAS_META.ch}" width="120" height="171" style="border-radius:8px;border:1px solid var(--line);background:#fff;display:block;margin-top:4px"><image href="data/cuts/${esc(ATLAS_META.sheets[si])}" width="${sw}" height="${sh}"/></svg>`;
+  }
   if (a.g) h += `<div class="k">Genre</div><div>${esc(a.g)}</div>`;
   if (a.w || a.we) h += `<div class="k">Pen Name</div><div>${esc(st.en ? (a.we || a.w) : a.w)}</div>`;
   if (a.x && a.x.h) h += `<div class="k">X</div><a target="_blank" rel="noopener" href="https://x.com/${encodeURIComponent(a.x.h)}">@${esc(a.x.h)}</a>`;
@@ -382,9 +473,10 @@ $('#tman').addEventListener('click', (e) => {
 $('#tags').onclick = openTagMan;
 $('#tag').onchange = (e) => { st.tag = e.target.value; refresh(); };
 $('#tabs').onclick = (e) => e.target.dataset.t && setTab(e.target.dataset.t);
+$('#cuts').onclick = () => { st.cuts = !st.cuts; saveLS(LS.cuts, st.cuts); $('#cuts').classList.toggle('on', st.cuts); refresh(); };
 $('#days').onclick = (e) => {
   const d = +e.target.dataset.d; if (!d) return;
-  st.day = d; st.picked = ''; st.genre = ''; st.sub = '';
+  st.day = d; st.picked = ''; st.genre = ''; st.sub = ''; st.sub2 = ''; st.sub3 = '';
   document.querySelectorAll('#days button').forEach((b) => b.classList.toggle('on', +b.dataset.d === d));
   fillHalls(); fillGenres(); showDetail(''); refresh();
 };
@@ -394,9 +486,11 @@ $('#show').onclick = (e) => {
   document.querySelectorAll('#show button').forEach((b) => b.classList.toggle('on', b.dataset.s === s));
   showDetail(''); refresh();
 };
-$('#hall').onchange = (e) => { st.lid = e.target.value; st.picked = ''; st.genre = ''; st.sub = ''; fillGenres(); showDetail(''); refresh(); };
-$('#genre').onchange = (e) => { st.genre = e.target.value; st.sub = ''; fillSubs(); refresh(); };
-$('#sub').onchange = (e) => { st.sub = e.target.value; refresh(); };
+$('#hall').onchange = (e) => { st.lid = e.target.value; st.picked = ''; st.genre = ''; st.sub = ''; st.sub2 = ''; st.sub3 = ''; fillGenres(); showDetail(''); refresh(); };
+$('#genre').onchange = (e) => { st.genre = e.target.value; st.sub = ''; st.sub2 = ''; st.sub3 = ''; fillSubs(); refresh(); };
+$('#sub').onchange = (e) => { st.sub = e.target.value; st.sub2 = ''; st.sub3 = ''; fillSub2(); refresh(); };
+$('#sub2').onchange = (e) => { st.sub2 = e.target.value; st.sub3 = ''; fillSub3(); refresh(); };
+$('#sub3').onchange = (e) => { st.sub3 = e.target.value; refresh(); };
 $('#q').oninput = (e) => { st.q = e.target.value; refresh(); };
 $('#en').onclick = () => { st.en = !st.en; saveLS(LS.en, st.en); $('#en').textContent = st.en ? 'EN' : 'JA'; fillGenres(); refresh(); if (st.picked) showDetail(st.picked); };
 
@@ -408,7 +502,7 @@ document.addEventListener('click', (e) => {
   if (r.dataset.day) {
     st.day = +r.dataset.day;
     document.querySelectorAll('#days button').forEach((b) => b.classList.toggle('on', +b.dataset.d === st.day));
-    fillHalls(); st.lid = r.dataset.lid || st.lid; st.picked = ''; st.genre = ''; st.sub = ''; fillGenres();
+    fillHalls(); st.lid = r.dataset.lid || st.lid; st.picked = ''; st.genre = ''; st.sub = ''; st.sub2 = ''; st.sub3 = ''; fillGenres();
     $('#hall').value = st.lid; st.picked = r.dataset.s; setTab('map'); setTimeout(() => pick(r.dataset.s), 200);
     return;
   }
@@ -418,15 +512,24 @@ document.addEventListener('click', (e) => {
 async function load() {
   const json = (n) => fetch('data/' + n).then((r) => { if (!r.ok) throw new Error(n + ' ' + r.status); return r.json(); });
   try {
-    const [pins, areas, fix, all, ba] = await Promise.all([
-      json('pinmaps.json'), json('map_areas.json'), json('pin_fix.json'), json('all_circles.json'), json('ba_circles.json')
+    const [pins, areas, fix, all, ba, atlas] = await Promise.all([
+      json('pinmaps.json'), json('map_areas.json'), json('pin_fix.json'), json('all_circles.json'), json('ba_circles.json'),
+      json('cuts_atlas.json').catch(() => null),
     ]);
     const d2 = pins['d2-s12'];
     if (d2) for (const d of ['d1-s12', 'd3-s12']) if (!pins[d]) pins[d] = { ...d2, pins: {} };
     D = { pins, areas, fix, all, ba };
+    if (atlas) {
+      CUTS = atlas.m;
+      ATLAS_META = { cols: atlas.cols, rows: atlas.rows, cw: atlas.cw, ch: atlas.ch, sheets: atlas.sheets };
+    }
     fillTags(); fillHalls(); fillGenres(); msg('');
-    if (map.contentWindow && map.contentWindow.setMap) drawMap();
-    else map.addEventListener('load', drawMap, { once: true });
+    const initMap = () => {
+      if (ATLAS_META && map.contentWindow && map.contentWindow.setAtlas) map.contentWindow.setAtlas(ATLAS_META);
+      drawMap();
+    };
+    if (map.contentWindow && map.contentWindow.setMap) initMap();
+    else map.addEventListener('load', initMap, { once: true });
   } catch (e) {
     msg('Failed to load map data: ' + e.message);
   }
