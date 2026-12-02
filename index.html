@@ -14,6 +14,7 @@ header b{font-size:15px}
 .seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;flex-shrink:0}
 .seg button{border:0;background:none;color:var(--ink);padding:6px 11px;cursor:pointer;font:inherit;white-space:nowrap}
 .seg button.on{background:var(--acc);color:#fff}
+.seg button>span{pointer-events:none}
 select,input,button.b{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 9px;cursor:pointer}
 input[type=search]{min-width:190px;cursor:text}
 #main{flex:1;display:flex;min-height:0;position:relative;overflow:hidden}
@@ -1130,7 +1131,8 @@ $('#boxbtn').onclick = () => {
   setBoxMode(!st.boxMode);
 };
 $('#boxbar').onclick = (e) => {
-  const act = e.target.dataset.box;
+  const b = e.target.closest('[data-box]');
+  const act = b && b.dataset.box;
   if (!act) return;
   if (act === 'done') setBoxMode(false);
   else if (act === 'clear') { st.boxSel = []; map.contentWindow.clearBox && map.contentWindow.clearBox(); renderBoxBar(); }
@@ -1393,7 +1395,7 @@ $('#tagbar').onclick = (e) => {
   else st.tags.has(id) ? st.tags.delete(id) : st.tags.add(id);
   fillTags(); showDetail(''); refresh();
 };
-$('#tabs').onclick = (e) => e.target.dataset.t && setTab(e.target.dataset.t);
+$('#tabs').onclick = (e) => { const b = e.target.closest('button[data-t]'); if (b) setTab(b.dataset.t); };
 $('#sidebtn').onclick = $('#sidetab').onclick = () => { st.sidebar = !st.sidebar; applySidebar(true); };
 $('#sideback').onclick = () => { st.sidebar = false; applySidebar(false); };
 $('#fltbtn').onclick = () => { st.filtersOpen = !st.filtersOpen; $('#hdr').classList.toggle('f-open', st.filtersOpen); updateFilterBadge(); };
@@ -1404,7 +1406,8 @@ portraitMQ.addEventListener('change', () => {
 applySidebar(false); updateFilterBadge();
 $('#cuts').onclick = () => { st.cuts = !st.cuts; saveLS(LS.cuts, st.cuts); $('#cuts').classList.toggle('on', st.cuts); refresh(); };
 $('#days').onclick = (e) => {
-  const d = +e.target.dataset.d; if (!d) return;
+  const b = e.target.closest('button[data-d]');
+  const d = b ? +b.dataset.d : 0; if (!d) return;
   st.day = d; st.picked = ''; st.genre = ''; st.sub = ''; st.sub2 = ''; st.sub3 = '';
   document.querySelectorAll('#days button').forEach((b) => b.classList.toggle('on', +b.dataset.d === d));
   fillHalls(); fillGenres(); showDetail(''); refresh();
