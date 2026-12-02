@@ -33,6 +33,7 @@ input[type=search]{min-width:190px;cursor:text}
 .star{cursor:pointer;font-size:17px;color:var(--mut);user-select:none}.star.on{color:#f5c400}
 .chk{cursor:pointer;font-size:15px;color:var(--mut);margin-left:2px;user-select:none}.chk.on{color:#22c55e;font-weight:700}
 #detail{position:absolute;left:12px;bottom:12px;width:min(380px,calc(100% - 24px));max-height:72%;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;box-shadow:0 6px 24px #0003;display:none;z-index:5}
+#detail.right{left:auto;right:56px;width:min(380px,calc(100% - 68px))}
 #detail h3{margin:0 0 2px}#detail .x{float:right;cursor:pointer;color:var(--mut)}
 #detail .k{color:var(--mut);margin-top:8px;font-size:12px}
 #msg{padding:6px 12px;color:var(--mut);font-size:12px}
@@ -758,11 +759,18 @@ function pick(s, focus = false) {
   st.picked = s;
   const w = map.contentWindow;
   w.setPicked && w.setPicked(s || '');
-  if (focus && s && w.focusBooth) {
+  let posInfo = null;
+  if (s) {
     const row = circlesForDay(st.day).find((r) => r.s === s && r.lid === st.lid);
     const xy = (row && row.px) || pos(st.lid, s);
-    w.focusBooth(s, xy);
+    if (focus && w.focusBooth) posInfo = w.focusBooth(s, xy);
+    else {
+      w.pulseBooth && w.pulseBooth(s, xy);
+      if (w.boothScreenX) posInfo = w.boothScreenX(s, xy);
+    }
   }
+  const putRight = !!(posInfo && posInfo.w > 0 && posInfo.sx < Math.min(410, posInfo.w * 0.52));
+  $('#detail').classList.toggle('right', putRight);
   showDetail(s);
   document.querySelectorAll('#list [data-s]').forEach((r) => r.classList.toggle('sel', r.dataset.s === s));
 }
