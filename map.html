@@ -686,6 +686,20 @@ function setZ(z, cx, cy) {
 }
 window.zoomBy = (k) => setZ(Z * k, innerWidth / 2, innerHeight / 2);
 window.zoomReset = () => { Z = 0; setZ(1, 0, 0); se().scrollLeft = (se().scrollWidth - innerWidth) / 2; };
+window.focusBooth = (s, fallbackXY) => {
+  if (!svg) return false;
+  const p = lastPins.find((q) => q.s === s) || X.find((q) => q[0] === s) || null;
+  const x = p ? (p.x ?? p[1]) : (fallbackXY ? fallbackXY[0] : null);
+  const y = p ? (p.y ?? p[2]) : (fallbackXY ? fallbackXY[1] : null);
+  if (x == null || y == null) return false;
+  const targetZ = Math.max(Z, 3.5);
+  if (targetZ !== Z) { Z = targetZ; svg.style.height = BASE + Z + ')'; }
+  const [px, py] = toPage(x, y);
+  se().scrollTo({ left: Math.max(0, px - innerWidth / 2), top: Math.max(0, py - innerHeight * 0.42), behavior: 'smooth' });
+  requestAnimationFrame(() => { size(); cull(); });
+  setTimeout(() => { size(); cull(); }, 350);
+  return true;
+};
 addEventListener('wheel', (e) => { e.preventDefault(); setZ(Z * Math.exp(-e.deltaY * 0.0022), e.clientX, e.clientY); }, { passive: false });
 let drag = null, moved = false;
 addEventListener('mousedown', (e) => { if (e.button === 0) { drag = { x: e.clientX, y: e.clientY, l: se().scrollLeft, t: se().scrollTop }; moved = false; } });

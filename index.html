@@ -69,6 +69,10 @@ input[type=search]{min-width:190px;cursor:text}
 .tpill .tcnt{opacity:.75;font-size:11px}
 .tmode{border:1px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--card);color:var(--mut);cursor:pointer;font:inherit;font-size:12px}
 .tmode.on{border-color:var(--acc);color:var(--acc);font-weight:600}
+.accts{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.acct{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:8px;padding:3px 8px;font-size:12px;text-decoration:none;color:var(--acc);background:var(--bg)}
+.acct:hover{border-color:var(--acc)}
+span.acct{color:var(--mut)}
 @media(max-width:700px){#list{width:46vw}}
 </style></head><body>
 <header id="hdr"><b>Comiket C109</b>
@@ -96,7 +100,8 @@ const LS = {
   visited: 'c109_visited_v1',
   en: 'c109_en_v1',
   cuts: 'c109_cuts_v1',
-  grid: 'c109_grid_v1',
+  listGrid: 'c109_list_grid_v1',
+  tabGrid: 'c109_tab_grid_v1',
   gw: 'c109_gw_v1',
 };
 const loadLS = (k, def) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch (e) { return def; } };
@@ -104,7 +109,7 @@ const saveLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } c
 
 const FAV_TAG = '__fav__';
 const clampGW = (w) => Math.min(280, Math.max(72, Math.round(w)));
-const st = { tags: new Set(), tagsAll: false, cuts: loadLS(LS.cuts, true), grid: loadLS(LS.grid, true), gw: clampGW(loadLS(LS.gw, 132)), day: 1, lid: '', genre: '', sub: '', sub2: '', sub3: '', q: '', en: loadLS(LS.en, true), tab: 'map', picked: '' };
+const st = { tags: new Set(), tagsAll: false, cuts: loadLS(LS.cuts, true), listGrid: loadLS(LS.listGrid, false), tabGrid: loadLS(LS.tabGrid, true), gw: clampGW(loadLS(LS.gw, 132)), day: 1, lid: '', genre: '', sub: '', sub2: '', sub3: '', q: '', en: loadLS(LS.en, true), tab: 'map', picked: '' };
 $('#en').textContent = st.en ? 'EN' : 'JA';
 $('#cuts').classList.toggle('on', st.cuts);
 
@@ -654,11 +659,11 @@ function cutSpriteStyle(day, space) {
   return `background-image:url('data/cuts/${esc(ATLAS_META.sheets[si])}');background-size:${ATLAS_META.cols * 100}% ${ATLAS_META.rows * 100}%;background-position:${px.toFixed(4)}% ${py.toFixed(4)}%`;
 }
 
-function toolbarHTML(total) {
-  const zm = st.grid
-    ? `<button class="b" data-g="out" title="Zoom out grid"${st.gw <= 73 ? ' disabled' : ''}>−</button><button class="b" data-g="in" title="Zoom in grid"${st.gw >= 279 ? ' disabled' : ''}>+</button>`
+function toolbarHTML(total, isGrid, which) {
+  const zm = isGrid
+    ? `<button class="b" data-g="out" data-target="${which}" title="Zoom out grid"${st.gw <= 73 ? ' disabled' : ''}>−</button><button class="b" data-g="in" data-target="${which}" title="Zoom in grid"${st.gw >= 279 ? ' disabled' : ''}>+</button>`
     : '';
-  return `<div class="gbar"><span class="cnt">${total.toLocaleString()} circle${total === 1 ? '' : 's'}</span>${zm}<button class="b" data-g="mode" title="${st.grid ? 'List view' : 'Grid view'}">${st.grid ? '☰' : '⊞'}</button></div>`;
+  return `<div class="gbar"><span class="cnt">${total.toLocaleString()} circle${total === 1 ? '' : 's'}</span>${zm}<button class="b" data-g="mode" data-target="${which}" title="${isGrid ? 'List view' : 'Grid view'}">${isGrid ? '☰' : '⊞'}</button></div>`;
 }
 
 function cardHTML(r, crossDay) {
@@ -683,12 +688,12 @@ function rowHTML(r, crossDay) {
   return `<div class="row${sel}" data-s="${esc(r.s)}"${dayAttr}><span class="sp">${esc(spTxt)}</span><span class="nm">${dots(k)}${esc(r.n)}${sub ? '<br><small>' + esc(sub) + '</small>' : ''}</span><span class="chk${isVisited(k) ? ' on' : ''}" data-v="${esc(k)}" title="Visited">✓</span><span class="star${isFav(k) ? ' on' : ''}" data-h="${esc(k)}">★</span></div>`;
 }
 
-function mountPaged(container, items, crossDay, grouped) {
+function mountPaged(container, items, crossDay, grouped, isGrid, which) {
   const STEP = 160;
   let shown = 0;
   container.onscroll = null;
   if (!items.length) {
-    container.innerHTML = toolbarHTML(0) + '<div class="row"><small>Nothing matches.</small></div>';
+    container.innerHTML = toolbarHTML(0, isGrid, which) + '<div class="row"><small>Nothing matches.</small></div>';
     return;
   }
   const denseCls = st.gw < 105 ? ' dense' : '';
@@ -696,19 +701,19 @@ function mountPaged(container, items, crossDay, grouped) {
     const slice = items.slice(shown, shown + STEP);
     shown += slice.length;
     if (!slice.length) return;
-    if (!st.grid) {
+    if (!isGrid) {
       const html = slice.map((r) => rowHTML(r, crossDay)).join('');
-      if (!append) container.innerHTML = toolbarHTML(items.length) + `<div class="list-body">${html}</div>`;
+      if (!append) container.innerHTML = toolbarHTML(items.length, isGrid, which) + `<div class="list-body">${html}</div>`;
       else container.querySelector('.list-body').insertAdjacentHTML('beforeend', html);
       return;
     }
     if (!grouped) {
       const html = slice.map((r) => cardHTML(r, crossDay)).join('');
-      if (!append) container.innerHTML = toolbarHTML(items.length) + `<div class="gwrap"><div class="cgrid${denseCls}" style="--gw:${st.gw}px">${html}</div></div>`;
+      if (!append) container.innerHTML = toolbarHTML(items.length, isGrid, which) + `<div class="gwrap"><div class="cgrid${denseCls}" style="--gw:${st.gw}px">${html}</div></div>`;
       else container.querySelector('.cgrid').insertAdjacentHTML('beforeend', html);
       return;
     }
-    if (!append) container.innerHTML = toolbarHTML(items.length) + '<div class="gwrap"></div>';
+    if (!append) container.innerHTML = toolbarHTML(items.length, isGrid, which) + '<div class="gwrap"></div>';
     const wrap = container.querySelector('.gwrap');
     let lastHdr = wrap.lastElementChild ? wrap.lastElementChild.dataset.hdr : '';
     let curGrid = wrap.lastElementChild ? wrap.lastElementChild.querySelector('.cgrid') : null;
@@ -734,7 +739,7 @@ function renderList(rows) {
   const items = q
     ? globalHits().sort((a, b) => (a.day - b.day) || a.s.localeCompare(b.s, 'ja'))
     : rows.slice().sort((a, b) => a.s.localeCompare(b.s, 'ja'));
-  mountPaged(L, items, !!q, false);
+  mountPaged(L, items, !!q, false, st.listGrid, 'list');
 }
 
 window.onMapMessage = (m) => {
@@ -749,11 +754,15 @@ window.onMapMessage = (m) => {
   }
 };
 
-function pick(s) {
+function pick(s, focus = false) {
   st.picked = s;
   const w = map.contentWindow;
   w.setPicked && w.setPicked(s || '');
-  if (s && w.focusPoint) w.focusPoint(s);
+  if (focus && s && w.focusBooth) {
+    const row = circlesForDay(st.day).find((r) => r.s === s && r.lid === st.lid);
+    const xy = (row && row.px) || pos(st.lid, s);
+    w.focusBooth(s, xy);
+  }
   showDetail(s);
   document.querySelectorAll('#list [data-s]').forEach((r) => r.classList.toggle('sel', r.dataset.s === s));
 }
@@ -775,10 +784,45 @@ function showDetail(s) {
   }
   if (a.g) h += `<div class="k">Genre</div><div>${esc(a.g)}</div>`;
   if (a.w || a.we) h += `<div class="k">Pen Name</div><div>${esc(st.en ? (a.we || a.w) : a.w)}</div>`;
-  if (a.x && a.x.h) h += `<div class="k">X</div><a target="_blank" rel="noopener" href="https://x.com/${encodeURIComponent(a.x.h)}">@${esc(a.x.h)}</a>`;
+  const accts = accountsHTML(a);
+  if (accts) h += `<div class="k">Accounts</div><div class="accts">${accts}</div>`;
   const items = (st.en ? a.be : a.b) || a.b || [];
   if (items.length) h += `<div class="k">Catalog Items</div>` + items.map((b) => `<div>• ${esc(Array.isArray(b) ? b[0] : b)}</div>`).join('');
   d.innerHTML = h; d.style.display = 'block';
+}
+
+const SITE_INFO = {
+  2: ['pixiv', (id) => `https://www.pixiv.net/users/${encodeURIComponent(id)}`],
+  3: ['Nico Seiga', (id) => `https://seiga.nicovideo.jp/user/illust/${encodeURIComponent(id)}`],
+  6: ['Melonbooks', (id) => `https://www.melonbooks.co.jp/circle/index.php?circle_id=${encodeURIComponent(id)}`],
+  7: ['Toranoana', null],
+  8: ['Melonbooks (Fromagee)', (id) => `https://www.melonbooks.co.jp/fromagee/circle/index.php?circle_id=${encodeURIComponent(id)}`],
+  9: ['Clip Studio', null],
+  10: ['DLsite', (id) => `https://www.dlsite.com/maniax/circle/profile/=/maker_id/${encodeURIComponent(id)}.html`],
+  11: ['FANZA', (id) => `https://www.dmm.co.jp/dc/doujin/-/list/=/article=maker/id=${encodeURIComponent(id)}/`],
+};
+function accountsHTML(a) {
+  const out = [], seen = new Set();
+  const add = (key, label, url) => {
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(url
+      ? `<a class="acct" target="_blank" rel="noopener" href="${esc(url)}">${esc(label)}</a>`
+      : `<span class="acct">${esc(label)}</span>`);
+  };
+  if (a.x && a.x.h) add('x:' + a.x.h, 'X @' + a.x.h, `https://x.com/${encodeURIComponent(a.x.h)}`);
+  if (a.px) add('2:' + a.px, 'pixiv · ' + a.px, SITE_INFO[2][1](a.px));
+  for (const pair of (a.ac || [])) {
+    if (!Array.isArray(pair) || pair.length < 2) continue;
+    const [site, acct] = pair;
+    const info = SITE_INFO[site];
+    const name = info ? info[0] : 'Site ' + site;
+    const url = info && info[1] ? info[1](acct) : null;
+    add(`${site}:${acct}`, `${name} · ${acct}`, url);
+  }
+  if (a.wc > 0) add('wc:' + a.wc, 'Web Catalog · ' + a.wc, `https://webcatalog.circle.ms/Circle/${encodeURIComponent(a.wc)}`);
+  if (a.ms > 0) add('ms:' + a.ms, 'circle.ms · ' + a.ms, null);
+  return out.join('');
 }
 
 function renderCirclesTab() {
@@ -787,7 +831,7 @@ function renderCirclesTab() {
   const rows = q
     ? globalHits().sort((a, b) => (a.day - b.day) || a.s.localeCompare(b.s, 'ja'))
     : circlesForDay(st.day).filter((r) => r.lid === st.lid && match(r)).sort((a, b) => a.s.localeCompare(b.s, 'ja'));
-  mountPaged(A, rows, !!q, true);
+  mountPaged(A, rows, !!q, true, st.tabGrid, 'tab');
 }
 
 function setTab(t) {
@@ -921,8 +965,11 @@ $('#en').onclick = () => { st.en = !st.en; saveLS(LS.en, st.en); $('#en').textCo
 document.addEventListener('click', (e) => {
   const gb = e.target.closest('[data-g]');
   if (gb) {
-    const act = gb.dataset.g;
-    if (act === 'mode') { st.grid = !st.grid; saveLS(LS.grid, st.grid); }
+    const act = gb.dataset.g, tgt = gb.dataset.target || (st.tab === 'list' ? 'tab' : 'list');
+    if (act === 'mode') {
+      if (tgt === 'list') { st.listGrid = !st.listGrid; saveLS(LS.listGrid, st.listGrid); }
+      else { st.tabGrid = !st.tabGrid; saveLS(LS.tabGrid, st.tabGrid); }
+    }
     else if (act === 'in') { st.gw = clampGW(st.gw * 1.28); saveLS(LS.gw, st.gw); }
     else if (act === 'out') { st.gw = clampGW(st.gw / 1.28); saveLS(LS.gw, st.gw); }
     refresh(); e.stopPropagation(); return;
@@ -931,14 +978,22 @@ document.addEventListener('click', (e) => {
   const fv = e.target.closest('[data-h]'); if (fv) { toggleFav(fv.dataset.h); e.stopPropagation(); return; }
   const vs = e.target.closest('[data-v]'); if (vs) { toggleVisited(vs.dataset.v); e.stopPropagation(); return; }
   const r = e.target.closest('[data-s]'); if (!r) return;
+  const targetS = r.dataset.s;
   if (r.dataset.day) {
-    st.day = +r.dataset.day;
+    const targetDay = +r.dataset.day, targetLid = r.dataset.lid || st.lid;
+    const changed = targetDay !== st.day || targetLid !== st.lid;
+    st.day = targetDay;
     document.querySelectorAll('#days button').forEach((b) => b.classList.toggle('on', +b.dataset.d === st.day));
-    fillHalls(); st.lid = r.dataset.lid || st.lid; st.picked = ''; st.genre = ''; st.sub = ''; st.sub2 = ''; st.sub3 = ''; fillGenres();
-    $('#hall').value = st.lid; st.picked = r.dataset.s; setTab('map'); setTimeout(() => pick(r.dataset.s), 200);
+    if (changed) {
+      fillHalls(); st.lid = targetLid; st.genre = ''; st.sub = ''; st.sub2 = ''; st.sub3 = ''; fillGenres();
+      $('#hall').value = st.lid;
+    }
+    st.picked = targetS;
+    setTab('map');
+    requestAnimationFrame(() => requestAnimationFrame(() => pick(targetS, true)));
     return;
   }
-  pick(r.dataset.s);
+  pick(targetS, true);
 });
 
 async function load() {
