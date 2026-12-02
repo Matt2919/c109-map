@@ -8,8 +8,10 @@ function createIsometricMap(canvas, onPick) {
     labels = [],
     tables,
     tops,
-    accents,
-    visited;
+    walls = [],
+    genreLabels = [],
+    colorPaths = new Map(),
+    visited = [];
   let matches = new Set(),
     favorites = [],
     selected = '',
@@ -87,16 +89,29 @@ function createIsometricMap(canvas, onPick) {
     ctx.fill(tables);
     ctx.fillStyle = filtered ? '#788cd5' : '#cfdbff';
     ctx.fill(tops);
-    ctx.fillStyle = '#86e5d4';
-    ctx.fill(visited);
-    ctx.fillStyle = '#e5fa70';
-    ctx.fill(accents);
+    for (const [color, path] of colorPaths) {
+      ctx.fillStyle = color;
+      ctx.fill(path);
+    }
     const active = bySpace.get(selected);
     if (active) {
       ctx.fillStyle = '#f2ff94';
       ctx.fillRect(active.x, active.y, active.w, active.h);
     }
     ctx.restore();
+    drawWalls();
+    for (const booth of visited) {
+      const [x, y] = screen(point(booth));
+      ctx.fillStyle = '#112e54';
+      ctx.beginPath();
+      ctx.arc(x, y, 3, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.fillStyle = '#86e5d4';
+      ctx.beginPath();
+      ctx.arc(x, y, 2, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+    drawGenreLabels();
     ctx.font = '600 10px ui-monospace, monospace';
     ctx.textAlign = 'center';
     if (scale >= 1.15)
@@ -140,6 +155,60 @@ function createIsometricMap(canvas, onPick) {
       }
     }
   }
+  function drawWalls() {
+    const rise = Math.min(20, 8 * scale);
+    for (const outline of walls) {
+      const corners = outline.map(screen);
+      for (let i = 0; i < corners.length; i++) {
+        const [x1, y1] = corners[i];
+        const [x2, y2] = corners[(i + 1) % corners.length];
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.lineTo(x2, y2 - rise);
+        ctx.lineTo(x1, y1 - rise);
+        ctx.closePath();
+        ctx.fillStyle = i % 2 ? '#536ac0' : '#778cd6';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(x1, y1 - rise);
+        ctx.lineTo(x2, y2 - rise);
+        ctx.strokeStyle = '#bdccff';
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+      }
+    }
+  }
+
+  function drawGenreLabels() {
+    const placed = [];
+    ctx.font = '600 12px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    for (const { text, color, anchor } of genreLabels) {
+      const [x, y] = screen(anchor);
+      const w = Math.min(220, ctx.measureText(text).width + 20);
+      const left = x - w / 2;
+      const top = y - 46;
+      if (left < 6 || left + w > width - 6 || top < 52 || y > height - 6) continue;
+      if (placed.some((p) => left < p.right + 5 && left + w > p.left - 5 && Math.abs(top - p.top) < 29))
+        continue;
+      placed.push({ left, right: left + w, top });
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x, top + 24);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.roundRect(left, top, w, 24, 6);
+      ctx.fillStyle = '#172552';
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#f5f7ff';
+      ctx.fillText(text, x, top + 16, w - 14);
+    }
+  }
+
   function worldAt(x, y) {
     const u = (x - width / 2) / scale + center[0],
       v = (y - height / 2) / scale + center[1];
@@ -161,6 +230,11 @@ function createIsometricMap(canvas, onPick) {
       for (const r of svg.querySelectorAll('rect[fill="#cfe3f7"]')) {
         tables.rect(...['x', 'y', 'width', 'height'].map((k) => Number(r.getAttribute(k))));
       }
+      // The dashed rectangles in the plan mark hall boundaries.
+      walls = Array.from(svg.querySelectorAll('rect[stroke="#5b8cc0"][stroke-dasharray]'), (r) => {
+        const [x, y, w, h] = ['x', 'y', 'width', 'height'].map((k) => Number(r.getAttribute(k)));
+        return [project(x, y), project(x + w, y), project(x + w, y + h), project(x, y + h)];
+      });
       labels = Array.from(svg.querySelectorAll('.isle-label'), (t) => ({
         xy: project(+t.getAttribute('x'), +t.getAttribute('y')),
         text: t.textContent.trim(),
@@ -183,14 +257,40 @@ function createIsometricMap(canvas, onPick) {
     filtered = options.filtered;
     selected = options.selected;
     favorites = [];
-    accents = new Path2D();
-    visited = new Path2D();
+    colorPaths = new Map();
+    visited = [];
+    const groups = new Map();
     for (const c of cells) {
       if (!matches.has(c.s)) continue;
       if (options.favorite(c.key)) favorites.push(c);
-      if (options.visited(c.key)) cellPath(visited, c);
-      else if (filtered || options.favorite(c.key)) cellPath(accents, c);
+      if (options.visited(c.key)) visited.push(c);
+      const color = options.color(c.s);
+      if (color) {
+        if (!colorPaths.has(color)) colorPaths.set(color, new Path2D());
+        cellPath(colorPaths.get(color), c);
+      }
+      const genre = options.genre(c.s);
+      if (genre) {
+        if (!groups.has(genre.id)) groups.set(genre.id, { genre, points: [] });
+        groups.get(genre.id).points.push(point(c));
+      }
     }
+    // Anchor each label to an actual booth near the center of the visible genre.
+    genreLabels = [...groups.values()]
+      .sort((a, b) => b.points.length - a.points.length)
+      .map(({ genre, points }) => {
+        const center = points.reduce(
+          ([x, y], p) => [x + p[0] / points.length, y + p[1] / points.length],
+          [0, 0],
+        );
+        const distance = (p) => Math.hypot(p[0] - center[0], p[1] - center[1]);
+        return {
+          text: (options.english ? genre.en : genre.ja) || genre.ja || genre.en,
+          color: genre.color,
+          anchor: points.reduce((best, p) => (distance(p) < distance(best) ? p : best)),
+        };
+      })
+      .filter((label) => label.text && label.color);
     schedule();
   }
   function zoomBy(factor, x = width / 2, y = height / 2) {
