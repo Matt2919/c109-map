@@ -32,8 +32,8 @@ input[type=search]{min-width:190px;cursor:text}
 #tman input[type=text]{flex:1}
 .star{cursor:pointer;font-size:17px;color:var(--mut);user-select:none}.star.on{color:#f5c400}
 .chk{cursor:pointer;font-size:15px;color:var(--mut);margin-left:2px;user-select:none}.chk.on{color:#22c55e;font-weight:700}
-#detail{position:absolute;left:12px;bottom:12px;width:min(380px,calc(100% - 24px));max-height:72%;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;box-shadow:0 6px 24px #0003;display:none;z-index:5}
-#detail.right{left:auto;right:56px;width:min(380px,calc(100% - 68px))}
+#detail{position:absolute;left:12px;bottom:12px;width:min(340px,calc(50% - 20px));min-width:240px;max-height:72%;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;box-shadow:0 6px 24px #0003;display:none;z-index:5}
+#detail.right{left:auto;right:56px;width:min(340px,calc(50% - 40px));min-width:240px}
 #detail h3{margin:0 0 2px}#detail .x{float:right;cursor:pointer;color:var(--mut)}
 #detail .k{color:var(--mut);margin-top:8px;font-size:12px}
 #msg{padding:6px 12px;color:var(--mut);font-size:12px}
@@ -74,7 +74,7 @@ input[type=search]{min-width:190px;cursor:text}
 .acct{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:8px;padding:3px 8px;font-size:12px;text-decoration:none;color:var(--acc);background:var(--bg)}
 .acct:hover{border-color:var(--acc)}
 span.acct{color:var(--mut)}
-@media(max-width:700px){#list{width:46vw}}
+@media(max-width:700px){#list{width:46vw}#detail{width:min(320px,calc(100% - 24px));max-height:46%}#detail.right{right:54px;width:min(300px,calc(100% - 66px))}}
 </style></head><body>
 <header id="hdr"><b>Comiket C109</b>
 <div class="seg" id="tabs"><button data-t="map" class="on">Map</button><button data-t="list">Circles</button></div>
@@ -87,7 +87,7 @@ span.acct{color:var(--mut)}
 <button class="b" id="en">EN</button><span id="msg">Loading…</span></header>
 <div id="tman"><div></div></div>
 <div id="main">
- <div id="mapv"><iframe id="map" src="map.html"></iframe>
+ <div id="mapv"><iframe id="map" src="map.html?v=5"></iframe>
   <div id="zoom"><button onclick="map.contentWindow.zoomBy(1.5)">+</button><button onclick="map.contentWindow.zoomBy(1/1.5)">−</button><button onclick="map.contentWindow.zoomReset()" title="Fit">⤢</button></div>
   <div id="detail"></div></div>
  <div id="list"></div>
@@ -389,15 +389,15 @@ function bands() {
 
   const editsOf = (s) => {
     const k = subKey(s), lv = !s.p ? 0 : (s.lv === 2 ? 2 : 1);
-    const mine = new Set(rawAddS.get(k) || []);
+    const mine = new Set((rawAddS.get(k) || []).map((r) => r.join(',')));
     const rects = (s.rects || []).concat(addS.get(k) || []);
     const near = (c) => rects.some((r) => r.length === 4 && c[0] < r[0] + r[2] + 6 && c[0] + c[2] > r[0] - 6 && c[1] < r[1] + r[3] + 6 && c[1] + c[3] > r[1] - 6);
-    const others = moved[lv].filter(([c, to]) => to !== k && !mine.has(c) && near(c)).map(([c]) => c);
+    const others = moved[lv].filter(([c, to]) => to !== k && !mine.has(c.join(',')) && near(c)).map(([c]) => c);
     return { cut: mergeRuns((cutS.get(k) || []).concat(others)), add: addS.get(k) || [] };
   };
   const genreCut = (id) => {
-    const mine = new Set(rawAddG.get(id) || []);
-    return mergeRuns((cutG.get(id) || []).concat(movedG.filter(([c, to]) => to !== id && !mine.has(c)).map(([c]) => c)));
+    const mine = new Set((rawAddG.get(id) || []).map((r) => r.join(',')));
+    return mergeRuns((cutG.get(id) || []).concat(movedG.filter(([c, to]) => to !== id && !mine.has(c.join(','))).map(([c]) => c)));
   };
 
   let res = [];
@@ -496,7 +496,7 @@ function bands() {
       const b = {
         label: label || (st.en ? s.en : s.ja), color: s.color, blocks: [], rects: rs, tap, pat: s.pat || '',
         cut: [], add: [], pad: [0, 0], avoid: avoiding(new Set(ps.map((p) => p.sp)), rs),
-        img: s.img ? 'data/chr/' + s.img + '.jpg' : '', imgHi: s.img ? 'data/chr/' + s.img + '_hi.jpg' : '',
+        img: s.img ? 'data/chr/' + s.img + '.jpg' : '', imgHi: (s.img && s.hi) ? 'data/chr/' + s.img + '_hi.jpg' : '',
       };
       if (img2) b.img2 = img2;
       return b;
@@ -550,11 +550,15 @@ function bands() {
     BAND_CACHE.set(bk, out); return out;
   }
 
+  const gSubs = a.subs.filter((x) => x.g === st.genre);
+  const rawSubs = gSubs.filter((x) => !x.p);
+  const rawKids = st.sub ? gSubs.filter((x) => x.p === st.sub && x.lv !== 2) : [];
+  const rawKids3 = (st.sub && st.sub2 && st.sub2 !== '__none__') ? gSubs.filter((x) => x.lv === 2 && x.p === st.sub2 && x.pp === st.sub) : [];
   const member = (s, tap) => {
     const ed = editsOf(s);
     return {
       label: st.en ? s.en : s.ja, color: s.color, blocks: [], rects: s.rects || [], pat: s.pat || '', tap,
-      img: s.img ? 'data/chr/' + s.img + '.jpg' : '', imgHi: s.img ? 'data/chr/' + s.img + '_hi.jpg' : '', cut: ed.cut, add: ed.add,
+      img: s.img ? 'data/chr/' + s.img + '.jpg' : '', imgHi: (s.img && s.hi) ? 'data/chr/' + s.img + '_hi.jpg' : '', cut: ed.cut, add: ed.add,
     };
   };
   const restOf = (s, taken, tap) => {
@@ -562,28 +566,31 @@ function bands() {
     if (!rest.length && !adds.length) return null;
     return { label: st.en ? s.en : s.ja, color: s.color, blocks: [], rects: rest, tap, cut: editsOf(s).cut, add: adds };
   };
-  if (L2.length) {
+  if (rawKids.length) {
     if (!st.sub2) {
-      const taken = new Set(L2.flatMap((x) => (x.rects || []).map((r) => JSON.stringify(r))));
-      const out = [], curS = L.find((x) => x.chip === st.sub);
-      if (curS) { const r = restOf(curS, taken, 's:' + curS.chip); if (r) out.push(r); }
-      res = out.concat(L2.map((x) => member(x, 's2:' + x.chip)));
+      const taken = new Set(rawKids.flatMap((x) => (x.rects || []).map((r) => JSON.stringify(r))));
+      const out = [];
+      for (const curS of rawSubs) if (curS.chip === st.sub) { const r = restOf(curS, taken, 's:' + curS.chip); if (r) out.push(r); }
+      res = out.concat(rawKids.map((x) => member(x, 's2:' + x.chip)));
     } else if (st.sub2 === '__none__') {
-      const taken = new Set(L2.flatMap((x) => (x.rects || []).map((r) => JSON.stringify(r))));
-      const curS = L.find((x) => x.chip === st.sub), r = curS ? restOf(curS, taken, 's:' + curS.chip) : null;
-      res = r ? [r] : [];
-    } else {
-      const club = L2.find((x) => x.chip === st.sub2);
-      if (L3.length && club) {
-        const taken3 = new Set(L3.flatMap((x) => (x.rects || []).map((r) => JSON.stringify(r))));
+      const taken = new Set(rawKids.flatMap((x) => (x.rects || []).map((r) => JSON.stringify(r))));
+      const out = [];
+      for (const curS of rawSubs) if (curS.chip === st.sub) { const r = restOf(curS, taken, 's:' + curS.chip); if (r) out.push(r); }
+      res = out;
+    } else if (rawKids3.length) {
+      const club = rawKids.find((x) => x.chip === st.sub2);
+      if (club) {
+        const taken3 = new Set(rawKids3.flatMap((x) => (x.rects || []).map((r) => JSON.stringify(r))));
         const out = [];
-        if (!st.sub3 || st.sub3 === '__none__') { const r = restOf(club, taken3, 's2:' + club.chip); if (r) out.push(r); }
-        if (st.sub3 !== '__none__') for (const ch of L3) if (!st.sub3 || ch.chip === st.sub3) out.push(member(ch, 's3:' + ch.chip));
+        if (!st.sub3 || st.sub3 === '__none__') for (const cl of rawKids) if (cl.chip === st.sub2) { const r = restOf(cl, taken3, 's2:' + cl.chip); if (r) out.push(r); }
+        if (st.sub3 !== '__none__') for (const ch of rawKids3) if (!st.sub3 || ch.chip === st.sub3) out.push(member(ch, 's3:' + ch.chip));
         res = out;
-      } else res = club ? [member(club, 's2:' + club.chip)] : [];
+      } else res = [];
+    } else {
+      res = rawKids.filter((x) => x.chip === st.sub2).map((x) => member(x, 's2:' + x.chip));
     }
-  } else if (L.length) {
-    res = L.filter((x) => !st.sub || x.chip === st.sub).map((x) => member(x, 's:' + x.chip));
+  } else if (rawSubs.length) {
+    res = rawSubs.filter((x) => !st.sub || x.chip === st.sub).map((x) => member(x, 's:' + x.chip));
   } else {
     res = [{ label: st.en ? g.en : g.ja, color: g.color, blocks: g.blocks, rects: [], tap: 'g:' + g.id, cut: genreCut(g.id), add: addG.get(g.id) || [] }];
   }
@@ -760,16 +767,18 @@ function pick(s, focus = false) {
   const w = map.contentWindow;
   w.setPicked && w.setPicked(s || '');
   let posInfo = null;
+  const mapW = $('#mapv').clientWidth || 600;
+  const detailW = Math.min(340, Math.max(240, mapW * 0.45));
   if (s) {
     const row = circlesForDay(st.day).find((r) => r.s === s && r.lid === st.lid);
     const xy = (row && row.px) || pos(st.lid, s);
-    if (focus && w.focusBooth) posInfo = w.focusBooth(s, xy);
+    if (focus && w.focusBooth) posInfo = w.focusBooth(s, xy, detailW);
     else {
       w.pulseBooth && w.pulseBooth(s, xy);
       if (w.boothScreenX) posInfo = w.boothScreenX(s, xy);
     }
   }
-  const putRight = !!(posInfo && posInfo.w > 0 && posInfo.sx < Math.min(410, posInfo.w * 0.52));
+  const putRight = posInfo && posInfo.side ? (posInfo.side === 'right') : !!(posInfo && posInfo.w > 0 && posInfo.sx < posInfo.w * 0.5);
   $('#detail').classList.toggle('right', putRight);
   showDetail(s);
   document.querySelectorAll('#list [data-s]').forEach((r) => r.classList.toggle('sel', r.dataset.s === s));

@@ -13,11 +13,6 @@
   .xg, .lblg, .cutg, .boxg, .pulseg { pointer-events:none }
   body:not([data-deep="1"]) .xg text { display:none }   /* the other circles' labels: only close up (they sit side by side) */
   .xp.on circle { stroke:#ec407a; stroke-width:2.5 }
-  @keyframes bp-ring { 0% { transform:scale(0.9); opacity:0.95; } 100% { transform:scale(4.2); opacity:0; } }
-  @keyframes bp-core { 0%, 100% { transform:scale(1); } 50% { transform:scale(1.45); } }
-  .bp-r { fill:none; stroke:#ec407a; stroke-width:2.8; animation:bp-ring 1.15s cubic-bezier(0.2, 0.7, 0.3, 1) 3 forwards; }
-  .bp-r2 { animation-delay:0.38s; }
-  .bp-c { fill:none; stroke:#ec407a; stroke-width:3; animation:bp-core 0.65s ease-in-out 5; }
 </style></head><body><div id="m"></div>
 <script>
 // browser shim: the page talks to the host through webkit.messageHandlers.pick; here that is a call on the parent page
@@ -30,7 +25,7 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
   window.onerror = (m, s, l, c) => { try { window.webkit.messageHandlers.pick.postMessage({ err: m + ' @' + l + ':' + c }); } catch (e) {} };
   const NS = 'http://www.w3.org/2000/svg';
   const FILL = ['#1b2a6b', '#b0703c', '#9aa5b1', '#e8a400'];
-  let svg = null, bandG, tint, xg, g, cg, lblG, pulseG = null, pulseTimer = 0, box = {}, cats = {};
+  let svg = null, bandG, tint, xg, g, cg, lblG, pulseG = null, pulseRaf = 0, box = {}, cats = {};
   let lastSel = '';
   let X = [], XC = '', XF = false, XFav = [], xon = null, pickedS = '', scaleNow = 1, sizeScale = 1, holdZoom = 8, lastPins = [], first = true, bandsKey = null;   // sizeScale: how far text, dots and cuts are held at one size on screen: up to 8x zoom, then they grow with the map
   const xEl = new Map();   // booth -> its dot, only for the ones in or near view
@@ -489,7 +484,7 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
   // the picked booth: a ring on your pin, or the other circle's dot outlined (no redraw)
   window.setPicked = (s) => {
     pickedS = s || '';
-    if (!pickedS) { clearTimeout(pulseTimer); if (pulseG) pulseG.textContent = ''; }
+    if (!pickedS) { cancelAnimationFrame(pulseRaf); pulseRaf = 0; if (pulseG) pulseG.textContent = ''; }
     if (!svg) return;
     for (const r of g.querySelectorAll('.ring')) r.remove();
     if (pickedS) for (const p of g.children) if (p.dataset.s === pickedS) {
@@ -700,16 +695,37 @@ function boothXY(s, fallbackXY) {
   return (x == null || y == null) ? null : [x, y];
 }
 window.pulseBooth = (s, fallbackXY) => {
-  clearTimeout(pulseTimer);
+  cancelAnimationFrame(pulseRaf); pulseRaf = 0;
   if (pulseG) pulseG.textContent = '';
   if (!svg || !pulseG || !s) return;
   const xy = boothXY(s, fallbackXY); if (!xy) return;
   const [x, y] = xy;
   const pg = el('g', { 'data-x': x, 'data-y': y, transform: `translate(${x} ${y}) scale(${1 / sizeScale})` }, pulseG);
-  el('circle', { class: 'bp-r', cx: 0, cy: 0, r: 8 }, pg);
-  el('circle', { class: 'bp-r bp-r2', cx: 0, cy: 0, r: 8 }, pg);
-  el('circle', { class: 'bp-c', cx: 0, cy: 0, r: 9 }, pg);
-  pulseTimer = setTimeout(() => { if (pulseG) pulseG.textContent = ''; }, 3900);
+  const r1 = el('circle', { class: 'bp-r', cx: 0, cy: 0, r: 8, fill: '#ec407a', 'fill-opacity': 0.28, stroke: '#ec407a', 'stroke-width': 3.5, 'stroke-opacity': 0.95 }, pg);
+  const r2 = el('circle', { class: 'bp-r bp-r2', cx: 0, cy: 0, r: 8, fill: 'none', stroke: '#ff2d78', 'stroke-width': 3, 'stroke-opacity': 0 }, pg);
+  const halo = el('circle', { cx: 0, cy: 0, r: 10, fill: 'none', stroke: '#fff', 'stroke-width': 6.5, 'stroke-opacity': 0.92 }, pg);
+  const core = el('circle', { class: 'bp-c', cx: 0, cy: 0, r: 10, fill: 'none', stroke: '#ec407a', 'stroke-width': 3.5 }, pg);
+  const t0 = performance.now();
+  const step = (now) => {
+    if (!pg.isConnected) return;
+    const elapsed = now - t0;
+    if (elapsed >= 4000) { pulseG.textContent = ''; pulseRaf = 0; return; }
+    pg.setAttribute('transform', `translate(${x} ${y}) scale(${1 / sizeScale})`);
+    const t1 = (elapsed % 1000) / 1000, e1 = 1 - Math.pow(1 - t1, 3);
+    r1.setAttribute('r', (8 + 38 * e1).toFixed(2));
+    r1.setAttribute('stroke-opacity', (1 - e1).toFixed(3));
+    r1.setAttribute('fill-opacity', (0.30 * (1 - e1)).toFixed(3));
+    if (elapsed >= 250) {
+      const t2 = ((elapsed + 500) % 1000) / 1000, e2 = 1 - Math.pow(1 - t2, 3);
+      r2.setAttribute('r', (8 + 38 * e2).toFixed(2));
+      r2.setAttribute('stroke-opacity', (0.95 * (1 - e2)).toFixed(3));
+    }
+    const coreR = (10 + 5 * Math.sin(elapsed / 95)).toFixed(2);
+    halo.setAttribute('r', coreR);
+    core.setAttribute('r', coreR);
+    pulseRaf = requestAnimationFrame(step);
+  };
+  pulseRaf = requestAnimationFrame(step);
 };
 window.boothScreenX = (s, fallbackXY) => {
   if (!svg || !s) return null;
@@ -717,21 +733,30 @@ window.boothScreenX = (s, fallbackXY) => {
   const [px] = toPage(xy[0], xy[1]);
   return { sx: px - se().scrollLeft, w: innerWidth };
 };
-window.focusBooth = (s, fallbackXY) => {
+window.focusBooth = (s, fallbackXY, detailW) => {
   if (!svg) return null;
   const xy = boothXY(s, fallbackXY); if (!xy) return null;
   const [x, y] = xy;
   const targetZ = Math.max(Z, 3.5);
   if (targetZ !== Z) { Z = targetZ; svg.style.height = BASE + Z + ')'; }
+  size();
   const [px, py] = toPage(x, y);
   const maxL = Math.max(0, se().scrollWidth - innerWidth);
-  const targetL = Math.max(0, Math.min(maxL, px - innerWidth / 2));
+  const dw = detailW || Math.min(340, Math.max(240, innerWidth * 0.45));
+  let side, targetL;
+  if (px < dw + 60) {
+    side = 'right';
+    targetL = Math.max(0, Math.min(maxL, px - Math.max(48, (innerWidth - dw - 56) / 2)));
+  } else {
+    side = 'left';
+    targetL = Math.max(0, Math.min(maxL, px - (dw + 12 + Math.max(48, (innerWidth - dw - 12) / 2))));
+  }
   const targetT = Math.max(0, py - innerHeight * 0.42);
   se().scrollTo({ left: targetL, top: targetT, behavior: 'smooth' });
   requestAnimationFrame(() => { size(); cull(); });
   setTimeout(() => { size(); cull(); }, 350);
   window.pulseBooth(s, xy);
-  return { sx: px - targetL, w: innerWidth };
+  return { side, sx: px - targetL, w: innerWidth };
 };
 addEventListener('wheel', (e) => { e.preventDefault(); setZ(Z * Math.exp(-e.deltaY * 0.0022), e.clientX, e.clientY); }, { passive: false });
 let drag = null, moved = false;
