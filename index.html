@@ -886,8 +886,72 @@ window.onMapMessage = (m) => {
   }
 };
 
+function boothShareURL(day, lid, space) {
+  const u = new URL(location.href);
+  u.search = ''; u.hash = '';
+  if (day) u.searchParams.set('day', String(day));
+  if (lid) u.searchParams.set('hall', lid);
+  if (space) u.searchParams.set('booth', space);
+  return u.toString();
+}
+function syncBoothURL(s) {
+  try {
+    if (s) history.replaceState(null, '', boothShareURL(st.day, st.lid, s));
+    else if (location.search) history.replaceState(null, '', location.pathname + location.hash);
+  } catch (e) {}
+}
+function resolveURLBooth() {
+  const p = new URLSearchParams(location.search);
+  const rawBooth = (p.get('booth') || p.get('b') || p.get('s') || '').trim();
+  if (!rawBooth) return null;
+  const rawDay = +(p.get('day') || p.get('d') || 0);
+  const rawHall = (p.get('hall') || p.get('lid') || '').trim();
+  const findInLid = (lid) => {
+    const m = BY_LID_SPACE[lid];
+    if (m && m.has(rawBooth)) return rawBooth;
+    const alt = (rawBooth.endsWith('a') || rawBooth.endsWith('b')) && !rawBooth.endsWith('ab') ? rawBooth.slice(0, -1) + 'ab' : '';
+    if (alt && m && m.has(alt)) return alt;
+    const pins = D.pins && D.pins[lid] && D.pins[lid].pins;
+    if (pins && pins[rawBooth]) return rawBooth;
+    if (alt && pins && pins[alt]) return alt;
+    return '';
+  };
+  if (rawHall && D.pins && D.pins[rawHall]) {
+    const s = findInLid(rawHall);
+    if (s) return { day: +rawHall.slice(1, rawHall.indexOf('-')) || rawDay || 1, lid: rawHall, s };
+  }
+  const days = rawDay >= 1 && rawDay <= 3 ? [rawDay] : [1, 2, 3];
+  for (const d of days) {
+    for (const lid of Object.keys(D.pins || {})) {
+      if (!lid.startsWith('d' + d + '-')) continue;
+      const s = findInLid(lid);
+      if (s) return { day: d, lid, s };
+    }
+  }
+  return null;
+}
+async function copyShareLink(btn, day, lid, space) {
+  const url = boothShareURL(day, lid, space);
+  let ok = false;
+  try { await navigator.clipboard.writeText(url); ok = true; } catch (e) {}
+  if (!ok) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = url; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); ok = document.execCommand('copy'); ta.remove();
+    } catch (e) {}
+  }
+  if (btn && ok) {
+    const prev = btn.textContent;
+    btn.textContent = '✓ Copied!';
+    clearTimeout(btn._t);
+    btn._t = setTimeout(() => { if (btn.isConnected) btn.textContent = prev; }, 2000);
+  }
+}
+
 function pick(s, focus = false) {
   st.picked = s;
+  syncBoothURL(s);
   const w = map.contentWindow;
   w.setPicked && w.setPicked(s || '');
   let posInfo = null;
@@ -916,7 +980,7 @@ function showDetail(s) {
   const a = row.all || {}, k = row.key;
   let h = `<div class="dhandle"></div><span class="x" onclick="pick('')">✕</span><h3>${esc(row.n)}</h3>`;
   h += `<div>${esc(s)} · ${esc(hallName(row.lid))}</div>`;
-  h += `<div class="actions"><button class="b${isFav(k) ? ' on' : ''}" data-h="${esc(k)}">${isFav(k) ? '★ Favorited' : '☆ Favorite'}</button><button class="b${isVisited(k) ? ' on' : ''}" data-v="${esc(k)}">${isVisited(k) ? '✓ Visited' : 'Mark Visited'}</button><button class="b" id="editgenre" data-edit="${esc(s)}">🏷 Edit Genre</button></div>`;
+  h += `<div class="actions"><button class="b${isFav(k) ? ' on' : ''}" data-h="${esc(k)}">${isFav(k) ? '★ Favorited' : '☆ Favorite'}</button><button class="b${isVisited(k) ? ' on' : ''}" data-v="${esc(k)}">${isVisited(k) ? '✓ Visited' : 'Mark Visited'}</button><button class="b" id="editgenre" data-edit="${esc(s)}">🏷 Edit Genre</button><button class="b" data-share="${esc(s)}" title="Copy link to this booth">🔗 Share</button></div>`;
   const favChip = `<span class="chip${isFav(k) ? ' on' : ''}" data-tag="${FAV_TAG}" data-k="${esc(k)}"><span style="color:#f5c400">★</span>Favorites</span>`;
   const customChips = tagList().map(([id, t]) => `<span class="chip${tagIds(k).includes(id) ? ' on' : ''}" data-tag="${id}" data-k="${esc(k)}"><i class="dot" style="background:${esc(t.color)};margin:0"></i>${esc(t.name)}</span>`).join('');
   h += '<div class="k">Tags (saved in browser)</div>' + favChip + customChips;
@@ -1409,10 +1473,11 @@ $('#days').onclick = (e) => {
   const b = e.target.closest('button[data-d]');
   const d = b ? +b.dataset.d : 0; if (!d) return;
   st.day = d; st.picked = ''; st.genre = ''; st.sub = ''; st.sub2 = ''; st.sub3 = '';
+  syncBoothURL('');
   document.querySelectorAll('#days button').forEach((b) => b.classList.toggle('on', +b.dataset.d === d));
   fillHalls(); fillGenres(); showDetail(''); refresh();
 };
-$('#hall').onchange = (e) => { st.lid = e.target.value; st.picked = ''; st.genre = ''; st.sub = ''; st.sub2 = ''; st.sub3 = ''; fillGenres(); showDetail(''); refresh(); };
+$('#hall').onchange = (e) => { st.lid = e.target.value; st.picked = ''; st.genre = ''; st.sub = ''; st.sub2 = ''; st.sub3 = ''; syncBoothURL(''); fillGenres(); showDetail(''); refresh(); };
 $('#genre').onchange = (e) => { st.genre = e.target.value; st.sub = ''; st.sub2 = ''; st.sub3 = ''; fillSubs(); refresh(); };
 $('#sub').onchange = (e) => { st.sub = e.target.value; st.sub2 = ''; st.sub3 = ''; fillSub2(); refresh(); };
 $('#sub2').onchange = (e) => { st.sub2 = e.target.value; st.sub3 = ''; fillSub3(); refresh(); };
@@ -1442,6 +1507,11 @@ document.addEventListener('click', (e) => {
   if (ed) {
     const row = boothRow(st.lid, ed.dataset.edit);
     openAssign([ed.dataset.edit], row ? row.n : ed.dataset.edit);
+    e.stopPropagation(); return;
+  }
+  const sh = e.target.closest('[data-share]');
+  if (sh) {
+    copyShareLink(sh, st.day, st.lid, sh.dataset.share);
     e.stopPropagation(); return;
   }
   const ch = e.target.closest('.chip[data-tag]'); if (ch) { toggleTag(ch.dataset.k, ch.dataset.tag); e.stopPropagation(); return; }
@@ -1484,10 +1554,18 @@ async function load() {
       CUTS = atlas.m;
       ATLAS_META = { cols: atlas.cols, rows: atlas.rows, cw: atlas.cw, ch: atlas.ch, sheets: atlas.sheets };
     }
-    fillTags(); fillHalls(); fillGenres(); msg('');
+    const initTarget = resolveURLBooth();
+    if (initTarget) {
+      st.day = initTarget.day;
+      document.querySelectorAll('#days button').forEach((b) => b.classList.toggle('on', +b.dataset.d === st.day));
+    }
+    fillTags(); fillHalls();
+    if (initTarget) { st.lid = initTarget.lid; $('#hall').value = st.lid; }
+    fillGenres(); msg('');
     const initMap = () => {
       if (ATLAS_META && map.contentWindow && map.contentWindow.setAtlas) map.contentWindow.setAtlas(ATLAS_META);
       drawMap();
+      if (initTarget) requestAnimationFrame(() => requestAnimationFrame(() => pick(initTarget.s, true)));
     };
     if (map.contentWindow && map.contentWindow.setMap) initMap();
     else map.addEventListener('load', initMap, { once: true });
