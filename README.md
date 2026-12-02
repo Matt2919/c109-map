@@ -6,6 +6,10 @@ Interactive hall map and circle finder for Comiket 109 (Tokyo Big Sight).
 - Star favorites (`★`), mark booths visited (`✓`), and create custom color-coded tags (`🏷 Tags`).
 - All favorites, tags, and visited marks are stored locally in your browser (`localStorage`), with JSON backup export/import.
 
+## Map views
+
+Choose **Isometric** in the upper-left corner of the map for a raised booth layout. Tap a booth to see its details. Lime pins mark favorites and the selected booth. Drag to pan, pinch or use the zoom buttons to move closer, and choose Fit to see the whole hall. **Plan** restores the flat map with artwork and box selection. The browser remembers your choice.
+
 ## Build and publish
 
 GitHub Pages builds every push to `main`. The build splits the public circle catalog and map areas by hall, creates a cross-day search index, and generates small artwork tiles for the grid. Booth details and the zoomed map use the original circle cuts.

@@ -136,6 +136,19 @@ span.acct{color:var(--mut)}
 .ccard .cname{grid-column:1/-1;width:100%}
 @media(pointer:coarse){.mark{min-height:44px;width:min(44px,100%)}.row .mark{width:44px}.booth-open{min-height:40px}}
 #retry[hidden]{display:none}
+#axon{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;background:#3044ca}
+#axon:active{cursor:grabbing}
+#map-style{position:absolute;left:12px;top:12px;z-index:6;display:flex;gap:2px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:3px;box-shadow:0 2px 10px #0002}
+#map-style button{font:600 12px/1 system-ui;color:var(--ink);border:none;background:transparent;border-radius:7px;padding:9px 11px;cursor:pointer}
+#map-style button[aria-pressed=true]{background:var(--acc);color:white}
+.iso-mode #map{visibility:hidden}
+.iso-mode #map-style,.iso-mode #sidetab,.iso-mode #zoom button{background:#192768;color:#edf2ff;border-color:#8499ed}
+.iso-mode #map-style button{color:#dce6ff}
+.iso-mode #map-style button[aria-pressed=true]{background:#e7fa85;color:#1b2853}
+.iso-mode #boxbtn,.iso-mode #cuts{display:none}
+#mapv:has(#boxbar[style*="flex"]) #map-style{top:52px}
+#map-style button:focus-visible,#axon:focus-visible{outline:3px solid #efad35;outline-offset:-3px}
+@media(pointer:coarse){#map-style button{min-height:36px}}
 </style></head><body>
 <header id="hdr">
 <div id="hdr-main" class="hdr-g"><b>Comic Market 109</b>
@@ -155,14 +168,17 @@ span.acct{color:var(--mut)}
 <div id="pmod" class="mbackdrop"><div class="mcard"></div></div>
 <div id="main">
  <div id="mapv"><iframe id="map" title="Interactive hall map" src="map.html?v=14"></iframe>
+  <canvas id="axon" hidden tabindex="0" aria-label="Isometric booth map. Use arrows to pan, plus or minus to zoom, or the booth list to select a circle."></canvas>
+  <div id="map-style" role="group" aria-label="Map view"><button data-view="plan" aria-pressed="true">Plan</button><button data-view="iso" aria-pressed="false">Isometric</button></div>
   <button id="sidetab" title="Show/hide circles sidebar">›</button>
   <div id="boxbar"></div>
-  <div id="zoom"><button onclick="map.contentWindow.zoomBy(1.5)">+</button><button onclick="map.contentWindow.zoomBy(1/1.5)">−</button><button onclick="map.contentWindow.zoomReset()" title="Fit">⤢</button></div>
+  <div id="zoom"><button onclick="activeCamera().zoomBy(1.5)">+</button><button onclick="activeCamera().zoomBy(1/1.5)">−</button><button onclick="activeCamera().zoomReset()" title="Fit">⤢</button></div>
   <div id="detail"></div></div>
  <div id="sideback"></div>
  <div id="list"></div>
  <div id="circles"></div>
 </div>
+<script src="isometric.js"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {
@@ -187,6 +203,25 @@ const portraitMQ = window.matchMedia('(max-width: 700px) and (orientation: portr
 const isMobilePortrait = () => portraitMQ.matches;
 const st = { tags: new Set(), tagsAll: false, cuts: loadLS(LS.cuts, true), listGrid: loadLS(LS.listGrid, false), tabGrid: loadLS(LS.tabGrid, true), gw: clampGW(loadLS(LS.gw, 132)), day: 1, lid: '', genre: '', sub: '', sub2: '', sub3: '', q: '', queryKey: '', en: loadLS(LS.en, true), tab: 'map', picked: '', boxMode: false, boxSel: [], sidebar: isMobilePortrait() ? false : loadLS(LS.sidebar, true), filtersOpen: false };
 let lastMapRows = [];
+let isoMap = null, useIso = loadLS('c109_isometric_v1', false) === true;
+const activeCamera = () => useIso ? isoMap : map.contentWindow;
+function applyView() {
+  document.body.classList.toggle('iso-mode', useIso);
+  $('#axon').hidden = !useIso;
+  map.inert = useIso;
+  for (const button of $('#map-style').children) button.setAttribute('aria-pressed', (button.dataset.view === 'iso') === useIso);
+  if (useIso && !isoMap) isoMap = createIsometricMap($('#axon'), pick);
+}
+$('#map-style').onclick = e => {
+  if (!e.target.dataset.view) return;
+  const next = e.target.dataset.view === 'iso';
+  if (useIso === next) return;
+  if (st.boxMode) setBoxMode(false);
+  useIso = next; saveLS('c109_isometric_v1', useIso); applyView();
+  drawMap(false);
+  if (st.picked) pick(st.picked, true);
+};
+applyView();
 $('#en').textContent = st.en ? 'EN' : 'JA';
 $('#cuts').classList.toggle('on', st.cuts);
 
@@ -245,7 +280,7 @@ function updateMark(k, favorite, membershipChanged) {
     if (st.tab === 'map') {
       const spaces = lastMapRows.filter(r => r.key === k).map(r => r.s);
       if (spaces.length) {
-        if (favorite && map.contentWindow.markFavorite) map.contentWindow.markFavorite(spaces, pressed);
+        if (!useIso && favorite && map.contentWindow.markFavorite) map.contentWindow.markFavorite(spaces, pressed);
         else drawMap(false);
       }
     }
@@ -758,10 +793,23 @@ let drawn = '', atlasWindow = null;
 function drawMap(updateList = true) {
   const w = map.contentWindow; if (!w || !w.setMap || !D.pins) return;
   const p = D.pins[st.lid]; if (!p) return;
+  const hallAll = BY_LID[st.lid] || [];
+  const rows = hallAll.filter(match);
+  if (useIso) {
+    isoMap.setData(st.lid, p, D.areas[st.lid], hallAll, rows, {
+      filtered: !!(st.genre || st.q || st.tags.size), selected: st.picked, favorite: isFav, visited: isVisited,
+    });
+  } else {
+    drawPlan(w, p, hallAll, rows);
+  }
+  lastMapRows = rows;
+  if (updateList && st.sidebar) renderList(rows);
+  updateResultsButton();
+  updateFilterBadge();
+}
+function drawPlan(w, p, hallAll, rows) {
   if (ATLAS_META && w.setAtlas && atlasWindow !== w.setMap) { w.setAtlas(ATLAS_META); atlasWindow = w.setMap; }
   if (drawn !== st.lid) { w.setMap(p.svg, []); drawn = st.lid; w.setHold(8); w.zoomReset && w.zoomReset(); }
-  const hallAll = BY_LID[st.lid] || [];
-  const rows = hallAll.filter((r) => match(r));
   const pins = [], xs = [], shownSpaces = new Set();
   for (const r of rows) {
     const xy = r.px || pos(r.lid, r.s); if (!xy) continue;
@@ -788,10 +836,7 @@ function drawMap(updateList = true) {
   const tk = [...st.tags].sort().join(',') + (st.tagsAll ? 1 : 0);
   w.render({ pins, bands: bands(), bk, sel: [st.genre, st.sub, st.sub2, st.sub3].filter(Boolean).join('>'), fit: false, key: bk + '|' + pins.length + '|' + xs.length + '|' + cu.length + '|' + st.q + st.day + tk + (st.cuts ? 1 : 0) + Object.keys(TAGS.items).length + FAV.size + VISITED.size });
   w.setPicked(st.picked || '');
-  lastMapRows = rows;
-  if (updateList && st.sidebar) renderList(rows);
-  updateResultsButton();
-  updateFilterBadge();
+
 }
 
 let searchRows = null, searchRequest = null;
@@ -1046,11 +1091,11 @@ function pick(s, focus = false) {
   st.picked = s;
   syncBoothURL(s);
   const w = map.contentWindow;
-  w.setPicked && w.setPicked(s || '');
-  let posInfo = null;
+  if (!useIso && w.setPicked) w.setPicked(s || '');
+  let posInfo = useIso ? isoMap.select(s, focus) : null;
   const mapW = $('#mapv').clientWidth || 600;
   const detailW = Math.min(340, Math.max(240, mapW * 0.45));
-  if (s) {
+  if (s && !useIso) {
     const row = boothRow(st.lid, s);
     const xy = (row && row.px) || pos(st.lid, s);
     if (focus && w.focusBooth) posInfo = w.focusBooth(s, xy, detailW);
