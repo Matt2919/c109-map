@@ -18,7 +18,7 @@ input[type=search]{min-width:190px;cursor:text}
 #map{width:100%;height:100%;border:0;background:#eef3fb}
 #zoom{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px}
 #zoom button{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:18px;cursor:pointer}
-#list{width:340px;max-width:44vw;overflow:auto;border-left:1px solid var(--line);background:var(--card)}
+#list{width:340px;max-width:44vw;overflow:auto;border-left:1px solid var(--line);background:var(--card);display:flex;flex-direction:column}
 .row{display:flex;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer;align-items:center}
 .row:hover,.row.sel{background:color-mix(in srgb,var(--acc) 12%,transparent)}
 .row .sp{font-weight:700;min-width:56px;color:var(--acc)}.row .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -30,21 +30,45 @@ input[type=search]{min-width:190px;cursor:text}
 #tman>div{background:var(--card);border-radius:12px;padding:16px;width:min(440px,92vw);max-height:82vh;overflow:auto}
 #tman .tr{display:flex;gap:6px;align-items:center;margin:6px 0}
 #tman input[type=text]{flex:1}
-.star{cursor:pointer;font-size:17px;color:var(--mut)}.star.on{color:#f5c400}
-.chk{cursor:pointer;font-size:15px;color:var(--mut);margin-left:2px}.chk.on{color:#22c55e;font-weight:700}
+.star{cursor:pointer;font-size:17px;color:var(--mut);user-select:none}.star.on{color:#f5c400}
+.chk{cursor:pointer;font-size:15px;color:var(--mut);margin-left:2px;user-select:none}.chk.on{color:#22c55e;font-weight:700}
 #detail{position:absolute;left:12px;bottom:12px;width:min(380px,calc(100% - 24px));max-height:72%;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;box-shadow:0 6px 24px #0003;display:none;z-index:5}
 #detail h3{margin:0 0 2px}#detail .x{float:right;cursor:pointer;color:var(--mut)}
 #detail .k{color:var(--mut);margin-top:8px;font-size:12px}
 #msg{padding:6px 12px;color:var(--mut);font-size:12px}
-#circles{display:none;flex:1;overflow:auto;background:var(--card)}
+#circles{display:none;flex:1;overflow:auto;background:var(--bg)}
 .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}
+.gbar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:6px;padding:8px 12px;background:var(--card);border-bottom:1px solid var(--line)}
+.gbar .cnt{font-size:12px;color:var(--mut);margin-right:auto}
+.gbar .b{padding:4px 9px;font-size:13px;line-height:1.2}
+.gbar .b:disabled{opacity:.4;cursor:default}
+.gwrap{padding:12px 16px 24px}
+.gsec{margin-bottom:18px}
+.gsec-h{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin:0 0 8px 2px}
+.cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--gw,132px),1fr));gap:10px}
+.cgrid.dense{gap:6px}
+.ccard{display:flex;flex-direction:column;gap:6px;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:10px;cursor:pointer;min-width:0;transition:border-color .12s}
+.ccard:hover,.ccard.sel{border-color:var(--acc);box-shadow:0 0 0 1px color-mix(in srgb,var(--acc) 35%,transparent)}
+.cgrid.dense .ccard{padding:4px;gap:3px;border-radius:7px}
+.ccut{width:100%;aspect-ratio:140/200;border-radius:6px;background-color:color-mix(in srgb,var(--mut) 14%,transparent);background-repeat:no-repeat;display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:20px;overflow:hidden;border:1px solid color-mix(in srgb,var(--line) 65%,transparent)}
+.ccut.has{background-color:#fff}
+.cmeta{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ctop{display:flex;align-items:center;gap:3px;min-width:0}
+.cname{font-size:13px;font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cgrid.dense .cname{font-size:11px}
+.cloc{font-size:11px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cgrid.dense .cloc{font-size:10px}
+.cgrid.dense .cdot{display:none}
+.ccard .star{font-size:14px;line-height:1}
+.ccard .chk{font-size:13px;line-height:1}
+.cgrid.dense .star,.cgrid.dense .chk{font-size:11px}
 @media(max-width:700px){#list{width:46vw}}
 </style></head><body>
 <header id="hdr"><b>Comiket C109</b>
 <div class="seg" id="tabs"><button data-t="map" class="on">Map</button><button data-t="list">Circles</button></div>
 <div class="seg" id="days"><button data-d="1" class="on">Day 1 · Tue</button><button data-d="2">Day 2 · Wed</button><button data-d="3">Day 3 · Thu</button></div>
 <select id="hall"></select>
-<div class="seg" id="show"><button data-s="all" class="on">All</button><button data-s="ba">Blue Archive</button><button data-s="saved">Saved</button></div>
+<div class="seg" id="show"><button data-s="all" class="on">All</button><button data-s="saved">Saved</button></div>
 <select id="genre"><option value="">All genres</option></select><select id="sub" style="display:none"></select><select id="sub2" style="display:none"></select><select id="sub3" style="display:none"></select>
 <select id="tag"><option value="">All tags</option></select><button class="b" id="tags" title="Tags & Browser Backup">🏷 Tags</button><button class="b on" id="cuts" title="Circle cuts next to the dots">Cuts</button>
 <input id="q" type="search" placeholder="Search name, booth, handle">
@@ -65,11 +89,14 @@ const LS = {
   visited: 'c109_visited_v1',
   en: 'c109_en_v1',
   cuts: 'c109_cuts_v1',
+  grid: 'c109_grid_v1',
+  gw: 'c109_gw_v1',
 };
 const loadLS = (k, def) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch (e) { return def; } };
 const saveLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 
-const st = { tag: '', cuts: loadLS(LS.cuts, true), day: 1, lid: '', show: 'all', genre: '', sub: '', sub2: '', sub3: '', q: '', en: loadLS(LS.en, true), tab: 'map', picked: '' };
+const clampGW = (w) => Math.min(280, Math.max(72, Math.round(w)));
+const st = { tag: '', cuts: loadLS(LS.cuts, true), grid: loadLS(LS.grid, true), gw: clampGW(loadLS(LS.gw, 132)), day: 1, lid: '', show: 'all', genre: '', sub: '', sub2: '', sub3: '', q: '', en: loadLS(LS.en, true), tab: 'map', picked: '' };
 $('#en').textContent = st.en ? 'EN' : 'JA';
 $('#cuts').classList.toggle('on', st.cuts);
 
@@ -127,12 +154,62 @@ function toggleTag(k, id) {
   if (st.picked) showDetail(st.picked);
 }
 
-function atBooth(lid, s) {
-  const a = D.areas && D.areas[lid]; if (!a) return null;
+const AT_CACHE = new Map();
+function parseAssignTags(ss) {
+  const tags = []; let pic = '';
+  for (const x of String(ss || '').split('|')) {
+    if (!x) continue;
+    if (x.startsWith('=')) pic = x.slice(1);
+    else tags.push(x);
+  }
+  return { tags, pic };
+}
+function resolveSub(a, g, school, ss) {
+  const { tags, pic } = parseAssignTags(ss);
+  const first = tags[0];
+  if (!first) return { club: null, main: null, more: [], pic };
+  const findChar = (c, sch) => a.subs.find((x) => x.g === g && x.chip === c && x.lv === 2 && (sch == null || x.pp === sch)) || null;
+  const ch = findChar(first, school);
+  if (ch) {
+    return {
+      club: a.subs.find((x) => x.g === g && x.chip === ch.p && x.p === school && x.lv !== 2) || null,
+      main: ch,
+      more: tags.slice(1).map((t) => findChar(t, null)).filter(Boolean),
+      pic,
+    };
+  }
+  return { club: a.subs.find((x) => x.g === g && x.chip === first && x.p === school && x.lv !== 2) || null, main: null, more: [], pic };
+}
+function autoAtBooth(a, s) {
   const b = a.booth[s]; if (!b || b.length < 2 || b[0] < 0 || b[0] >= a.genres.length) return null;
   const g = a.genres[b[0]];
   const subAt = (i) => (i < b.length && b[i] >= 0 && b[i] < a.subs.length) ? a.subs[b[i]] : null;
-  return { g, sub: subAt(1), sub2: subAt(2), sub3: subAt(3), more: b.slice(4).filter((i) => i >= 0 && i < a.subs.length).map((i) => a.subs[i]) };
+  return { g, sub: subAt(1), sub2: subAt(2), sub3: subAt(3), more: b.slice(4).filter((i) => i >= 0 && i < a.subs.length).map((i) => a.subs[i]), pic: '' };
+}
+function atBooth(lid, s) {
+  const ck = lid + '|' + s;
+  if (AT_CACHE.has(ck)) return AT_CACHE.get(ck);
+  const a = D.areas && D.areas[lid]; if (!a) return null;
+  const day = lid.slice(1, lid.indexOf('-'));
+  const alt = (s.endsWith('a') || s.endsWith('b')) && !s.endsWith('ab') ? s.slice(0, -1) + 'ab' : '';
+  const auto = autoAtBooth(a, s) || (alt ? autoAtBooth(a, alt) : null);
+  const o = D.assign && (D.assign[day + ':' + s] || (alt ? D.assign[day + ':' + alt] : null));
+  let res = auto;
+  if (o && o[0]) {
+    const g = a.genres.find((x) => x.id === o[0]);
+    if (g) {
+      if (!o[1]) res = { g, sub: null, sub2: null, sub3: null, more: [], pic: '' };
+      else {
+        const sub = a.subs.find((x) => x.g === o[0] && x.chip === o[1] && !x.p);
+        if (sub) {
+          const r = resolveSub(a, o[0], o[1], o[2]);
+          res = { g, sub, sub2: r.club, sub3: r.main, more: r.more, pic: r.pic };
+        }
+      }
+    }
+  }
+  AT_CACHE.set(ck, res);
+  return res;
 }
 
 function genreColor(lid, s) {
@@ -143,7 +220,7 @@ function genreColor(lid, s) {
 }
 
 function circlesForDay(day, showMode) {
-  const src = showMode === 'ba' ? (D.ba ? D.ba.circles : []) : (D.ba ? D.ba.circles : []).concat(D.all ? D.all.circles : []);
+  const src = (D.ba ? D.ba.circles : []).concat(D.all ? D.all.circles : []);
   const out = [];
   const prefix = 'd' + day + '-';
   for (const c of src) {
@@ -151,7 +228,7 @@ function circlesForDay(day, showMode) {
     if (!l.startsWith(prefix) || !c.p) continue;
     const key = keyOfCircle(c, l);
     if (showMode === 'saved' && !isFav(key) && !tagIds(key).length && !isVisited(key)) continue;
-    out.push({ lid: l, s: c.s, n: st.en ? (c.ne || c.n) : c.n, all: c, px: c.p, key });
+    out.push({ day, lid: l, s: c.s, n: st.en ? (c.ne || c.n) : c.n, all: c, px: c.p, key });
   }
   return out;
 }
@@ -188,9 +265,17 @@ function fillHalls() {
   if (!hs.includes(st.lid)) st.lid = hs.find((h) => h.endsWith('-e123')) || hs[0] || '';
   sel.value = st.lid;
 }
-function topSubs() { const a = D.areas && D.areas[st.lid]; return a && st.genre ? a.subs.filter((x) => x.g === st.genre && !x.p) : []; }
-function sub2List() { const a = D.areas && D.areas[st.lid]; return (a && st.genre && st.sub) ? a.subs.filter((x) => x.g === st.genre && x.p === st.sub && x.lv !== 2) : []; }
-function sub3List() { const a = D.areas && D.areas[st.lid]; return (a && st.genre && st.sub && st.sub2 && st.sub2 !== '__none__') ? a.subs.filter((x) => x.g === st.genre && x.lv === 2 && x.p === st.sub2 && x.pp === st.sub) : []; }
+function uniqueSubs(list) {
+  const by = new Map(), size = new Map();
+  for (const s of list) {
+    if (!by.has(s.chip)) by.set(s.chip, s);
+    size.set(s.chip, (size.get(s.chip) || 0) + (s.n || 0));
+  }
+  return [...by.values()].sort((a, b) => (size.get(b.chip) - size.get(a.chip)) || (st.en ? a.en : a.ja).localeCompare(st.en ? b.en : b.ja));
+}
+function topSubs() { const a = D.areas && D.areas[st.lid]; return a && st.genre ? uniqueSubs(a.subs.filter((x) => x.g === st.genre && !x.p)) : []; }
+function sub2List() { const a = D.areas && D.areas[st.lid]; return (a && st.genre && st.sub) ? uniqueSubs(a.subs.filter((x) => x.g === st.genre && x.p === st.sub && x.lv !== 2)) : []; }
+function sub3List() { const a = D.areas && D.areas[st.lid]; return (a && st.genre && st.sub && st.sub2 && st.sub2 !== '__none__') ? uniqueSubs(a.subs.filter((x) => x.g === st.genre && x.lv === 2 && x.p === st.sub2 && x.pp === st.sub)) : []; }
 function fillSubs() {
   const L = topSubs(), el = $('#sub');
   el.style.display = L.length ? '' : 'none';
@@ -216,46 +301,274 @@ function fillSub3() {
   if (st.sub3 !== '__none__' && !L.some((x) => x.chip === st.sub3)) st.sub3 = '';
   el.value = st.sub3;
 }
+const BAND_CACHE = new Map();
+function mergeRuns(cells) {
+  const col = new Map();
+  for (const c of cells) {
+    if (!c || c.length !== 4) continue;
+    const k = c[0] + '|' + c[2];
+    let a = col.get(k); if (!a) col.set(k, a = []);
+    a.push(c);
+  }
+  const out = [];
+  for (const k of [...col.keys()].sort()) {
+    const cs = col.get(k).slice().sort((a, b) => a[1] - b[1]);
+    let cur = cs[0].slice();
+    for (let i = 1; i < cs.length; i++) {
+      const c = cs[i];
+      if (c[1] - (cur[1] + cur[3]) <= 1.5) cur[3] = Math.max(cur[3], c[1] + c[3] - cur[1]);
+      else { out.push(cur); cur = c.slice(); }
+    }
+    out.push(cur);
+  }
+  return out;
+}
 function bands() {
+  const bk = [st.lid, st.genre, st.sub, st.sub2, st.sub3, st.en].join('|');
+  if (BAND_CACHE.has(bk)) return BAND_CACHE.get(bk);
   const a = D.areas && D.areas[st.lid]; if (!a) return [];
   const g = a.genres.find((x) => x.id === st.genre), L = topSubs(), L2 = sub2List(), L3 = sub3List();
-  const member = (s, tap) => ({
-    label: st.en ? s.en : s.ja, color: s.color, blocks: [], rects: s.rects || [], pat: s.pat || '', tap,
-    img: s.img ? 'data/chr/' + s.img + '.jpg' : '', imgHi: s.img ? 'data/chr/' + s.img + '_hi.jpg' : '', cut: [], add: [],
-  });
-  const restOf = (s, taken, tap) => {
-    const rest = (s.rects || []).filter((r) => !taken.has(JSON.stringify(r)));
-    return rest.length ? { label: st.en ? s.en : s.ja, color: s.color, blocks: [], rects: rest, tap, cut: [], add: [] } : null;
+  const dayPrefix = st.lid.slice(1, st.lid.indexOf('-')) + ':';
+  const cells = a.cells || {};
+  const subKey = (s) => `${s.g}|${s.chip}|${s.p || ''}|${s.pp || ''}`;
+
+  const movedG = [], moved = [[], [], []];
+  const cutG = new Map(), addG = new Map(), cutS = new Map(), addS = new Map(), addRest = new Map();
+  const rawAddS = new Map(), rawAddG = new Map();
+  const pushMap = (m, k, v) => { let arr = m.get(k); if (!arr) m.set(k, arr = []); arr.push(v); };
+
+  if (D.assign && a.cells) {
+    for (const [k, o] of Object.entries(D.assign)) {
+      if (!k.startsWith(dayPrefix) || !o || !o[0]) continue;
+      let sp = k.slice(dayPrefix.length);
+      if (!cells[sp] && (sp.endsWith('a') || sp.endsWith('b')) && !sp.endsWith('ab') && cells[sp.slice(0, -1) + 'ab']) sp = sp.slice(0, -1) + 'ab';
+      const cell = cells[sp], auto = autoAtBooth(a, sp);
+      if (!cell || !auto || !a.genres.some((x) => x.id === o[0])) continue;
+      if (o[1] && !a.subs.some((x) => x.g === o[0] && x.chip === o[1] && !x.p)) continue;
+      const rr = resolveSub(a, o[0], o[1], o[2]);
+      const nowSchool = o[1] ? a.subs.find((x) => x.g === o[0] && x.chip === o[1] && !x.p) : null;
+      const keysOf = (gid, sc, c2, c3) => [sc ? `${gid}|${sc.chip}||` : '', c2 ? subKey(c2) : '', c3 ? subKey(c3) : ''];
+      const was = keysOf(auto.g.id, auto.sub, auto.sub2, auto.sub3);
+      const now = keysOf(o[0], nowSchool, rr.club, rr.main);
+      const sameG = auto.g.id === o[0];
+      movedG.push([cell, o[0]]);
+      for (let i = 0; i < 3; i++) moved[i].push([cell, now[i]]);
+      if (!sameG) { pushMap(cutG, auto.g.id, cell); pushMap(addG, o[0], cell); pushMap(rawAddG, o[0], cell); }
+      for (let i = 0; i < 3; i++) {
+        if (sameG && was[i] === now[i]) continue;
+        if (was[i]) pushMap(cutS, was[i], cell);
+        if (now[i]) {
+          pushMap(addS, now[i], cell); pushMap(rawAddS, now[i], cell);
+          if (i < 2 && !now[i + 1]) pushMap(addRest, now[i], cell);
+        }
+      }
+    }
+  }
+  const mergeMap = (m) => { for (const [k, v] of m) m.set(k, mergeRuns(v)); };
+  mergeMap(cutG); mergeMap(addG); mergeMap(cutS); mergeMap(addS); mergeMap(addRest);
+
+  const editsOf = (s) => {
+    const k = subKey(s), lv = !s.p ? 0 : (s.lv === 2 ? 2 : 1);
+    const mine = new Set(rawAddS.get(k) || []);
+    const rects = (s.rects || []).concat(addS.get(k) || []);
+    const near = (c) => rects.some((r) => r.length === 4 && c[0] < r[0] + r[2] + 6 && c[0] + c[2] > r[0] - 6 && c[1] < r[1] + r[3] + 6 && c[1] + c[3] > r[1] - 6);
+    const others = moved[lv].filter(([c, to]) => to !== k && !mine.has(c) && near(c)).map(([c]) => c);
+    return { cut: mergeRuns((cutS.get(k) || []).concat(others)), add: addS.get(k) || [] };
   };
-  if (!g) return a.genres.filter((x) => x.blocks.length).map((x) => ({ label: st.en ? x.en : x.ja, color: x.color, blocks: x.blocks, rects: [], tap: 'g:' + x.id, cut: [], add: [] }));
+  const genreCut = (id) => {
+    const mine = new Set(rawAddG.get(id) || []);
+    return mergeRuns((cutG.get(id) || []).concat(movedG.filter(([c, to]) => to !== id && !mine.has(c)).map(([c]) => c)));
+  };
+
+  let res = [];
+  if (!g) {
+    res = a.genres.filter((x) => x.blocks.length).map((x) => ({ label: st.en ? x.en : x.ja, color: x.color, blocks: x.blocks, rects: [], tap: 'g:' + x.id, cut: genreCut(x.id), add: addG.get(x.id) || [] }));
+    BAND_CACHE.set(bk, res); return res;
+  }
+
+  // Blue Archive (336) with cell geometry: resolve booth-by-booth like iOS Comiket.swift:3904-3962
+  if (g.id === '336' && a.cells) {
+    const byRect = new Map();
+    for (const [sp, r] of Object.entries(cells)) {
+      if (!r || r.length !== 4) continue;
+      const at = atBooth(st.lid, sp);
+      if (!at || at.g.id !== '336') continue;
+      const rk = r.join(',');
+      let arr = byRect.get(rk); if (!arr) byRect.set(rk, arr = []);
+      arr.push({ sp, r, at });
+    }
+    const placed = [];
+    for (const grp of byRect.values()) {
+      if (grp.length === 1) { placed.push(grp[0]); continue; }
+      const counts = new Map();
+      for (const p of grp) {
+        const pk = `${p.at.sub ? p.at.sub.chip : ''}|${p.at.sub2 ? p.at.sub2.chip : ''}|${p.at.sub3 ? p.at.sub3.chip : ''}`;
+        let arr = counts.get(pk); if (!arr) counts.set(pk, arr = []);
+        arr.push(p);
+      }
+      let best = null, bestK = '';
+      for (const [pk, arr] of counts) {
+        if (!best || arr.length > best.length || (arr.length === best.length && pk > bestK)) { best = arr; bestK = pk; }
+      }
+      placed.push(best.slice().sort((x, y) => x.sp.localeCompare(y.sp))[0]);
+    }
+
+    const pairs = new Map(), shownAs = new Map();
+    if (a.subs.some((s) => s.lv === 2)) {
+      const tagged = [];
+      for (const sp of Object.keys(a.booth)) {
+        const at = atBooth(st.lid, sp), r = cells[sp];
+        if (!at || !at.sub3 || !r || r.length !== 4) continue;
+        const chips = new Set([at.sub3, ...at.more].map((x) => x.chip));
+        tagged.push({ sp, cx: r[0] + r[2] / 2, cy: r[1] + r[3] / 2, at, chips });
+      }
+      for (const t of tagged) {
+        if (t.chips.size <= 1 && !t.at.pic) continue;
+        const main = t.at.sub3;
+        const same = [main, ...t.at.more.filter((x) => x.chip !== main.chip)];
+        const near = tagged.filter((o) => Math.hypot(o.cx - t.cx, o.cy - t.cy) <= 55);
+        const score = (s) => near.filter((o) => o.chips.has(s.chip)).length;
+        let show;
+        if (t.at.pic === 'both' && same.length >= 2) show = same.slice(0, 2);
+        else {
+          const picked = t.at.pic ? same.find((x) => x.chip === t.at.pic) : null;
+          if (picked) show = [picked];
+          else {
+            const sameSet = near.filter((o) => o.chips.size === t.chips.size && [...t.chips].every((c) => o.chips.has(c))).length;
+            const ranked = same.map((el, idx) => ({ el, idx, sc: score(el) })).sort((u, v) => (v.sc - u.sc) || (u.idx - v.idx)).map((x) => x.el);
+            if (same.length >= 2 && sameSet >= 3 && sameSet / Math.max(near.length, 1) >= 0.5) show = ranked.slice(0, 2);
+            else show = [ranked[0]];
+          }
+        }
+        if (show.length === 1) { if (show[0].chip !== main.chip) shownAs.set(t.sp, show); }
+        else {
+          const ordered = show.slice().sort((u, v) => u.chip.localeCompare(v.chip));
+          const pk = ordered[0].chip + '|' + ordered[1].chip;
+          shownAs.set(t.sp, ordered);
+          let e = pairs.get(pk); if (!e) pairs.set(pk, e = { x: ordered[0], y: ordered[1], views: new Set(), cells: [] });
+          e.views.add(`${main.p || ''}|${main.pp || ''}`);
+          e.views.add(`${ordered[0].p || ''}|${ordered[0].pp || ''}`);
+          e.views.add(`${ordered[1].p || ''}|${ordered[1].pp || ''}`);
+          if (cells[t.sp]) e.cells.push(cells[t.sp]);
+        }
+      }
+      for (const e of pairs.values()) e.cells = mergeRuns(e.cells);
+    }
+
+    const uniqueCells = [];
+    const seenU = new Set();
+    for (const r of Object.values(cells)) {
+      if (!r || r.length !== 4) continue;
+      const rk = r.join(','); if (!seenU.has(rk)) { seenU.add(rk); uniqueCells.push(r); }
+    }
+    const avoiding = (ownSet, rs) => {
+      if (!rs.length) return [];
+      const ownRects = new Set();
+      for (const sp of ownSet) if (cells[sp]) ownRects.add(cells[sp].join(','));
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (const r of rs) { x0 = Math.min(x0, r[0]); y0 = Math.min(y0, r[1]); x1 = Math.max(x1, r[0] + r[2]); y1 = Math.max(y1, r[1] + r[3]); }
+      const foreign = uniqueCells.filter((r) => !ownRects.has(r.join(',')) && r[0] < x1 + 30 && r[0] + r[2] > x0 - 30 && r[1] < y1 + 30 && r[1] + r[3] > y0 - 30);
+      return mergeRuns(foreign);
+    };
+    const makeBand = (s, tap, ps, label, img2) => {
+      if (!ps.length) return null;
+      const rs = mergeRuns(ps.map((p) => p.r));
+      const b = {
+        label: label || (st.en ? s.en : s.ja), color: s.color, blocks: [], rects: rs, tap, pat: s.pat || '',
+        cut: [], add: [], pad: [0, 0], avoid: avoiding(new Set(ps.map((p) => p.sp)), rs),
+        img: s.img ? 'data/chr/' + s.img + '.jpg' : '', imgHi: s.img ? 'data/chr/' + s.img + '_hi.jpg' : '',
+      };
+      if (img2) b.img2 = img2;
+      return b;
+    };
+
+    const out = [];
+    if (!st.sub) {
+      for (const s of L) { const b = makeBand(s, 's:' + s.chip, placed.filter((p) => p.at.sub && p.at.sub.chip === s.chip)); if (b) out.push(b); }
+    } else if (L2.length) {
+      const school = placed.filter((p) => p.at.sub && p.at.sub.chip === st.sub);
+      if (!st.sub2) {
+        const curS = L.find((x) => x.chip === st.sub);
+        if (curS) { const b = makeBand(curS, 's:' + curS.chip, school.filter((p) => !p.at.sub2)); if (b) out.push(b); }
+        for (const c of L2) { const b = makeBand(c, 's2:' + c.chip, school.filter((p) => p.at.sub2 && p.at.sub2.chip === c.chip)); if (b) out.push(b); }
+      } else if (st.sub2 === '__none__') {
+        const curS = L.find((x) => x.chip === st.sub);
+        if (curS) { const b = makeBand(curS, 's:' + curS.chip, school.filter((p) => !p.at.sub2)); if (b) out.push(b); }
+      } else {
+        const club = L2.find((x) => x.chip === st.sub2);
+        if (club) {
+          const inClub = school.filter((p) => p.at.sub2 && p.at.sub2.chip === st.sub2);
+          const shownChars = (p) => shownAs.get(p.sp) || (p.at.sub3 ? [p.at.sub3] : []);
+          if (L3.length) {
+            if (!st.sub3 || st.sub3 === '__none__') {
+              const b = makeBand(club, 's2:' + club.chip, inClub.filter((p) => !p.at.sub3)); if (b) out.push(b);
+            }
+            if (st.sub3 !== '__none__') {
+              for (const ch of L3) {
+                if (st.sub3 && ch.chip !== st.sub3) continue;
+                const mine = school.filter((p) => { const sh = shownChars(p); return sh.length === 1 && sh[0].chip === ch.chip && sh[0].p === ch.p && sh[0].pp === ch.pp; });
+                const b = makeBand(ch, 's3:' + ch.chip, mine); if (b) out.push(b);
+              }
+              for (const [, pr] of [...pairs].sort((u, v) => u[0].localeCompare(v[0]))) {
+                if (!pr.views.has(`${st.sub2}|${st.sub}`)) continue;
+                if (st.sub3 && pr.x.chip !== st.sub3 && pr.y.chip !== st.sub3) continue;
+                const mine = school.filter((p) => { const sh = shownChars(p); return sh.length === 2 && sh[0].chip === pr.x.chip && sh[1].chip === pr.y.chip; });
+                const lbl = st.en ? `${pr.x.en} + ${pr.y.en}` : `${pr.x.ja}＋${pr.y.ja}`;
+                const b = makeBand(pr.x, 's3:' + pr.x.chip, mine, lbl, pr.y.img ? 'data/chr/' + pr.y.img + '.jpg' : '');
+                if (b) out.push(b);
+              }
+            }
+          } else {
+            const b = makeBand(club, 's2:' + club.chip, inClub); if (b) out.push(b);
+          }
+        }
+      }
+    } else {
+      const curS = L.find((x) => x.chip === st.sub);
+      if (curS) { const b = makeBand(curS, 's:' + curS.chip, placed.filter((p) => p.at.sub && p.at.sub.chip === st.sub)); if (b) out.push(b); }
+    }
+    BAND_CACHE.set(bk, out); return out;
+  }
+
+  const member = (s, tap) => {
+    const ed = editsOf(s);
+    return {
+      label: st.en ? s.en : s.ja, color: s.color, blocks: [], rects: s.rects || [], pat: s.pat || '', tap,
+      img: s.img ? 'data/chr/' + s.img + '.jpg' : '', imgHi: s.img ? 'data/chr/' + s.img + '_hi.jpg' : '', cut: ed.cut, add: ed.add,
+    };
+  };
+  const restOf = (s, taken, tap) => {
+    const k = subKey(s), rest = (s.rects || []).filter((r) => !taken.has(JSON.stringify(r))), adds = addRest.get(k) || [];
+    if (!rest.length && !adds.length) return null;
+    return { label: st.en ? s.en : s.ja, color: s.color, blocks: [], rects: rest, tap, cut: editsOf(s).cut, add: adds };
+  };
   if (L2.length) {
     if (!st.sub2) {
       const taken = new Set(L2.flatMap((x) => (x.rects || []).map((r) => JSON.stringify(r))));
-      const out = [];
-      const curS = L.find((x) => x.chip === st.sub);
+      const out = [], curS = L.find((x) => x.chip === st.sub);
       if (curS) { const r = restOf(curS, taken, 's:' + curS.chip); if (r) out.push(r); }
-      return out.concat(L2.map((x) => member(x, 's2:' + x.chip)));
-    }
-    if (st.sub2 === '__none__') {
+      res = out.concat(L2.map((x) => member(x, 's2:' + x.chip)));
+    } else if (st.sub2 === '__none__') {
       const taken = new Set(L2.flatMap((x) => (x.rects || []).map((r) => JSON.stringify(r))));
-      const curS = L.find((x) => x.chip === st.sub);
-      const r = curS ? restOf(curS, taken, 's:' + curS.chip) : null;
-      return r ? [r] : [];
+      const curS = L.find((x) => x.chip === st.sub), r = curS ? restOf(curS, taken, 's:' + curS.chip) : null;
+      res = r ? [r] : [];
+    } else {
+      const club = L2.find((x) => x.chip === st.sub2);
+      if (L3.length && club) {
+        const taken3 = new Set(L3.flatMap((x) => (x.rects || []).map((r) => JSON.stringify(r))));
+        const out = [];
+        if (!st.sub3 || st.sub3 === '__none__') { const r = restOf(club, taken3, 's2:' + club.chip); if (r) out.push(r); }
+        if (st.sub3 !== '__none__') for (const ch of L3) if (!st.sub3 || ch.chip === st.sub3) out.push(member(ch, 's3:' + ch.chip));
+        res = out;
+      } else res = club ? [member(club, 's2:' + club.chip)] : [];
     }
-    const club = L2.find((x) => x.chip === st.sub2);
-    if (L3.length && club) {
-      const taken3 = new Set(L3.flatMap((x) => (x.rects || []).map((r) => JSON.stringify(r))));
-      const out = [];
-      if (!st.sub3 || st.sub3 === '__none__') { const r = restOf(club, taken3, 's2:' + club.chip); if (r) out.push(r); }
-      if (st.sub3 !== '__none__') {
-        for (const ch of L3) if (!st.sub3 || ch.chip === st.sub3) out.push(member(ch, 's3:' + ch.chip));
-      }
-      return out;
-    }
-    return club ? [member(club, 's2:' + club.chip)] : [];
+  } else if (L.length) {
+    res = L.filter((x) => !st.sub || x.chip === st.sub).map((x) => member(x, 's:' + x.chip));
+  } else {
+    res = [{ label: st.en ? g.en : g.ja, color: g.color, blocks: g.blocks, rects: [], tap: 'g:' + g.id, cut: genreCut(g.id), add: addG.get(g.id) || [] }];
   }
-  if (L.length) return L.filter((x) => !st.sub || x.chip === st.sub).map((x) => member(x, 's:' + x.chip));
-  return [{ label: st.en ? g.en : g.ja, color: g.color, blocks: g.blocks, rects: [], tap: 'g:' + g.id, cut: [], add: [] }];
+  BAND_CACHE.set(bk, res);
+  return res;
 }
 function fillGenres() {
   const a = D.areas && D.areas[st.lid];
@@ -269,6 +582,7 @@ let drawn = '';
 function drawMap() {
   const w = map.contentWindow; if (!w || !w.setMap || !D.pins) return;
   const p = D.pins[st.lid]; if (!p) return;
+  if (ATLAS_META && w.setAtlas) w.setAtlas(ATLAS_META);
   if (drawn !== st.lid) { w.setMap(p.svg, []); drawn = st.lid; w.setHold(8); w.zoomReset && w.zoomReset(); }
   const hallAll = circlesForDay(st.day, 'all').filter((r) => r.lid === st.lid);
   const rows = circlesForDay(st.day, st.show).filter((r) => r.lid === st.lid && match(r));
@@ -301,32 +615,111 @@ function drawMap() {
 
 function globalHits() {
   const q = st.q.trim().toLowerCase(), out = [];
-  const src = st.show === 'ba' ? D.ba.circles : D.ba.circles.concat(D.all.circles);
+  const src = D.ba.circles.concat(D.all.circles);
   const hit = (xs) => xs.some((x) => x && String(x).toLowerCase().includes(q));
   for (const c of src) {
     const l = c.l || 'd1-e123', key = keyOfCircle(c, l);
     if (st.show === 'saved' && !isFav(key) && !tagIds(key).length && !isVisited(key)) continue;
     if (st.tag && !tagIds(key).includes(st.tag)) continue;
     if (!c.p || !hit([c.s, c.n, c.ne, c.w, c.we, c.x && c.x.h, c.g, c.wc && String(c.wc)])) continue;
-    out.push({ day: +l.slice(1, l.indexOf('-')), lid: l, s: c.s, n: st.en ? (c.ne || c.n) : c.n, key });
+    out.push({ day: +l.slice(1, l.indexOf('-')), lid: l, s: c.s, n: st.en ? (c.ne || c.n) : c.n, all: c, key });
   }
   return out;
 }
 
-const dots = (k) => tagIds(k).map((t) => `<i class="dot" style="background:${esc(TAGS.defs[t].color)}" title="${esc(TAGS.defs[t].name)}"></i>`).join('');
+const dots = (k) => tagIds(k).map((t) => `<i class="dot cdot" style="background:${esc(TAGS.defs[t].color)}" title="${esc(TAGS.defs[t].name)}"></i>`).join('');
+
+function cutSpriteStyle(day, space) {
+  const ci = CUTS && ATLAS_META && CUTS[day + ':' + space];
+  if (!ci) return '';
+  const [si, idx] = ci;
+  const col = idx % ATLAS_META.cols, row = Math.floor(idx / ATLAS_META.cols);
+  const px = ATLAS_META.cols > 1 ? (col / (ATLAS_META.cols - 1)) * 100 : 0;
+  const py = ATLAS_META.rows > 1 ? (row / (ATLAS_META.rows - 1)) * 100 : 0;
+  return `background-image:url('data/cuts/${esc(ATLAS_META.sheets[si])}');background-size:${ATLAS_META.cols * 100}% ${ATLAS_META.rows * 100}%;background-position:${px.toFixed(4)}% ${py.toFixed(4)}%`;
+}
+
+function toolbarHTML(total) {
+  const zm = st.grid
+    ? `<button class="b" data-g="out" title="Zoom out grid"${st.gw <= 73 ? ' disabled' : ''}>−</button><button class="b" data-g="in" title="Zoom in grid"${st.gw >= 279 ? ' disabled' : ''}>+</button>`
+    : '';
+  return `<div class="gbar"><span class="cnt">${total.toLocaleString()} circle${total === 1 ? '' : 's'}</span>${zm}<button class="b" data-g="mode" title="${st.grid ? 'List view' : 'Grid view'}">${st.grid ? '☰' : '⊞'}</button></div>`;
+}
+
+function cardHTML(r, crossDay) {
+  const dNum = r.day || st.day, k = r.key, dense = st.gw < 105;
+  const sp = cutSpriteStyle(dNum, r.s);
+  const sel = r.s === st.picked && (!crossDay || dNum === st.day) ? ' sel' : '';
+  const loc = dense ? r.s : (crossDay ? `D${dNum} ${hallName(r.lid)} ${r.s}` : `${hallName(r.lid)} ${r.s}`);
+  const dayAttr = crossDay ? ` data-day="${dNum}" data-lid="${esc(r.lid)}"` : (st.tab === 'list' ? ` data-day="${dNum}" data-lid="${esc(r.lid)}"` : '');
+  return `<div class="ccard${sel}" data-s="${esc(r.s)}"${dayAttr}>`
+    + `<div class="ccut${sp ? ' has' : ''}"${sp ? ` style="${sp}"` : ''}>${sp ? '' : '🖼'}</div>`
+    + `<div class="cmeta"><div class="ctop"><span class="cname">${esc(r.n)}</span><span class="chk${isVisited(k) ? ' on' : ''}" data-v="${esc(k)}" title="Visited">✓</span><span class="star${isFav(k) ? ' on' : ''}" data-h="${esc(k)}">★</span></div>`
+    + `<div class="cloc">${dots(k)}${esc(loc)}</div></div></div>`;
+}
+
+function rowHTML(r, crossDay) {
+  const dNum = r.day || st.day, k = r.key, a = r.all || {};
+  const pen = st.en ? (a.we || a.w || '') : (a.w || ''), handle = a.x && a.x.h ? '@' + a.x.h : '';
+  const sub = st.tab === 'list' ? [pen, handle, a.g].filter(Boolean).join(' · ') : '';
+  const sel = r.s === st.picked && (!crossDay || dNum === st.day) ? ' sel' : '';
+  const dayAttr = (crossDay || st.tab === 'list') ? ` data-day="${dNum}" data-lid="${esc(r.lid)}"` : '';
+  const spTxt = (crossDay || st.tab === 'list') ? `D${dNum} ${r.s}` : r.s;
+  return `<div class="row${sel}" data-s="${esc(r.s)}"${dayAttr}><span class="sp">${esc(spTxt)}</span><span class="nm">${dots(k)}${esc(r.n)}${sub ? '<br><small>' + esc(sub) + '</small>' : ''}</span><span class="chk${isVisited(k) ? ' on' : ''}" data-v="${esc(k)}" title="Visited">✓</span><span class="star${isFav(k) ? ' on' : ''}" data-h="${esc(k)}">★</span></div>`;
+}
+
+function mountPaged(container, items, crossDay, grouped) {
+  const STEP = 160;
+  let shown = 0;
+  container.onscroll = null;
+  if (!items.length) {
+    container.innerHTML = toolbarHTML(0) + '<div class="row"><small>Nothing matches.</small></div>';
+    return;
+  }
+  const denseCls = st.gw < 105 ? ' dense' : '';
+  const renderChunk = (append) => {
+    const slice = items.slice(shown, shown + STEP);
+    shown += slice.length;
+    if (!slice.length) return;
+    if (!st.grid) {
+      const html = slice.map((r) => rowHTML(r, crossDay)).join('');
+      if (!append) container.innerHTML = toolbarHTML(items.length) + `<div class="list-body">${html}</div>`;
+      else container.querySelector('.list-body').insertAdjacentHTML('beforeend', html);
+      return;
+    }
+    if (!grouped) {
+      const html = slice.map((r) => cardHTML(r, crossDay)).join('');
+      if (!append) container.innerHTML = toolbarHTML(items.length) + `<div class="gwrap"><div class="cgrid${denseCls}" style="--gw:${st.gw}px">${html}</div></div>`;
+      else container.querySelector('.cgrid').insertAdjacentHTML('beforeend', html);
+      return;
+    }
+    if (!append) container.innerHTML = toolbarHTML(items.length) + '<div class="gwrap"></div>';
+    const wrap = container.querySelector('.gwrap');
+    let lastHdr = wrap.lastElementChild ? wrap.lastElementChild.dataset.hdr : '';
+    let curGrid = wrap.lastElementChild ? wrap.lastElementChild.querySelector('.cgrid') : null;
+    for (const r of slice) {
+      const hdr = crossDay ? `Day ${r.day || st.day}` : `${hallName(r.lid)} · Day ${r.day || st.day}`;
+      if (hdr !== lastHdr || !curGrid) {
+        lastHdr = hdr;
+        wrap.insertAdjacentHTML('beforeend', `<div class="gsec" data-hdr="${esc(hdr)}"><div class="gsec-h">${esc(hdr)}</div><div class="cgrid${denseCls}" style="--gw:${st.gw}px"></div></div>`);
+        curGrid = wrap.lastElementChild.querySelector('.cgrid');
+      }
+      curGrid.insertAdjacentHTML('beforeend', cardHTML(r, crossDay));
+    }
+  };
+  renderChunk(false);
+  container.onscroll = () => {
+    if (shown < items.length && container.scrollTop + container.clientHeight >= container.scrollHeight - 400) renderChunk(true);
+  };
+}
 
 function renderList(rows) {
   const L = $('#list');
-  if (st.q.trim()) {
-    const hs = globalHits().sort((a, b) => (a.day - b.day) || a.s.localeCompare(b.s, 'ja'));
-    L.innerHTML = hs.slice(0, 400).map((r) => `<div class="row${r.s === st.picked && r.day === st.day ? ' sel' : ''}" data-s="${esc(r.s)}" data-day="${r.day}" data-lid="${esc(r.lid)}"><span class="sp">D${r.day} ${esc(r.s)}</span><span class="nm">${dots(r.key)}${esc(r.n)}</span><span class="chk${isVisited(r.key) ? ' on' : ''}" data-v="${esc(r.key)}" title="Visited">✓</span><span class="star${isFav(r.key) ? ' on' : ''}" data-h="${esc(r.key)}">★</span></div>`).join('') + (hs.length > 400 ? `<div class="row"><small>${hs.length - 400} more — narrow the search</small></div>` : '') || '<div class="row"><small>Nothing matches.</small></div>';
-    return;
-  }
-  const show = rows.slice().sort((a, b) => a.s.localeCompare(b.s, 'ja')).slice(0, 400);
-  L.innerHTML = show.map((r) => {
-    const k = r.key;
-    return `<div class="row${r.s === st.picked ? ' sel' : ''}" data-s="${esc(r.s)}"><span class="sp">${esc(r.s)}</span><span class="nm">${dots(k)}${esc(r.n)}</span><span class="chk${isVisited(k) ? ' on' : ''}" data-v="${esc(k)}" title="Visited">✓</span><span class="star${isFav(k) ? ' on' : ''}" data-h="${esc(k)}">★</span></div>`;
-  }).join('') + (rows.length > 400 ? `<div class="row"><small>${rows.length - 400} more — search to narrow</small></div>` : '') || '<div class="row"><small>Nothing matches.</small></div>';
+  const q = st.q.trim();
+  const items = q
+    ? globalHits().sort((a, b) => (a.day - b.day) || a.s.localeCompare(b.s, 'ja'))
+    : rows.slice().sort((a, b) => a.s.localeCompare(b.s, 'ja'));
+  mountPaged(L, items, !!q, false);
 }
 
 window.onMapMessage = (m) => {
@@ -347,7 +740,7 @@ function pick(s) {
   w.setPicked && w.setPicked(s || '');
   if (s && w.focusPoint) w.focusPoint(s);
   showDetail(s);
-  document.querySelectorAll('#list .row').forEach((r) => r.classList.toggle('sel', r.dataset.s === s));
+  document.querySelectorAll('#list [data-s]').forEach((r) => r.classList.toggle('sel', r.dataset.s === s));
 }
 
 function showDetail(s) {
@@ -359,11 +752,9 @@ function showDetail(s) {
   h += `<div>${esc(s)} · ${esc(hallName(row.lid))}</div>`;
   h += `<div class="actions"><button class="b${isFav(k) ? ' on' : ''}" data-h="${esc(k)}">${isFav(k) ? '★ Favorited' : '☆ Favorite'}</button><button class="b${isVisited(k) ? ' on' : ''}" data-v="${esc(k)}">${isVisited(k) ? '✓ Visited' : 'Mark Visited'}</button></div>`;
   h += '<div class="k">Tags (saved in browser)</div>' + (tagList().map(([id, t]) => `<span class="chip${tagIds(k).includes(id) ? ' on' : ''}" data-tag="${id}" data-k="${esc(k)}"><i class="dot" style="background:${esc(t.color)};margin:0"></i>${esc(t.name)}</span>`).join('') || '<small>No tags yet — click 🏷 Tags above to create one.</small>');
-  const ci = CUTS && ATLAS_META && CUTS[st.day + ':' + s];
-  if (ci) {
-    const [si, idx] = ci, sx = (idx % ATLAS_META.cols) * ATLAS_META.cw, sy = Math.floor(idx / ATLAS_META.cols) * ATLAS_META.ch;
-    const sw = ATLAS_META.cols * ATLAS_META.cw, sh = ATLAS_META.rows * ATLAS_META.ch;
-    h += `<div class="k">Circle Cut</div><svg viewBox="${sx} ${sy} ${ATLAS_META.cw} ${ATLAS_META.ch}" width="120" height="171" style="border-radius:8px;border:1px solid var(--line);background:#fff;display:block;margin-top:4px"><image href="data/cuts/${esc(ATLAS_META.sheets[si])}" width="${sw}" height="${sh}"/></svg>`;
+  const sp = cutSpriteStyle(st.day, s);
+  if (sp) {
+    h += `<div class="k">Circle Cut</div><div class="ccut has" style="width:120px;margin-top:4px;${sp}"></div>`;
   }
   if (a.g) h += `<div class="k">Genre</div><div>${esc(a.g)}</div>`;
   if (a.w || a.we) h += `<div class="k">Pen Name</div><div>${esc(st.en ? (a.we || a.w) : a.w)}</div>`;
@@ -375,15 +766,11 @@ function showDetail(s) {
 
 function renderCirclesTab() {
   const A = $('#circles');
-  const rows = st.q.trim()
+  const q = st.q.trim();
+  const rows = q
     ? globalHits().sort((a, b) => (a.day - b.day) || a.s.localeCompare(b.s, 'ja'))
     : circlesForDay(st.day, st.show).filter((r) => r.lid === st.lid && match(r)).sort((a, b) => a.s.localeCompare(b.s, 'ja'));
-  A.innerHTML = rows.slice(0, 500).map((r) => {
-    const a = r.all || {}, pen = st.en ? (a.we || a.w || '') : (a.w || ''), handle = a.x && a.x.h ? '@' + a.x.h : '';
-    const sub = [pen, handle, a.g].filter(Boolean).join(' · ');
-    const dNum = r.day || st.day;
-    return `<div class="row" data-day="${dNum}" data-lid="${esc(r.lid)}" data-s="${esc(r.s)}"><span class="sp">D${dNum} ${esc(r.s)}</span><span class="nm">${dots(r.key)}${esc(r.n)}${sub ? '<br><small>' + esc(sub) + '</small>' : ''}</span><span class="chk${isVisited(r.key) ? ' on' : ''}" data-v="${esc(r.key)}">✓</span><span class="star${isFav(r.key) ? ' on' : ''}" data-h="${esc(r.key)}">★</span></div>`;
-  }).join('') + (rows.length > 500 ? `<div class="row"><small>${rows.length - 500} more — narrow your search or filters</small></div>` : '') || '<div class="row"><small>Nothing matches.</small></div>';
+  mountPaged(A, rows, !!q, true);
 }
 
 function setTab(t) {
@@ -495,10 +882,18 @@ $('#q').oninput = (e) => { st.q = e.target.value; refresh(); };
 $('#en').onclick = () => { st.en = !st.en; saveLS(LS.en, st.en); $('#en').textContent = st.en ? 'EN' : 'JA'; fillGenres(); refresh(); if (st.picked) showDetail(st.picked); };
 
 document.addEventListener('click', (e) => {
+  const gb = e.target.closest('[data-g]');
+  if (gb) {
+    const act = gb.dataset.g;
+    if (act === 'mode') { st.grid = !st.grid; saveLS(LS.grid, st.grid); }
+    else if (act === 'in') { st.gw = clampGW(st.gw * 1.28); saveLS(LS.gw, st.gw); }
+    else if (act === 'out') { st.gw = clampGW(st.gw / 1.28); saveLS(LS.gw, st.gw); }
+    refresh(); e.stopPropagation(); return;
+  }
   const ch = e.target.closest('.chip[data-tag]'); if (ch) { toggleTag(ch.dataset.k, ch.dataset.tag); e.stopPropagation(); return; }
   const fv = e.target.closest('[data-h]'); if (fv) { toggleFav(fv.dataset.h); e.stopPropagation(); return; }
   const vs = e.target.closest('[data-v]'); if (vs) { toggleVisited(vs.dataset.v); e.stopPropagation(); return; }
-  const r = e.target.closest('.row[data-s]'); if (!r) return;
+  const r = e.target.closest('[data-s]'); if (!r) return;
   if (r.dataset.day) {
     st.day = +r.dataset.day;
     document.querySelectorAll('#days button').forEach((b) => b.classList.toggle('on', +b.dataset.d === st.day));
@@ -512,13 +907,14 @@ document.addEventListener('click', (e) => {
 async function load() {
   const json = (n) => fetch('data/' + n).then((r) => { if (!r.ok) throw new Error(n + ' ' + r.status); return r.json(); });
   try {
-    const [pins, areas, fix, all, ba, atlas] = await Promise.all([
+    const [pins, areas, fix, all, ba, assign, atlas] = await Promise.all([
       json('pinmaps.json'), json('map_areas.json'), json('pin_fix.json'), json('all_circles.json'), json('ba_circles.json'),
+      json('assignments.json').catch(() => ({})),
       json('cuts_atlas.json').catch(() => null),
     ]);
     const d2 = pins['d2-s12'];
     if (d2) for (const d of ['d1-s12', 'd3-s12']) if (!pins[d]) pins[d] = { ...d2, pins: {} };
-    D = { pins, areas, fix, all, ba };
+    D = { pins, areas, fix, all, ba, assign: assign || {} };
     if (atlas) {
       CUTS = atlas.m;
       ATLAS_META = { cols: atlas.cols, rows: atlas.rows, cw: atlas.cw, ch: atlas.ch, sheets: atlas.sheets };
