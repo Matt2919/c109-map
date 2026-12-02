@@ -146,6 +146,7 @@ span.acct{color:var(--mut)}
 .iso-mode #map-style button{color:#dce6ff}
 .iso-mode #map-style button[aria-pressed=true]{background:#e7fa85;color:#1b2853}
 .iso-mode #boxbtn,.iso-mode #cuts{display:none}
+#table-cuts[hidden]{display:none}
 #mapv:has(#boxbar[style*="flex"]) #map-style{top:52px}
 #map-style button:focus-visible,#axon:focus-visible{outline:3px solid #efad35;outline-offset:-3px}
 @media(pointer:coarse){#map-style button{min-height:36px}}
@@ -169,7 +170,7 @@ span.acct{color:var(--mut)}
 <div id="main">
  <div id="mapv"><iframe id="map" title="Interactive hall map" src="map.html?v=14"></iframe>
   <canvas id="axon" hidden tabindex="0" aria-label="Isometric booth map. Use arrows to pan, plus or minus to zoom, or the booth list to select a circle."></canvas>
-  <div id="map-style" role="group" aria-label="Map view"><button data-view="plan" aria-pressed="true">Plan</button><button data-view="iso" aria-pressed="false">Isometric</button></div>
+  <div id="map-style" role="group" aria-label="Map view"><button data-view="plan" aria-pressed="true">Plan</button><button data-view="iso" aria-pressed="false">Isometric</button><button id="table-cuts" hidden aria-pressed="false" title="Show circle cuts on the tables at close zoom">Cuts</button></div>
   <button id="sidetab" title="Show/hide circles sidebar">›</button>
   <div id="boxbar"></div>
   <div id="zoom"><button onclick="activeCamera().zoomBy(1.5)">+</button><button onclick="activeCamera().zoomBy(1/1.5)">−</button><button onclick="activeCamera().zoomReset()" title="Fit">⤢</button></div>
@@ -178,7 +179,7 @@ span.acct{color:var(--mut)}
  <div id="list"></div>
  <div id="circles"></div>
 </div>
-<script src="isometric.js?v=2"></script>
+<script src="isometric.js?v=3"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {
@@ -204,12 +205,15 @@ const isMobilePortrait = () => portraitMQ.matches;
 const st = { tags: new Set(), tagsAll: false, cuts: loadLS(LS.cuts, true), listGrid: loadLS(LS.listGrid, false), tabGrid: loadLS(LS.tabGrid, true), gw: clampGW(loadLS(LS.gw, 132)), day: 1, lid: '', genre: '', sub: '', sub2: '', sub3: '', q: '', queryKey: '', en: loadLS(LS.en, true), tab: 'map', picked: '', boxMode: false, boxSel: [], sidebar: isMobilePortrait() ? false : loadLS(LS.sidebar, true), filtersOpen: false };
 let lastMapRows = [];
 let isoMap = null, useIso = loadLS('c109_isometric_v1', false) === true;
+let tableCuts = loadLS('c109_table_cuts_v1', false) === true;
 const activeCamera = () => useIso ? isoMap : map.contentWindow;
 function applyView() {
   document.body.classList.toggle('iso-mode', useIso);
   $('#axon').hidden = !useIso;
   map.inert = useIso;
-  for (const button of $('#map-style').children) button.setAttribute('aria-pressed', (button.dataset.view === 'iso') === useIso);
+  $('#table-cuts').hidden = !useIso;
+  $('#table-cuts').setAttribute('aria-pressed', tableCuts);
+  for (const button of $('#map-style').querySelectorAll('[data-view]')) button.setAttribute('aria-pressed', (button.dataset.view === 'iso') === useIso);
   if (useIso && !isoMap) isoMap = createIsometricMap($('#axon'), pick);
 }
 $('#map-style').onclick = e => {
@@ -220,6 +224,13 @@ $('#map-style').onclick = e => {
   useIso = next; saveLS('c109_isometric_v1', useIso); applyView();
   drawMap(false);
   if (st.picked) pick(st.picked, true);
+};
+$('#table-cuts').onclick = () => {
+  tableCuts = !tableCuts;
+  saveLS('c109_table_cuts_v1', tableCuts);
+  $('#table-cuts').setAttribute('aria-pressed', tableCuts);
+  drawMap(false);
+  if (tableCuts) isoMap.zoomForCuts();
 };
 applyView();
 $('#en').textContent = st.en ? 'EN' : 'JA';
@@ -801,6 +812,7 @@ function drawMap(updateList = true) {
       color: space => genreColor(st.lid, space),
       genre: space => atBooth(st.lid, space)?.g,
       english: st.en,
+      cut: tableCuts && (space => cutSprite(st.day, space, true)),
     });
   } else {
     drawPlan(w, p, hallAll, rows);
@@ -865,9 +877,9 @@ function globalHits() {
 
 const dots = (k) => tagIds(k).map((t) => `<i class="dot cdot" style="background:${esc(TAGS.defs[t].color)}" title="${esc(TAGS.defs[t].name)}"></i>`).join('');
 
-function cutSpriteStyle(day, space, grid = false) {
+function cutSprite(day, space, grid) {
   const ci = CUTS && ATLAS_META && CUTS[day + ':' + space];
-  if (!ci) return '';
+  if (!ci) return null;
   const [si, idx] = ci;
   let cols = ATLAS_META.cols, rows = ATLAS_META.rows;
   let col = idx % cols, row = Math.floor(idx / cols);
@@ -879,6 +891,12 @@ function cutSpriteStyle(day, space, grid = false) {
     cols = rows = tile;
     col %= tile; row %= tile;
   }
+  return { file, col, row, cols, rows };
+}
+function cutSpriteStyle(day, space, grid = false) {
+  const sprite = cutSprite(day, space, grid);
+  if (!sprite) return '';
+  const { file, col, row, cols, rows } = sprite;
   const px = cols > 1 ? col * 100 / (cols - 1) : 0;
   const py = rows > 1 ? row * 100 / (rows - 1) : 0;
   return `background-image:url('${esc(file)}');background-size:${cols * 100}% ${rows * 100}%;background-position:${px}% ${py}%`;
