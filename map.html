@@ -34,7 +34,7 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
   let CU = [];   // the booths a picked genre hides: [booth, x, y, cut]
   let ATLAS = null;
   window.setAtlas = (a) => { ATLAS = a; if (svg) updateCuts(); };
-  const cutEl = new Map(), cutBad = new Set();   // booth -> its cut picture beside the dot (zoomed in, near the middle of the view, at most 48)
+  const cutEl = new Map(), cutBad = new Set(), boothTable = new Map();   // booth -> its cut picture beside the dot (zoomed in, near the middle of the view)
   function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; }
   window.setMap = (html, words) => {
     const m = document.getElementById('m'); m.innerHTML = html; svg = m.querySelector('svg');
@@ -56,7 +56,7 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
     }
     isl = [...svg.querySelectorAll('rect')].filter((r) => r.getAttribute('fill') === '#cfe3f7').map((r, i) => ({ i, x: +r.getAttribute('x'), y: +r.getAttribute('y'), w: +r.getAttribute('width'), h: +r.getAttribute('height') }));   // the tables, for which side a cut goes
     for (const r of svg.querySelectorAll('rect[fill="#d9dee8"]')) { r.style.pointerEvents = 'none'; svg.insertBefore(r, svg.firstChild); }   // the restroom boxes sit behind the row letters and everything else
-    X = []; xEl.clear(); xon = null; lastPins = []; first = true; bandsKey = null; pickedS = '';
+    X = []; xEl.clear(); xon = null; lastPins = []; first = true; bandsKey = null; pickedS = ''; boothTable.clear();
     boxOn = false; boxPts = []; boxG = null;   // a new hall: no box, and the tool off
     window.scrollTo(0, 0);
   };
@@ -350,7 +350,7 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
       const vv = window.visualViewport, L = vv ? vv.offsetLeft : 0, T = vv ? vv.offsetTop : 0, W = vv ? vv.width : innerWidth, H = vv ? vv.height : innerHeight;
       const inv = svg.getScreenCTM().inverse();
       const c = new DOMPoint(L + W / 2, T + H / 2).matrixTransform(inv);
-      const ps = [[-0.25, -0.25], [1.25, 1.25]].flatMap(([fx, fy]) => [[fx * W, fy * H], [L + fx * W, T + fy * H]]).map(([x, y]) => new DOMPoint(x, y).matrixTransform(inv));
+      const ps = [[-0.08, -0.08], [1.08, 1.08]].flatMap(([fx, fy]) => [[fx * W, fy * H], [L + fx * W, T + fy * H]]).map(([x, y]) => new DOMPoint(x, y).matrixTransform(inv));
       const x0 = Math.min(...ps.map((q) => q.x)), x1 = Math.max(...ps.map((q) => q.x)), y0 = Math.min(...ps.map((q) => q.y)), y1 = Math.max(...ps.map((q) => q.y)), cand = [];
       const inside = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
       const vp = [[0, 0], [1, 1]].flatMap(([fx, fy]) => [[fx * W, fy * H], [L + fx * W, T + fy * H]]).map(([x, y]) => new DOMPoint(x, y).matrixTransform(inv));
@@ -362,8 +362,12 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
       cand.sort((u, v) => u[7] - v[7] || u[5] - v[5] || Math.hypot(u[1] - c.x, u[2] - c.y) - Math.hypot(v[1] - c.x, v[2] - c.y));
       strictKeys = cand.filter((q) => q[7] === 0).map((q) => q[0]);
       for (const q of cand.slice(0, Math.max(CUT_MAX, strictKeys.length))) {
-        const t = isl.find((r) => q[1] >= r.x - 0.5 && q[1] <= r.x + r.w + 0.5 && q[2] >= r.y && q[2] <= r.y + r.h);
-        q[4] = t && q[1] > t.x + t.w / 2 + 0.5 ? -1 : 1; q[6] = t || null; want.set(q[0], q);
+        let t = boothTable.get(q[0]);
+        if (t === undefined) {
+          t = isl.find((r) => q[1] >= r.x - 0.5 && q[1] <= r.x + r.w + 0.5 && q[2] >= r.y && q[2] <= r.y + r.h) || null;
+          boothTable.set(q[0], t);
+        }
+        q[4] = t && q[1] > t.x + t.w / 2 + 0.5 ? -1 : 1; q[6] = t; want.set(q[0], q);
       }
     }
     for (const [k, d] of cutEl) if (!want.has(k)) { d.remove(); cutEl.delete(k); }
@@ -388,19 +392,25 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
       return { x, y: pos - h / 2, w, h };
     }
     const sheetW = ATLAS.cols * ATLAS.cw, sheetH = ATLAS.rows * ATLAS.ch;
+    const scKey = sizeScale.toFixed(3);
+    const frag = document.createDocumentFragment();
     for (const [k, q] of want) {
       const [si, ci] = q[3];
       const cutKey = si + ':' + ci;
       let d = cutEl.get(k);
-      if (!d || d.dataset.cut !== cutKey) {
+      const isNew = !d || d.dataset.cut !== cutKey;
+      if (isNew) {
         if (d) d.remove();
-        d = el('g', { 'data-cut': cutKey }, cg);
+        d = el('g', { 'data-cut': cutKey }, frag);
         el('rect', { fill: '#fff' }, d);
         const sx = (ci % ATLAS.cols) * ATLAS.cw, sy = Math.floor(ci / ATLAS.cols) * ATLAS.ch;
         const sub = el('svg', { viewBox: `${sx} ${sy} ${ATLAS.cw} ${ATLAS.ch}`, preserveAspectRatio: 'xMidYMid meet', overflow: 'hidden' }, d);
-        el('image', { href: 'data/cuts/' + ATLAS.sheets[si], x: 0, y: 0, width: sheetW, height: sheetH }, sub);
+        el('image', { href: 'data/cuts/' + ATLAS.sheets[si], x: 0, y: 0, width: sheetW, height: sheetH, decoding: 'async' }, sub);
         cutEl.set(k, d);
+      } else if (d.dataset.sc === scKey) {
+        continue;
       }
+      d.dataset.sc = scKey;
       const t = q[6], off = 6 / sizeScale;
       let x, y, w, h;
       if (t && Math.max(t.w, t.h) >= 200) ({ x, y, w, h } = wallBox(q, wallG.get(t.i)));
@@ -412,6 +422,7 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
       for (const [n, v] of Object.entries({ x, y, width: w, height: h, rx: 2 / sizeScale, stroke: '#1b2a6b', 'stroke-width': 1 / sizeScale })) r.setAttribute(n, v);
       for (const [n, v] of Object.entries({ x: x + 1 / sizeScale, y: y + 1 / sizeScale, width: w - 2 / sizeScale, height: h - 2 / sizeScale })) sub.setAttribute(n, v);
     }
+    if (frag.childNodes.length) cg.appendChild(frag);
   }
   function markX() {
     if (xon) { xon.classList.remove('on'); xon = null; }
@@ -609,8 +620,14 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
   window.visualViewport && visualViewport.addEventListener('resize', sizeSoon);
   window.visualViewport && visualViewport.addEventListener('scroll', cullSoon);
   window.addEventListener('scroll', cullSoon, { passive: true });
-  // backstop: catches up if a fling skipped its scroll events, or a zoom its resize events
-  setInterval(() => { if (!svg) return; if (Math.abs(zoomNow() / scaleNow - 1) > 0.02) sizeSoon(); else if (X.length) cull(); }, 400);
+  // backstop: catches up if a fling skipped its scroll events, or a zoom its resize events (skip when idle)
+  let lastVpKey = '';
+  setInterval(() => {
+    if (!svg) return;
+    if (Math.abs(zoomNow() / scaleNow - 1) > 0.02) { sizeSoon(); return; }
+    const vpKey = `${scrollX}|${scrollY}|${innerWidth}|${innerHeight}|${scaleNow.toFixed(3)}`;
+    if (vpKey !== lastVpKey) { lastVpKey = vpKey; if (X.length) cull(); }
+  }, 400);
   function zoomNow() { const vb = svg.viewBox.baseVal; return Math.max(svg.getBoundingClientRect().width / (vb && vb.width || 1) * (window.visualViewport ? visualViewport.scale : 1), 0.05); }
   // a pinch has stopped: the dots at their new size, and the labels sorted out again
   function settle() {
@@ -618,18 +635,19 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
     if ((xMode === 'path' || xMode === 'fpath') && Math.abs(scaleNow / pathScale - 1) > 0.05) { drawDotsPath(xMode); markX(); }
     declutter();
   }
-  // labels that would sit on top of a bigger one are hidden (bigger areas first)
+  // labels that would sit on top of a bigger one are hidden (bigger areas first; batched reads to avoid layout thrash)
   function declutter() {
     if (!svg) return;
     const lod = document.body.dataset.lod, placed = [];
     const ts = [...lblG.querySelectorAll('text')].filter((t) => lod === '0' ? !t.classList.contains('area-lbl') : !t.classList.contains('cat-lbl'));
     ts.sort((a, b) => (+b.dataset.pri || 0) - (+a.dataset.pri || 0));
-    for (const t of ts) {
-      t.style.visibility = '';
-      const r = t.getBoundingClientRect();
+    for (const t of ts) t.style.visibility = '';
+    const rects = ts.map((t) => t.getBoundingClientRect());
+    for (let i = 0; i < ts.length; i++) {
+      const r = rects[i];
       if (!r.width) continue;
       const hit = placed.some((p) => r.left < p.right + 2 && r.right > p.left - 2 && r.top < p.bottom + 2 && r.bottom > p.top - 2);
-      if (hit) t.style.visibility = 'hidden'; else placed.push(r);
+      if (hit) ts[i].style.visibility = 'hidden'; else placed.push(r);
     }
   }
   window.addEventListener('resize', sizeSoon);
@@ -684,7 +702,7 @@ function setZ(z, cx, cy) {
   Z = z; svg.style.height = BASE + Z + ')';
   const n = svg.getBoundingClientRect();
   se().scrollLeft += n.left + fx * n.width - cx; se().scrollTop += n.top + fy * n.height - cy;
-  requestAnimationFrame(() => { size(); cull(); });
+  sizeSoon();
 }
 window.zoomBy = (k) => setZ(Z * k, innerWidth / 2, innerHeight / 2);
 window.zoomReset = () => { Z = 0; setZ(1, 0, 0); se().scrollLeft = (se().scrollWidth - innerWidth) / 2; };

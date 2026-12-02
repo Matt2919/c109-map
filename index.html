@@ -19,7 +19,7 @@ input[type=search]{min-width:190px;cursor:text}
 #zoom{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px}
 #zoom button{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:18px;cursor:pointer}
 #list{width:340px;max-width:44vw;overflow:auto;border-left:1px solid var(--line);background:var(--card);display:flex;flex-direction:column}
-.row{display:flex;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer;align-items:center}
+.row{display:flex;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer;align-items:center;content-visibility:auto;contain-intrinsic-size:0 38px}
 .row:hover,.row.sel{background:color-mix(in srgb,var(--acc) 12%,transparent)}
 .row .sp{font-weight:700;min-width:56px;color:var(--acc)}.row .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row small{color:var(--mut)}
@@ -48,7 +48,7 @@ input[type=search]{min-width:190px;cursor:text}
 .gsec-h{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin:0 0 8px 2px}
 .cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--gw,132px),1fr));gap:10px}
 .cgrid.dense{gap:6px}
-.ccard{display:flex;flex-direction:column;gap:6px;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:10px;cursor:pointer;min-width:0;transition:border-color .12s}
+.ccard{display:flex;flex-direction:column;gap:6px;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:10px;cursor:pointer;min-width:0;transition:border-color .12s;content-visibility:auto;contain-intrinsic-size:132px 235px}
 .ccard:hover,.ccard.sel{border-color:var(--acc);box-shadow:0 0 0 1px color-mix(in srgb,var(--acc) 35%,transparent)}
 .cgrid.dense .ccard{padding:4px;gap:3px;border-radius:7px}
 .ccut{width:100%;aspect-ratio:140/200;border-radius:6px;background-color:color-mix(in srgb,var(--mut) 14%,transparent);background-repeat:no-repeat;display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:20px;overflow:hidden;border:1px solid color-mix(in srgb,var(--line) 65%,transparent)}
@@ -102,7 +102,7 @@ span.acct{color:var(--mut)}
 <div id="amod" class="mbackdrop"><div class="mcard"></div></div>
 <div id="pmod" class="mbackdrop"><div class="mcard"></div></div>
 <div id="main">
- <div id="mapv"><iframe id="map" src="map.html?v=5"></iframe>
+ <div id="mapv"><iframe id="map" src="map.html?v=6"></iframe>
   <div id="boxbar"></div>
   <div id="zoom"><button onclick="map.contentWindow.zoomBy(1.5)">+</button><button onclick="map.contentWindow.zoomBy(1/1.5)">−</button><button onclick="map.contentWindow.zoomReset()" title="Fit">⤢</button></div>
   <div id="detail"></div></div>
@@ -284,18 +284,25 @@ function genreColor(lid, s) {
   return ((hasK3 ? at.sub3 && at.sub3.color : null) || (hasK2 ? at.sub2 && at.sub2.color : null) || (at.sub && at.sub.color) || at.g.color || '');
 }
 
-function circlesForDay(day) {
+let ALL_ROWS = [], BY_DAY = { 1: [], 2: [], 3: [] }, BY_LID = {}, BY_LID_SPACE = {};
+function buildCircleIndex() {
+  ALL_ROWS = []; BY_DAY = { 1: [], 2: [], 3: [] }; BY_LID = {}; BY_LID_SPACE = {};
   const src = (D.ba ? D.ba.circles : []).concat(D.all ? D.all.circles : []);
-  const out = [];
-  const prefix = 'd' + day + '-';
   for (const c of src) {
     const l = c.l || 'd1-e123';
-    if (!l.startsWith(prefix) || !c.p) continue;
+    if (!c.p) continue;
+    const day = +l.slice(1, l.indexOf('-'));
     const key = keyOfCircle(c, l);
-    out.push({ day, lid: l, s: c.s, n: st.en ? (c.ne || c.n) : c.n, all: c, px: c.p, key });
+    const _q = [c.s, c.n, c.ne, c.w, c.we, c.x && c.x.h, c.g, c.wc && String(c.wc)].filter(Boolean).join('\n').toLowerCase();
+    const r = { day, lid: l, s: c.s, n: st.en ? (c.ne || c.n) : c.n, all: c, px: c.p, key, _q };
+    ALL_ROWS.push(r);
+    if (BY_DAY[day]) BY_DAY[day].push(r);
+    (BY_LID[l] || (BY_LID[l] = [])).push(r);
+    (BY_LID_SPACE[l] || (BY_LID_SPACE[l] = new Map())).set(c.s, r);
   }
-  return out;
 }
+function circlesForDay(day) { return BY_DAY[day] || []; }
+function boothRow(lid, s) { const m = BY_LID_SPACE[lid]; return m ? m.get(s) : null; }
 
 function match(r) {
   const q = st.q.trim().toLowerCase();
@@ -314,8 +321,7 @@ function match(r) {
     }
   }
   if (!q) return true;
-  const a = r.all || {};
-  return [r.s, r.n, a.n, a.ne, a.w, a.we, a.x && a.x.h, a.g].some((x) => x && String(x).toLowerCase().includes(q));
+  return r._q.includes(q);
 }
 
 function halls() {
@@ -481,18 +487,27 @@ function bands() {
 
     const pairs = new Map(), shownAs = new Map();
     if (a.subs.some((s) => s.lv === 2)) {
-      const tagged = [];
+      const tagged = [], grid = new Map();
+      const gKey = (x, y) => Math.floor(x / 60) + ',' + Math.floor(y / 60);
       for (const sp of Object.keys(a.booth)) {
         const at = atBooth(st.lid, sp), r = cells[sp];
         if (!at || !at.sub3 || !r || r.length !== 4) continue;
         const chips = new Set([at.sub3, ...at.more].map((x) => x.chip));
-        tagged.push({ sp, cx: r[0] + r[2] / 2, cy: r[1] + r[3] / 2, at, chips });
+        const cx = r[0] + r[2] / 2, cy = r[1] + r[3] / 2;
+        const item = { sp, cx, cy, at, chips };
+        tagged.push(item);
+        const gk = gKey(cx, cy); let arr = grid.get(gk); if (!arr) grid.set(gk, arr = []); arr.push(item);
       }
       for (const t of tagged) {
         if (t.chips.size <= 1 && !t.at.pic) continue;
         const main = t.at.sub3;
         const same = [main, ...t.at.more.filter((x) => x.chip !== main.chip)];
-        const near = tagged.filter((o) => Math.hypot(o.cx - t.cx, o.cy - t.cy) <= 55);
+        const near = [];
+        const gx0 = Math.floor(t.cx / 60), gy0 = Math.floor(t.cy / 60);
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+          const cell = grid.get((gx0 + dx) + ',' + (gy0 + dy));
+          if (cell) for (const o of cell) if (Math.hypot(o.cx - t.cx, o.cy - t.cy) <= 55) near.push(o);
+        }
         const score = (s) => near.filter((o) => o.chips.has(s.chip)).length;
         let show;
         if (t.at.pic === 'both' && same.length >= 2) show = same.slice(0, 2);
@@ -521,11 +536,13 @@ function bands() {
       for (const e of pairs.values()) e.cells = mergeRuns(e.cells);
     }
 
-    const uniqueCells = [];
-    const seenU = new Set();
-    for (const r of Object.values(cells)) {
-      if (!r || r.length !== 4) continue;
-      const rk = r.join(','); if (!seenU.has(rk)) { seenU.add(rk); uniqueCells.push(r); }
+    if (!a._uniqueCells) {
+      const u = [], seenU = new Set();
+      for (const r of Object.values(cells)) {
+        if (!r || r.length !== 4) continue;
+        const rk = r.join(','); if (!seenU.has(rk)) { seenU.add(rk); u.push([r, rk]); }
+      }
+      a._uniqueCells = u;
     }
     const avoiding = (ownSet, rs) => {
       if (!rs.length) return [];
@@ -533,7 +550,10 @@ function bands() {
       for (const sp of ownSet) if (cells[sp]) ownRects.add(cells[sp].join(','));
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
       for (const r of rs) { x0 = Math.min(x0, r[0]); y0 = Math.min(y0, r[1]); x1 = Math.max(x1, r[0] + r[2]); y1 = Math.max(y1, r[1] + r[3]); }
-      const foreign = uniqueCells.filter((r) => !ownRects.has(r.join(',')) && r[0] < x1 + 30 && r[0] + r[2] > x0 - 30 && r[1] < y1 + 30 && r[1] + r[3] > y0 - 30);
+      const foreign = [];
+      for (const [r, rk] of a._uniqueCells) {
+        if (!ownRects.has(rk) && r[0] < x1 + 30 && r[0] + r[2] > x0 - 30 && r[1] < y1 + 30 && r[1] + r[3] > y0 - 30) foreign.push(r);
+      }
       return mergeRuns(foreign);
     };
     const makeBand = (s, tap, ps, label, img2) => {
@@ -657,7 +677,7 @@ function drawMap() {
   const p = D.pins[st.lid]; if (!p) return;
   if (ATLAS_META && w.setAtlas) w.setAtlas(ATLAS_META);
   if (drawn !== st.lid) { w.setMap(p.svg, []); drawn = st.lid; w.setHold(8); w.zoomReset && w.zoomReset(); }
-  const hallAll = circlesForDay(st.day).filter((r) => r.lid === st.lid);
+  const hallAll = BY_LID[st.lid] || [];
   const rows = hallAll.filter((r) => match(r));
   const pins = [], xs = [], shownSpaces = new Set();
   for (const r of rows) {
@@ -690,13 +710,9 @@ function drawMap() {
 
 function globalHits() {
   const q = st.q.trim().toLowerCase(), out = [];
-  const src = D.ba.circles.concat(D.all.circles);
-  const hit = (xs) => xs.some((x) => x && String(x).toLowerCase().includes(q));
-  for (const c of src) {
-    const l = c.l || 'd1-e123', key = keyOfCircle(c, l);
-    if (!passesTags(key)) continue;
-    if (!c.p || !hit([c.s, c.n, c.ne, c.w, c.we, c.x && c.x.h, c.g, c.wc && String(c.wc)])) continue;
-    out.push({ day: +l.slice(1, l.indexOf('-')), lid: l, s: c.s, n: st.en ? (c.ne || c.n) : c.n, all: c, key });
+  for (const r of ALL_ROWS) {
+    if (!passesTags(r.key)) continue;
+    if (!q || r._q.includes(q)) out.push(r);
   }
   return out;
 }
@@ -771,15 +787,22 @@ function mountPaged(container, items, crossDay, grouped, isGrid, which) {
     const wrap = container.querySelector('.gwrap');
     let lastHdr = wrap.lastElementChild ? wrap.lastElementChild.dataset.hdr : '';
     let curGrid = wrap.lastElementChild ? wrap.lastElementChild.querySelector('.cgrid') : null;
+    let curBuf = [], secBuf = '';
+    const flushGrid = () => { if (curGrid && curBuf.length) { curGrid.insertAdjacentHTML('beforeend', curBuf.join('')); curBuf = []; } };
     for (const r of slice) {
       const hdr = crossDay ? `Day ${r.day || st.day}` : `${hallName(r.lid)} · Day ${r.day || st.day}`;
-      if (hdr !== lastHdr || !curGrid) {
+      if (hdr !== lastHdr || (!curGrid && !secBuf)) {
+        flushGrid();
+        if (curGrid) curGrid = null;
+        if (secBuf) secBuf += '</div></div>';
         lastHdr = hdr;
-        wrap.insertAdjacentHTML('beforeend', `<div class="gsec" data-hdr="${esc(hdr)}"><div class="gsec-h">${esc(hdr)}</div><div class="cgrid${denseCls}" style="--gw:${st.gw}px"></div></div>`);
-        curGrid = wrap.lastElementChild.querySelector('.cgrid');
+        secBuf += `<div class="gsec" data-hdr="${esc(hdr)}"><div class="gsec-h">${esc(hdr)}</div><div class="cgrid${denseCls}" style="--gw:${st.gw}px">`;
       }
-      curGrid.insertAdjacentHTML('beforeend', cardHTML(r, crossDay));
+      if (curGrid) curBuf.push(cardHTML(r, crossDay));
+      else secBuf += cardHTML(r, crossDay);
     }
+    flushGrid();
+    if (secBuf) wrap.insertAdjacentHTML('beforeend', secBuf + '</div></div>');
   };
   renderChunk(false);
   container.onscroll = () => {
@@ -819,7 +842,7 @@ function pick(s, focus = false) {
   const mapW = $('#mapv').clientWidth || 600;
   const detailW = Math.min(340, Math.max(240, mapW * 0.45));
   if (s) {
-    const row = circlesForDay(st.day).find((r) => r.s === s && r.lid === st.lid);
+    const row = boothRow(st.lid, s);
     const xy = (row && row.px) || pos(st.lid, s);
     if (focus && w.focusBooth) posInfo = w.focusBooth(s, xy, detailW);
     else {
@@ -835,7 +858,7 @@ function pick(s, focus = false) {
 
 function showDetail(s) {
   const d = $('#detail'); if (!s) { d.style.display = 'none'; return; }
-  const row = circlesForDay(st.day).find((r) => r.s === s && r.lid === st.lid);
+  const row = boothRow(st.lid, s);
   if (!row) { d.style.display = 'none'; return; }
   const a = row.all || {}, k = row.key;
   let h = `<span class="x" onclick="pick('')">✕</span><h3>${esc(row.n)}</h3>`;
@@ -896,7 +919,7 @@ function renderCirclesTab() {
   const q = st.q.trim();
   const rows = q
     ? globalHits().sort((a, b) => (a.day - b.day) || a.s.localeCompare(b.s, 'ja'))
-    : circlesForDay(st.day).filter((r) => r.lid === st.lid && match(r)).sort((a, b) => a.s.localeCompare(b.s, 'ja'));
+    : (BY_LID[st.lid] || []).filter((r) => match(r)).sort((a, b) => a.s.localeCompare(b.s, 'ja'));
   mountPaged(A, rows, !!q, true, st.tabGrid, 'tab');
 }
 
@@ -1313,8 +1336,13 @@ $('#genre').onchange = (e) => { st.genre = e.target.value; st.sub = ''; st.sub2 
 $('#sub').onchange = (e) => { st.sub = e.target.value; st.sub2 = ''; st.sub3 = ''; fillSub2(); refresh(); };
 $('#sub2').onchange = (e) => { st.sub2 = e.target.value; st.sub3 = ''; fillSub3(); refresh(); };
 $('#sub3').onchange = (e) => { st.sub3 = e.target.value; refresh(); };
-$('#q').oninput = (e) => { st.q = e.target.value; refresh(); };
-$('#en').onclick = () => { st.en = !st.en; saveLS(LS.en, st.en); $('#en').textContent = st.en ? 'EN' : 'JA'; fillGenres(); refresh(); if (st.picked) showDetail(st.picked); };
+let qTimer = 0;
+$('#q').oninput = (e) => { clearTimeout(qTimer); const v = e.target.value; qTimer = setTimeout(() => { st.q = v; refresh(); }, 120); };
+$('#en').onclick = () => {
+  st.en = !st.en; saveLS(LS.en, st.en); $('#en').textContent = st.en ? 'EN' : 'JA';
+  for (const r of ALL_ROWS) r.n = st.en ? (r.all.ne || r.all.n) : r.all.n;
+  fillGenres(); refresh(); if (st.picked) showDetail(st.picked);
+};
 
 document.addEventListener('click', (e) => {
   const gb = e.target.closest('[data-g]');
@@ -1330,7 +1358,7 @@ document.addEventListener('click', (e) => {
   }
   const ed = e.target.closest('[data-edit]');
   if (ed) {
-    const row = circlesForDay(st.day).find((r) => r.s === ed.dataset.edit && r.lid === st.lid);
+    const row = boothRow(st.lid, ed.dataset.edit);
     openAssign([ed.dataset.edit], row ? row.n : ed.dataset.edit);
     e.stopPropagation(); return;
   }
@@ -1367,6 +1395,7 @@ async function load() {
     const d2 = pins['d2-s12'];
     if (d2) for (const d of ['d1-s12', 'd3-s12']) if (!pins[d]) pins[d] = { ...d2, pins: {} };
     D = { pins, areas, fix, all, ba, assign: assign || {} };
+    buildCircleIndex();
     if (atlas) {
       CUTS = atlas.m;
       ATLAS_META = { cols: atlas.cols, rows: atlas.rows, cw: atlas.cw, ch: atlas.ch, sheets: atlas.sheets };
