@@ -332,7 +332,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const ratio = zoomGoal.scale / scale;
       const done = Math.abs(Math.log(ratio)) < 0.003;
       applyZoom(done ? zoomGoal.scale : scale * Math.pow(ratio, k), zoomGoal.x, zoomGoal.y);
-      if (zoomGoal.closing && focusedWing && revealAmount(focusedWing) === 0) closeHall();
+      if (zoomGoal.closing && focusedWing && scale < revealRange(focusedWing)[0] * 0.8) closeHall();
       if (done) zoomGoal = null;
       else schedule();
     }
@@ -1015,7 +1015,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   }
   function drawFloorsAbove() {
     const ratio = scale / fitScale(floors[level].bounds);
-    const t = Math.max(0, Math.min(1, (ratio - 1.2) / 1.1));
+    const t = Math.max(0, Math.min(1, (ratio - floorFade[0]) / (floorFade[1] - floorFade[0])));
     const near = reducedMotion.matches ? Number(t === 0) : 1 - t * t * (3 - 2 * t);
     const far = farFloors();
     const stack = floorStack(-1);
@@ -1672,8 +1672,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const fit = fitScale(floors[level].bounds);
     const max = level === '1F' ? 28 / hallUnit : fit * 10;
     const goal = Math.max(fit * 0.55, Math.min(max, from * factor));
-    if (target && target !== focusedWing && !movement && revealAmount(target, goal) > 0.02) enterWing(target, false);
-    const closing = !target && focusedWing && goal < from && revealAmount(focusedWing, goal) === 0;
+    if (target && target !== focusedWing && !movement && goal >= revealRange(target)[0] * 0.9) enterWing(target, false);
+    const closing = !target && focusedWing && goal < from && goal < revealRange(focusedWing)[0] * 0.8;
     if (smooth && !reducedMotion.matches) zoomGoal = { scale: goal, x, y, closing };
     else {
       applyZoom(goal, x, y);
@@ -1684,10 +1684,16 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   function fitScale(target) {
     return 0.9 * Math.min(width / (target[0][1] - target[0][0]), height / (target[1][1] - target[1][0]));
   }
-  function revealAmount(wing, at = scale) {
+  // The floors above fade out over this zoom range (relative to the venue fit); the hall fades in only after it.
+  const floorFade = [1.2, 2.3];
+  function revealRange(wing) {
     const venueFit = fitScale(venueBounds), hallFit = fitScale(wing.bounds);
-    const start = Math.max(venueFit * 1.18, hallFit * 0.52);
-    const end = Math.max(venueFit * 1.52, hallFit * 0.89);
+    const start = Math.max(venueFit * floorFade[1], hallFit * 0.52);
+    const end = Math.max(venueFit * (floorFade[1] + 0.8), hallFit * 0.89, start + venueFit * 0.5);
+    return [start, end];
+  }
+  function revealAmount(wing, at = scale) {
+    const [start, end] = revealRange(wing);
     const amount = Math.max(0, Math.min(1, (at - start) / (end - start)));
     return reducedMotion.matches ? Number(amount > 0) : amount * amount * (3 - 2 * amount);
   }
