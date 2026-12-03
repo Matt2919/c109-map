@@ -14,6 +14,11 @@ const venueFacilityTypes = {
   food: ['Food and drink', 'FD', '#945d38'],
   entry: ['Entrances', 'IN', '#1c756d'],
   station: ['Train stations', 'TR', '#a0573a'],
+  bus: ['Bus stops', 'BUS', '#2d7d46'],
+  taxi: ['Taxi stands', 'TAXI', '#9a7a1c'],
+  ferry: ['Water bus', 'WB', '#2a6f9e'],
+  shop: ['Shops', 'SH', '#7a5aa8'],
+  atm: ['ATMs', '¥', '#3b7a57'],
   parking: ['Parking', 'P', '#387094'],
 };
 
@@ -192,26 +197,29 @@ const venueLevels = {
       ['food', 694, 470, 'Conference Tower dining'],
     ],
   },
-  // Outdoor view: the site around the building and the ways in. Positions are approximate, like the facilities above.
-  // 'deck' rooms are raised walkways at 2F level; 'ground' and 'plaza' sit on the site floor.
+  // Outdoor view: the site around the building. Positions come from OpenStreetMap (see site.js and
+  // tools/osm_site.mjs), placed on this grid by the same fitted transform; the East 7-8 Link Space entrance is not
+  // mapped in OpenStreetMap and stays approximate.
   'OUT': {
     name: 'Outdoor entrances',
-    rooms: [
-      venueRoom(-20, 30, 920, 640, '', 'ground'),
-      venueRoom(690, 575, 170, 70, '', 'plaza'),
-      venueRoom(860, 585, 50, 60, '', 'deck'),
-      venueRoom(800, 612, 70, 22, '', 'deck'),
-      venueWalk([[520, 560], [560, 560], [560, 630], [700, 630], [700, 640], [520, 640]], ''),
-    ],
+    rooms: [venueRoom(-60, 20, 1120, 1090, '', 'ground')],
     facilities: [
-      ['entry', 770, 580, 'Main Gate · Entrance Plaza', ['2F']],
-      ['entry', 705, 575, 'Conference Tower entrance', ['1F']],
-      ['entry', 745, 424, 'West Atrium entrance', ['1F']],
-      ['entry', 825, 212, 'South 1–2 entrance', ['1F']],
-      ['entry', 551, 482, 'East Galleria entrance', ['1F', '2F']],
-      ['entry', 150, 490, 'East 7–8 Link Space entrance', ['1F']],
-      ['station', 888, 622, 'Yurikamome · Tokyo Big Sight Station (approx. direction)'],
-      ['station', 520, 640, 'Rinkai Line · Kokusai-tenjijo Station (approx. direction)'],
+      ['entry', 750, 475, 'Main entrance · 2F Entrance Plaza', ['2F']],
+      ['entry', 750, 497, 'Conference Tower entrance', ['1F']],
+      ['entry', 764, 390, 'West Exhibition Halls entrance', ['1F']],
+      ['entry', 843, 231, 'South Exhibition Halls entrance', ['1F']],
+      ['entry', 500, 476, 'East Exhibition Halls entrance · Galleria', ['1F', '2F']],
+      ['entry', 140, 466, 'East 7–8 Link Space entrance (approximate)', ['1F']],
+      ['station', 958, 663, 'Yurikamome · Tokyo Big Sight Station (elevated, walkway to the 2F Entrance Plaza)'],
+      ['station', 519, 987, 'Yurikamome · Ariake Station'],
+      ['station', 653, 1062, 'Rinkai Line · Kokusai-tenjijo Station (underground)'],
+      ['ferry', 917, 516, 'Water bus · Ariake Passenger Terminal'],
+      ['bus', 840, 578, 'Bus · Tokyo Big Sight'],
+      ['bus', 971, 644, 'Bus · Tokyo Big Sight Station'],
+      ['bus', 603, 645, 'Bus · Tokyo Big Sight East Halls'],
+      ['bus', 718, 993, 'Bus · Kokusai-tenjijo Station'],
+      ['taxi', 755, 567, 'Taxi stand · Entrance Plaza'],
+      ['taxi', 622, 1016, 'Taxi stand · Kokusai-tenjijo Station'],
     ],
   },
   'B1': {
