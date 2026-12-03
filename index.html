@@ -164,21 +164,32 @@ body.detail-open #venue-stack{display:none}
 #venue-controls select,#venue-info button{font:600 12px system-ui;background:#25367e;color:#fff;border:1px solid #8499ed;border-radius:6px;padding:6px 8px;max-width:100%}
 #venue-facility,#venue-route{width:min(190px,45vw)}
 #venue-steps{max-width:300px;margin-bottom:6px;padding:10px 12px;font-size:12px;background:#192768;border:1px solid #ffd23f;border-radius:10px;box-shadow:0 2px 10px #0002}
+#venue-info:not([hidden])~#venue-steps{display:none}
+#venue-steps summary{cursor:pointer;margin-top:6px;color:#ffe9a0}
 #venue-steps ol{margin:6px 0 0;padding-left:18px;color:#dce6ff}
 #venue-steps li{margin:3px 0}
 #venue-steps li button{font:700 10px system-ui;background:#25367e;color:#ffd23f;border:1px solid #8499ed;border-radius:5px;padding:1px 5px;margin-right:5px;cursor:pointer}
 #venue-steps p{margin:3px 0 0;color:#ffe9a0}
 #venue-steps #venue-steps-note{color:#c9d4f5;font-size:11px;margin-top:6px}
-@media(max-width:560px){#venue-steps{font-size:11px;padding:8px 10px}#venue-steps ol{max-height:20vh;overflow:auto}}
 #venue-steps-close{float:right;font:600 12px system-ui;background:#25367e;color:#fff;border:1px solid #8499ed;border-radius:6px;padding:2px 7px}
 #venue-info{max-width:280px;margin-bottom:6px;padding:10px 12px;font-size:12px}
 #venue-info p{margin:5px 0 0;color:#dce6ff}
 #venue-info button{margin-left:4px}
 #venue-close{float:right}
+#venue-tools a{color:#ffe9a0}
 #venue-info button:focus-visible,#venue-controls select:focus-visible{outline:2px solid #e7fa85;outline-offset:2px}
 body.detail-open #venue-tools{display:none}
 .venue-upper #table-cuts,.venue-upper #hdr-filters,.venue-upper #q,.venue-upper #fltbtn{display:none}
 @media(pointer:coarse){#venue-controls select,#venue-info button{min-height:36px}}
+@media(max-width:560px){
+  #venue-stack{display:none}
+  #venue-tools{width:min(320px,calc(100% - 72px))}
+  #venue-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #venue-controls select{width:100%}
+  #venue-floor{grid-column:1/-1}
+  #venue-steps-body,#venue-info{max-height:28vh;overflow:auto}
+  #venue-steps summary,#venue-steps-close{min-height:24px}
+}
 #mapv:has(#boxbar[style*="flex"]) #map-style{top:52px}
 #map-style button:focus-visible,#axon:focus-visible{outline:3px solid #efad35;outline-offset:-3px}
 @media(pointer:coarse){#map-style button{min-height:36px}}
@@ -209,16 +220,23 @@ body.detail-open #venue-tools{display:none}
    <section id="venue-info" aria-label="Selected facility" hidden>
     <button id="venue-close" type="button" aria-label="Close facility details">×</button>
     <strong id="venue-info-name" aria-live="polite"></strong><p id="venue-info-location"></p><p id="venue-info-links"></p>
+    <p><a id="venue-info-source" hidden target="_blank" rel="noopener">Official C109 map (PDF)</a></p>
    </section>
    <section id="venue-steps" aria-label="Walking route" hidden>
     <button id="venue-steps-close" type="button" aria-label="Clear the walking route">×</button>
-    <strong id="venue-steps-name" aria-live="polite"></strong><p id="venue-steps-meta"></p><ol id="venue-steps-list"></ol>
-    <p id="venue-steps-note"></p>
+    <strong id="venue-steps-name" aria-live="polite"></strong><p id="venue-steps-meta"></p>
+    <details id="venue-directions">
+     <summary>Directions and entry info</summary>
+     <div id="venue-steps-body">
+      <ol id="venue-steps-list"></ol><p id="venue-steps-note"></p>
+      <p><a id="venue-steps-source" target="_blank" rel="noopener">Official C109 map (PDF)</a></p>
+     </div>
+    </details>
    </section>
    <div id="venue-controls">
     <select id="venue-floor" aria-label="Venue floor"></select>
     <select id="venue-facility" aria-label="Find a facility"></select>
-    <select id="venue-route" aria-label="Walking route to a hall"></select>
+    <select id="venue-route" aria-label="Walking route"></select>
    </div>
   </div>
   <nav id="venue-stack" aria-label="Venue floor stack" hidden></nav>
@@ -228,9 +246,9 @@ body.detail-open #venue-tools{display:none}
  <div id="list"></div>
  <div id="circles"></div>
 </div>
-<script src="venue.js?v=12"></script>
+<script src="venue.js?v=13"></script>
 <script src="site.js?v=5"></script>
-<script src="isometric.js?v=48"></script>
+<script src="isometric.js?v=49"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {
@@ -261,6 +279,7 @@ const activeCamera = () => useIso ? isoMap : map.contentWindow;
 const venueOnly = () => useIso && venueFloor !== '1F';
 const hallTitle = (level) => `${level} · ${venueLevels[level].name}`;
 const floorSelect = $('#venue-floor'), facilitySelect = $('#venue-facility'), floorStack = $('#venue-stack');
+for (const id of ['#venue-info-source', '#venue-steps-source']) $(id).href = C109_INFO_MAP;
 floorSelect.replaceChildren(...[...venueFloorOrder, 'OUT'].map(level => new Option(hallTitle(level), level)));
 for (const level of [...venueFloorOrder].reverse()) {
   const button = document.createElement('button');
@@ -286,13 +305,28 @@ floorStack.onclick = (e) => {
   if (button) isoMap.setFloor(button.dataset.floor);
 };
 function fillFacilities() {
-  facilitySelect.replaceChildren(new Option('Find a facility', ''));
+  facilitySelect.replaceChildren(new Option('Find a facility…', ''));
+  const addOption = (group, place, level, index) => {
+    const name = place.split(' · ').slice(0, 2).join(' · ');
+    group.append(new Option(`${name} (${level === 'OUT' ? 'Outside' : level})`, `${level}:${index}`));
+  };
+  const essentials = document.createElement('optgroup');
+  essentials.label = 'C109 entry & help';
+  for (const type of C109_ENTRY_HELP) {
+    for (const [level, { facilities }] of Object.entries(venueLevels)) {
+      facilities.forEach(([kind, , , place], index) => {
+        if (kind === type) addOption(essentials, place, level, index);
+      });
+    }
+  }
+  facilitySelect.append(essentials);
   const facilities = venueLevels[venueFloor].facilities;
   for (const [type, [label, icon]] of Object.entries(venueFacilityTypes)) {
+    if (C109_ENTRY_HELP.has(type)) continue;
     const group = document.createElement('optgroup');
     group.label = `${icon} · ${label}`;
     facilities.forEach(([kind, , , place], index) => {
-      if (kind === type) group.append(new Option(place, index));
+      if (kind === type) addOption(group, place, venueFloor, index);
     });
     if (group.children.length) facilitySelect.append(group);
   }
@@ -300,13 +334,14 @@ function fillFacilities() {
 function showFacility(facility, index) {
   const panel = $('#venue-info');
   panel.hidden = !facility;
-  facilitySelect.value = facility ? index : '';
+  facilitySelect.value = facility ? `${venueFloor}:${index}` : '';
   if (!facility) return;
   if (st.picked) pick('');
   const [type, , , place, links] = facility;
   const [label, icon] = venueFacilityTypes[type];
   $('#venue-info-name').textContent = `${icon} · ${label}`;
   $('#venue-info-location').textContent = `${venueFloor} · ${place}`;
+  $('#venue-info-source').parentElement.hidden = $('#venue-info-source').hidden = !C109_ENTRY_HELP.has(type);
   const targets = $('#venue-info-links');
   targets.replaceChildren();
   targets.hidden = !links;
@@ -348,7 +383,11 @@ function setVenueFloor(level) {
   applySidebar(false);
 }
 floorSelect.onchange = () => isoMap.setFloor(floorSelect.value);
-facilitySelect.onchange = () => isoMap.focusFacility(facilitySelect.value === '' ? null : Number(facilitySelect.value));
+facilitySelect.onchange = () => {
+  const [level, index] = facilitySelect.value.split(':');
+  if (level) isoMap.focusFacilityOnFloor(level, Number(index));
+  else isoMap.focusFacility(null);
+};
 $('#venue-close').onclick = () => { isoMap.focusFacility(null); facilitySelect.focus(); };
 $('#venue-info-links').onclick = (e) => {
   const button = e.target.closest('button[data-floor]');
@@ -357,13 +396,19 @@ $('#venue-info-links').onclick = (e) => {
 fillFacilities();
 // Walking routes: from either station to a hall block, drawn on the map and listed step by step.
 const routeSelect = $('#venue-route');
-routeSelect.append(new Option('Walk to a hall…', ''));
+const directions = $('#venue-directions');
+const compactVenue = matchMedia('(max-width:560px)');
+routeSelect.append(new Option('Walking routes…', ''));
+const entryRoutes = document.createElement('optgroup');
+entryRoutes.label = 'C109 entry routes';
+routeSelect.append(entryRoutes);
 for (const [fromKey, from] of Object.entries(venueRoutes.from)) {
   const group = document.createElement('optgroup');
   group.label = `From ${from.name}`;
   for (const [toKey, to] of Object.entries(venueRoutes.to)) {
     if (to.only && !to.only.includes(fromKey)) continue;
-    group.append(new Option(`${to.name} · from ${from.name.split(' (')[0]}`, `${fromKey}:${toKey}`));
+    const name = to.event ? `${to.name} · from ${from.name.split(' (')[0]}` : to.name;
+    (to.event ? entryRoutes : group).append(new Option(name, `${fromKey}:${toKey}`));
   }
   routeSelect.append(group);
 }
@@ -371,27 +416,34 @@ function showRoute(route) {
   const panel = $('#venue-steps');
   panel.hidden = !route;
   if (!route) { routeSelect.value = ''; return; }
-  $('#venue-steps-name').textContent = `${route.from} → ${route.to}`;
+  directions.open = !compactVenue.matches;
+  $('#venue-steps-name').textContent = route.to;
   $('#venue-steps-meta').textContent = `About ${route.minutes} min · ${route.metres} m on foot`;
-  $('#venue-steps-note').textContent = route.note || 'This is the everyday way in. On C109 days entry is by time slot (early 10:30, morning 11:00, afternoon 12:30) through C109 waiting areas (see the C109 receptions in Walk to a hall), and routes can change: follow the staff.';
-  $('#venue-steps-list').replaceChildren(...route.steps.map(({ floor, text }) => {
+  $('#venue-steps-note').textContent = route.note || 'This route shows regular venue access. For Comic Market, check the C109 entry routes and follow event staff.';
+  $('#venue-steps-list').replaceChildren(...route.steps.map(({ floor, text, inside }, index) => {
     const item = document.createElement('li'), button = document.createElement('button');
     button.type = 'button';
-    button.dataset.floor = floor;
-    button.textContent = floor;
-    button.setAttribute('aria-label', `View ${hallTitle(floor)}`);
+    button.dataset.step = index;
+    button.textContent = inside ? floor : 'Outside';
+    button.setAttribute('aria-label', `Show step ${index + 1} on the map`);
     item.append(button, text);
     return item;
   }));
 }
 routeSelect.onchange = () => {
   const [fromKey, toKey] = routeSelect.value.split(':');
+  isoMap.focusFacility(null);
   showRoute(isoMap.setRoute(fromKey, toKey));
 };
 $('#venue-steps-close').onclick = () => { showRoute(isoMap.setRoute(null)); routeSelect.focus(); };
 $('#venue-steps-list').onclick = (e) => {
-  const button = e.target.closest('button[data-floor]');
-  if (button) isoMap.setFloor(button.dataset.floor);
+  const button = e.target.closest('button[data-step]');
+  if (!button) return;
+  isoMap.focusRouteStep(Number(button.dataset.step));
+  if (compactVenue.matches) {
+    directions.open = false;
+    directions.querySelector('summary').focus();
+  }
 };
 function applyView() {
   document.body.classList.toggle('iso-mode', useIso);

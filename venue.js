@@ -25,6 +25,8 @@ const venueFacilityTypes = {
   changing: ['C109 changing rooms', 'CHG', '#a8407c'],
   cloak: ['C109 paid cloakrooms', 'CLK', '#6f5a9e'],
   queue: ['C109 receptions & waiting areas', 'Q', '#c0641d'],
+  ticket: ['C109 eplus ticket exchange', 'QR', '#c0641d'],
+  intl: ['C109 International Desk', 'INT', '#1c756d'],
   hq: ['C109 HQ, information & lost and found', 'HQ', '#c0641d'],
 };
 
@@ -37,6 +39,8 @@ const towerPlate = (label) => venueRoom(713, 424, 106, 104, label, 'room');
 
 // C109 West–South reception (C109 catalog notes, p18–19)
 const WEST_SOUTH_RECEPTION = "C109 West–South early-entry reception · Entrance Plaza 2F beside Tully's (by the Event Plaza) · early entry with a West–South ticket: reception from 8:00, then wait on the West rooftop until the 10:30 opening · morning entry (from 11:00) has no reception and waits in Promenade Park or the East parking lot; afternoon entry (about 12:30) waits in Promenade Park and comes in from the West side only · same-day afternoon wristbands on sale from 12:30 near the big screen on this plaza (position approximate)";
+const C109_INFO_MAP = 'https://comiket.co.jp/info-a/TAFO/C109TAFO/C109_InternationalMap.pdf';
+const C109_ENTRY_HELP = new Set(['queue', 'ticket', 'intl']);
 // Each facility entry is [type, x, y, location, optional connecting floors, optional short name for its map label].
 const venueLevels = {
   '1F': {
@@ -87,6 +91,7 @@ const venueLevels = {
       ['hq', 345, 456, 'C109 East Area HQ · East 2 Hall, Galleria side · information, lost and found Days 1–2 8:00–16:00, Day 3 8:00–15:00, valuables handed in here · official shop', null, 'HQ'],
       ['hq', 158, 476, 'C109 information · East 7 by the Link Space · lost and found Days 1–2 8:00–16:00, Day 3 8:00–15:00', null, 'Info'],
       ['hq', 748, 350, 'C109 West Area HQ · West Atrium · information, lost and found Days 1–2 8:00–16:00, Day 3 8:00–15:00 · official shop (the Organizer\'s HQ is upstairs on 2F)', null, 'HQ'],
+      ['intl', 758, 342, 'International Desk · West Atrium, between West 1 and 2 · Help in English, Chinese and Korean (position approximate)'],
       ['hq', 843, 117, 'C109 information · South 2 Hall · lost and found Days 1–2 8:00–16:00, Day 3 8:00–15:00', null, 'Info'],
       ['hq', 845, 194, 'C109 South Area HQ · South 1 Hall, entrance end', null, 'HQ'],
       ['cosplay', 192, 446, 'C109 cosplay area · East 8, inside and outside the hall · Days 1–2 10:30–16:30, Day 3 10:30–16:00', null, 'Cosplay'],
@@ -140,8 +145,10 @@ const venueLevels = {
       ['elevator', 875, 168, 'South Halls · Parking end', ['1F', '4F', '5F']],
       // C109
       ['hq', 752, 352, "C109 Organizer's HQ · West Atrium 2F (position approximate)", null, 'HQ'],
+      ['intl', 524, 477, 'International Desk · East Galleria, near the connecting bridge by East 1 · Help in English, Chinese and Korean (position approximate)'],
       ['aid', 815, 196, 'C109 first aid room · South 1 Hall 2F (position approximate)'],
       ['queue', 800, 485, WEST_SOUTH_RECEPTION, null, 'W–S reception'],
+      ['ticket', 809, 518, 'eplus QR exchange · Entrance Plaza under the Conference Tower · Same-day exchange from 12:30. Exchange for later days from 13:30 (position approximate).'],
     ],
   },
   '3F': {
@@ -245,11 +252,11 @@ const venueLevels = {
       ['entry', 750, 497, 'Conference Tower entrance', ['1F'], 'Tower'],
       ['entry', 764, 390, 'West Exhibition Halls entrance', ['1F'], 'West'],
       ['entry', 843, 231, 'South Exhibition Halls entrance', ['1F'], 'South'],
-      ['entry', 500, 476, 'East Exhibition Halls entrance · Galleria', ['1F', '2F'], 'East 1–6'],
+      ['entry', 500, 476, 'East Galleria · Access to East 1–3. East 4–6 are closed during C109.', ['1F', '2F'], 'East 1–3'],
       ['entry', 140, 466, 'East 7–8 Link Space entrance (approximate)', ['1F'], 'East 7–8'],
       ['station', 958, 663, 'Yurikamome · Tokyo Big Sight Station (U-11, formerly Kokusai-tenjijo-seimon) · elevated, 3 min walk on the deck to the 2F Entrance Plaza'],
       ['station', 519, 987, 'Yurikamome · Ariake Station'],
-      ['station', 653, 1062, 'Rinkai Line · Kokusai-tenjijo Station (R03, underground) · about 7 min walk up the East Promenade'],
+      ['station', 653, 1062, 'Rinkai Line · Kokusai-tenjijo Station (R03, underground) · about 7 min via the East Promenade. Comiket recommends this station for C109.'],
       ['ferry', 917, 516, 'Water bus · Tokyo Big Sight stop (Ariake Passenger Terminal) · from Hinode Pier, about 20 min · 2 min walk'],
       ['bus', 840, 578, 'Bus · Central Terminal (1F, under the Entrance Plaza) · C109: temporary direct Toei buses from Tokyo Station (Marunouchi South Exit) and JR Bus Kanto from the Yaesu side, about 30 min'],
       ['bus', 971, 644, 'Bus · Tokyo Big Sight Station'],
@@ -261,7 +268,7 @@ const venueLevels = {
       ['changing', 1098, 742, 'C109 changing rooms · TFT West wing 2F: women Hall 1000, men Hall 500 · from 8:00 for early changing-room tickets (A 8:00–9:30, B 9:30–11:00), then the garden cosplay area; on the way home everyone can use them until 17:30, Day 3 until 17:00', null, 'Changing'],
       ['cloak', 1098, 800, 'C109 paid cloakroom · TFT West wing 2F · 8:30–16:30, Day 3 until 16:00 · ¥500 an item', null, 'Cloak'],
       ['queue', -130, 750, 'C109 East-area reception and waiting area · East parking lot (temporary outdoor lot past East 7) · early entry with an East-area ticket: reception from 8:00, wait here, in at 10:30 · morning entry (from 11:00) can choose to wait here instead of Promenade Park · from 12:00, East-area tickets enter through the West–South area (position approximate)', null, 'East reception'],
-      ['queue', 800, 485, WEST_SOUTH_RECEPTION, null, 'W–S reception'],
+      ['ticket', 758, 1042, 'eplus QR exchange · Near Kokusai-tenjijo Station · Same-day exchange from 8:00 to 12:30. After 12:30, use the Entrance Plaza exchange (position approximate).'],
       ['cosplay', 192, 446, 'C109 cosplay area · East 8, inside and outside the hall · Days 1–2 10:30–16:30, Day 3 10:30–16:00', null, 'Cosplay'],
       ['cosplay', 4, 648, 'C109 cosplay area · "antenna site" outside East 7 · Days 1–3 13:00–16:00 (position approximate)', null, 'Cosplay'],
       ['cosplay', 672, 556, 'C109 cosplay area · garden outside the Conference Tower 1F (its north side) · Days 1–2 10:30–16:30, Day 3 10:30–16:00 (position approximate)', null, 'Cosplay'],
@@ -297,7 +304,7 @@ const venueRoutes = {
     rinkai: {
       name: 'Kokusai-tenjijo Sta. (Rinkai Line)',
       legs: [
-        { floor: '1F', step: 'Leave the station to the right and walk north up the East Promenade (イーストプロムナード)',
+        { floor: '1F', step: 'Leave the station to the right and follow the East Promenade (イーストプロムナード) toward Tokyo Big Sight',
           points: [[699, 1048], [699, 1040], [713, 1040], [722, 1031], [734, 1031], [772, 1032], [770, 934], [769, 845], [767, 726]] },
         { floor: '2F', via: 'Up onto the deck', step: 'Cross Yagura Bridge (やぐら橋) over the main road to the Entrance Plaza',
           points: [[767, 726], [758, 690], [758, 600], [760, 560], [765, 537], [760, 500], [756, 462]] },
@@ -314,15 +321,6 @@ const venueRoutes = {
           points: [[520, 470], [492, 476], [470, 470], [470, 445]] },
       ],
     },
-    e456: {
-      name: 'East 4–6',
-      legs: [
-        { floor: '2F', inside: true, step: 'Through the Main Gate and Entrance Hall, then the North Concourse to the East Galleria',
-          points: [[756, 460], [740, 440], [700, 438], [664, 440], [630, 443], [600, 458], [575, 478], [548, 488], [522, 474]] },
-        { floor: '1F', inside: true, via: 'Stairs down to 1F', step: 'Galleria 1F to East 4',
-          points: [[520, 470], [492, 482], [440, 488], [430, 518]] },
-      ],
-    },
     e7: {
       name: 'East 7',
       legs: [
@@ -333,7 +331,7 @@ const venueRoutes = {
       ],
     },
     e8: {
-      name: 'East 8',
+      name: 'East 8 · Indoor cosplay',
       legs: [
         { floor: '2F', inside: true, step: 'Through the Main Gate and Entrance Hall, along the North Concourse and the whole East Galleria',
           points: [[756, 460], [740, 440], [700, 438], [664, 440], [630, 443], [600, 458], [575, 478], [548, 488], [520, 482], [400, 482], [311, 488]] },
@@ -354,6 +352,7 @@ const venueRoutes = {
     // stations a route starts from; "direct" replaces the station's own legs.
     c109ws: {
       name: 'C109 West–South reception',
+      event: true,
       note: 'C109 day: this reception is for early entry with a West–South ticket (from 8:00; you then wait on the West rooftop until 10:30). Morning and afternoon entry have no reception: staff send you from the station to Promenade Park or, for morning entry, the East parking lot. Follow the staff; they may change the way.',
       legs: [
         { floor: '2F', step: "C109 West–South reception, beside Tully's by the Event Plaza (position approximate)", points: [[756, 462], [790, 478], [800, 485]] },
@@ -361,15 +360,16 @@ const venueRoutes = {
     },
     c109east: {
       name: 'C109 East-area reception',
+      event: true,
       only: ['rinkai'],
       note: 'C109 day: the reception for early entry with an East-area ticket (from 8:00, in at 10:30); morning entry can also choose to wait here. From 12:00, East-area tickets enter through the West–South area. Comiket draws this way from Kokusai-tenjijo Station. Follow the staff; the last stretch into the parking lot is approximate.',
       direct: {
         rinkai: [
-          { floor: '1F', step: 'Leave the station to the right and walk north up the East Promenade',
+          { floor: '1F', step: 'Leave the station to the right and follow the East Promenade toward Tokyo Big Sight',
             points: [[699, 1048], [699, 1040], [713, 1040], [722, 1031], [734, 1031], [772, 1032], [770, 934]] },
-          { floor: '1F', step: 'Turn left past Ariake Park Building, then right, north to the road along the East halls',
+          { floor: '1F', step: 'Turn left past Ariake Park Building, then right toward the road along the East halls',
             points: [[770, 934], [711, 934], [681, 939], [643, 940], [593, 923], [548, 919], [543, 849], [541, 784], [537, 690], [541, 645]] },
-          { floor: '1F', step: 'Walk west along the East halls to the East parking lot past East 7; the reception is at its far end',
+          { floor: '1F', step: 'Follow the road along the East halls to the East parking lot past East 7. The reception is at the far end.',
             points: [[541, 645], [490, 644], [108, 649], [44, 652], [10, 658], [-17, 674], [-36, 694], [-48, 718], [-90, 745], [-130, 750]] },
         ],
       },
