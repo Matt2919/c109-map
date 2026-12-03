@@ -19,7 +19,7 @@ TILE = 4
 THUMB_SIZE = (98, 140)
 FULL_SIZE = (180, 256)
 PREVIEW_COLS = 64
-PREVIEW_W, PREVIEW_H = 20, 30
+PREVIEW_W, PREVIEW_H = 30, 42
 
 
 def read_json(name):
@@ -52,7 +52,7 @@ def write_catalog(output, atlas, cut_size):
             key = f"{hall}-{digest}"
             overviews[hall] = {
                 "key": key,
-                "file": f"previews/{key}.webp",
+                "file": f"previews/{key}-{PREVIEW_W}x{PREVIEW_H}.webp",
                 "cols": PREVIEW_COLS,
                 "rows": (len(cuts_in_hall) + PREVIEW_COLS - 1) // PREVIEW_COLS,
             }
@@ -111,7 +111,7 @@ def write_hall_art(output, atlas, cut_source, cut_size, meta, slots):
             full.paste(cut, (col * full_w, row * full_h))
             small = cut.resize(THUMB_SIZE, Image.Resampling.LANCZOS)
             thumb.paste(small, (col * thumb_w, row * thumb_h))
-            mini = small.resize((PREVIEW_W, PREVIEW_H), Image.Resampling.LANCZOS)
+            mini = cut.resize((PREVIEW_W, PREVIEW_H), Image.Resampling.LANCZOS)
             preview.paste(mini, (slot % PREVIEW_COLS * PREVIEW_W, slot // PREVIEW_COLS * PREVIEW_H))
             if index == per_tile - 1 or slot == len(slots) - 1:
                 filename = f"{meta['key']}-{slot // per_tile}.webp"

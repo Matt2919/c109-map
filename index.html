@@ -180,7 +180,7 @@ span.acct{color:var(--mut)}
  <div id="list"></div>
  <div id="circles"></div>
 </div>
-<script src="isometric.js?v=13"></script>
+<script src="isometric.js?v=14"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {
@@ -1836,7 +1836,7 @@ async function load() {
   $('#hdr').inert = true;
   try {
     const [manifest, pins, fix, assign] = await Promise.all([
-      jsonFile('catalog/index.json?v=3', true), jsonFile('data/pinmaps.json'),
+      jsonFile('catalog/index.json?v=4', true), jsonFile('data/pinmaps.json'),
       jsonFile('data/pin_fix.json'), jsonFile('data/assignments.json').catch(() => ({})),
     ]);
     const d2 = pins['d2-s12'];
