@@ -678,22 +678,22 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
 
   // Neighboring floors keep a fixed height above and below the current one, so they move with the map and never
   // slide against it while zooming. Floors below always show; floors above fade out as you zoom in on the current floor.
+  // Every floor sits at a fixed height in world units, so the stack moves with the map exactly. The exhibition level
+  // is taller than the others, and the Conference Tower has no 3F-5F.
+  const floorElevation = { B1: -1, '1F': 0, '2F': 1.3, '3F': 2.1, '4F': 2.9, '5F': 3.7, '6F': 4.5, '7F': 5.3, '8F': 6.1 };
+  const floorUnit = () => (venueBounds[1][1] - venueBounds[1][0]) * 0.2 * scale;
   function floorStack(direction) {
     const index = venueFloorOrder.indexOf(level);
-    const rise = (venueBounds[1][1] - venueBounds[1][0]) * 0.3 * scale;
-    const first = direction > 0 ? Math.min(rise, height * 0.24) : rise;
     const list = [];
-    // Floors beyond the neighbor stack closer together, and only show when fully zoomed out.
     for (let k = 1; ; k++) {
       const neighbor = venueFloorOrder[index + (direction < 0 ? k : -k)];
       if (!neighbor) break;
-      list.push({ neighbor, k, deck: floors[neighbor].deck });
-    }
-    const room = height * (direction > 0 ? 0.3 : 0.28) - first;
-    const step = Math.max(15, Math.min(rise * 0.38, room / Math.max(1, list.length - 1)));
-    for (const f of list) {
-      f.dy = direction * (first + (f.k - 1) * step);
-      f.decks = f.deck.map((points) => points.map(screen));
+      list.push({
+        neighbor,
+        k,
+        dy: -(floorElevation[neighbor] - floorElevation[level]) * floorUnit(),
+        decks: floors[neighbor].deck.map((points) => points.map(screen)),
+      });
     }
     return list.reverse();
   }
@@ -748,7 +748,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       if (alpha <= 0.01) continue;
       ctx.save();
       ctx.globalAlpha = alpha;
-      const placed = f.decks.map((points) => slab(points, f.dy, 7, '#1d2f8c', '#0f1a5c', '#9db2f2'));
+      const placed = f.decks.map((points) => slab(points, f.dy, Math.max(4, floorUnit() * 0.06), '#1d2f8c', '#0f1a5c', '#9db2f2'));
       if (f.k === 1) stackLabel(`${f.neighbor} below`, placed.flat(), 1, '#dce9ff');
       else farLabel(f.neighbor, placed.flat(), '#c4d3ff');
       ctx.restore();
@@ -760,7 +760,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       for (const name of connects || []) {
         const info = stackInfo.get(name);
         if (!info || info.alpha <= 0.05) continue;
-        const ex = type === 'elevator' ? x : x + Math.min(34, Math.abs(info.dy) * 0.45), ey = y + info.dy;
+        const ex = type === 'elevator' ? x : x + Math.abs(info.dy) * 0.45, ey = y + info.dy;
         ctx.save();
         ctx.globalAlpha = info.alpha;
         ctx.lineCap = 'round';
@@ -800,8 +800,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       ctx.save();
       ctx.globalAlpha = alpha;
       // A shadow on the floor underneath, then the raised slab with a bright rim, so it reads as hovering above.
-      if (f.k === 1) for (const points of f.decks) polygon(points.map(([x, y]) => [x, y + 6]), '#0a1450a0');
-      const placed = f.decks.map((points) => slab(points, f.dy, 9, '#9fd0ff8c', '#5d93da', '#f2f9ff'));
+      if (f.k === 1) for (const points of f.decks) polygon(points.map(([x, y]) => [x, y + floorUnit() * 0.05]), '#0a1450a0');
+      const placed = f.decks.map((points) => slab(points, f.dy, Math.max(5, floorUnit() * 0.07), '#9fd0ff8c', '#5d93da', '#f2f9ff'));
       if (f.k === 1) stackLabel(`${f.neighbor} above`, placed.flat(), -1, '#ffffff');
       else farLabel(f.neighbor, placed.flat(), '#ffffff');
       ctx.restore();
