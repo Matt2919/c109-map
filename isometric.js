@@ -257,6 +257,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     frame = 0,
     frameDeadline = 0;
   const pins = [];
+  let stackInfo = new Map(),
+    transportLinks = [];
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let movement = null,
     travelDeadline = 0,
@@ -388,6 +390,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       drawVenueRooms();
       drawFacilities();
       drawFloorsAbove();
+      drawStackLinks();
       return;
     }
     drawVenue(opacity);
@@ -395,6 +398,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       pins.length = 0;
       drawFacilities();
       drawFloorsAbove();
+      drawStackLinks();
       return;
     }
     ctx.save();
@@ -499,6 +503,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     ctx.restore();
     drawFacilities();
       drawFloorsAbove();
+      drawStackLinks();
   }
   function makeHallLayer(maxDensity = 2, maxEdge = 2350) {
     const layer = document.createElement('canvas');
@@ -671,11 +676,27 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   // slide against it while zooming. Floors below always show; floors above fade out as you zoom in on the current floor.
   function floorStack(direction) {
     const index = venueFloorOrder.indexOf(level);
-    const neighbor = venueFloorOrder[index + (direction < 0 ? 1 : -1)];
-    if (!neighbor) return null;
     const rise = (venueBounds[1][1] - venueBounds[1][0]) * 0.3 * scale;
-    const dy = direction * (direction > 0 ? Math.min(rise, height * 0.24) : rise);
-    return { neighbor, dy, decks: floors[neighbor].deck.map((points) => points.map(screen)) };
+    const first = direction > 0 ? Math.min(rise, height * 0.24) : rise;
+    const list = [];
+    // Floors beyond the neighbor stack closer together, and only show when fully zoomed out.
+    for (let k = 1; ; k++) {
+      const neighbor = venueFloorOrder[index + (direction < 0 ? k : -k)];
+      if (!neighbor) break;
+      list.push({ neighbor, k, deck: floors[neighbor].deck });
+    }
+    const room = height * (direction > 0 ? 0.3 : 0.28) - first;
+    const step = Math.max(15, Math.min(rise * 0.38, room / Math.max(1, list.length - 1)));
+    for (const f of list) {
+      f.dy = direction * (first + (f.k - 1) * step);
+      f.decks = f.deck.map((points) => points.map(screen));
+    }
+    return list.reverse();
+  }
+  // 1 when fully zoomed out (every floor shows), 0 from the fit scale onward.
+  function farFloors() {
+    const ratio = scale / fitScale(floors[level].bounds);
+    return reducedMotion.matches ? Number(ratio < 0.8) : Math.max(0, Math.min(1, (1 - ratio) / 0.25));
   }
   function slab(points, dy, thickness, top, side, edge) {
     const moved = points.map(([x, y]) => [x, y + dy]);
@@ -699,6 +720,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     ctx.stroke();
     return moved;
   }
+  // Floors past the first neighbor get a short name at their right edge, so a full stack stays readable.
+  function farLabel(name, moved, color) {
+    const visible = moved.filter(([x, y]) => x > 25 && x < width - 70 && y > 30 && y < height - 30);
+    if (!visible.length) return;
+    const [x, y] = visible.reduce((best, point) => (point[0] > best[0] ? point : best));
+    mapText(name, [x + 16, y], color, 10);
+  }
   function stackLabel(text, moved, direction, color) {
     const visible = moved.filter(([x, y]) => x > 25 && x < width - 44 && y > 38 && y < height - 35);
     if (!visible.length) return;
@@ -706,26 +734,74 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     mapText(text, [x, y + direction * 16], color, 11);
   }
   function drawFloorContext() {
-    // Below the current floor: solid, always visible, drawn first so the current floor sits on top of it.
-    const below = floorStack(1);
-    if (!below) return;
-    const placed = below.decks.map((points) => slab(points, below.dy, 7, '#1d2f8c', '#0f1a5c', '#9db2f2'));
-    stackLabel(`${below.neighbor} below`, placed.flat(), 1, '#dce9ff');
+    stackInfo = new Map();
+    // Below the current floor: solid, drawn first so the current floor sits on top of it. The first floor below
+    // always shows; the rest appear when fully zoomed out.
+    const far = farFloors();
+    for (const f of floorStack(1)) {
+      const alpha = f.k === 1 ? 1 : far;
+      stackInfo.set(f.neighbor, { dy: f.dy, alpha });
+      if (alpha <= 0.01) continue;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const placed = f.decks.map((points) => slab(points, f.dy, 7, '#1d2f8c', '#0f1a5c', '#9db2f2'));
+      if (f.k === 1) stackLabel(`${f.neighbor} below`, placed.flat(), 1, '#dce9ff');
+      else farLabel(f.neighbor, placed.flat(), '#c4d3ff');
+      ctx.restore();
+    }
+  }
+  // A shaft or ramp from each drawn stair, escalator and elevator up or down to the floors it serves.
+  function drawStackLinks() {
+    for (const { type, x, y, connects } of transportLinks) {
+      for (const name of connects || []) {
+        const info = stackInfo.get(name);
+        if (!info || info.alpha <= 0.05) continue;
+        const ex = type === 'elevator' ? x : x + Math.min(34, Math.abs(info.dy) * 0.45), ey = y + info.dy;
+        ctx.save();
+        ctx.globalAlpha = info.alpha;
+        ctx.lineCap = 'round';
+        const band = (width, color, dash) => {
+          ctx.beginPath();
+          ctx.setLineDash(dash);
+          ctx.moveTo(x, y);
+          ctx.lineTo(ex, ey);
+          ctx.lineWidth = width;
+          ctx.strokeStyle = color;
+          ctx.stroke();
+        };
+        band(type === 'elevator' ? 7 : 6, '#1b2a6b', []);
+        band(type === 'elevator' ? 4.5 : 4, type === 'elevator' ? '#bff3ff' : '#ffe27a', type === 'elevator' ? [] : [5, 4]);
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(ex, ey, 4.5, 0, 2 * Math.PI);
+        ctx.fillStyle = '#1b2a6b';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(ex, ey, 2.8, 0, 2 * Math.PI);
+        ctx.fillStyle = type === 'elevator' ? '#bff3ff' : '#ffe27a';
+        ctx.fill();
+        ctx.restore();
+      }
+    }
   }
   function drawFloorsAbove() {
-    const above = floorStack(-1);
-    if (!above) return;
     const ratio = scale / fitScale(floors[level].bounds);
     const t = Math.max(0, Math.min(1, (ratio - 1.2) / 1.1));
-    const alpha = reducedMotion.matches ? Number(t === 0) : 1 - t * t * (3 - 2 * t);
-    if (alpha <= 0.01) return;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    // A shadow on the floor underneath, then the raised slab with a bright rim, so it reads as hovering above.
-    for (const points of above.decks) polygon(points.map(([x, y]) => [x, y + 6]), '#0a1450a0');
-    const placed = above.decks.map((points) => slab(points, above.dy, 9, '#9fd0ff8c', '#5d93da', '#f2f9ff'));
-    stackLabel(`${above.neighbor} above`, placed.flat(), -1, '#ffffff');
-    ctx.restore();
+    const near = reducedMotion.matches ? Number(t === 0) : 1 - t * t * (3 - 2 * t);
+    const far = farFloors();
+    for (const f of floorStack(-1)) {
+      const alpha = f.k === 1 ? near : far;
+      stackInfo.set(f.neighbor, { dy: f.dy, alpha });
+      if (alpha <= 0.01) continue;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      // A shadow on the floor underneath, then the raised slab with a bright rim, so it reads as hovering above.
+      if (f.k === 1) for (const points of f.decks) polygon(points.map(([x, y]) => [x, y + 6]), '#0a1450a0');
+      const placed = f.decks.map((points) => slab(points, f.dy, 9, '#9fd0ff8c', '#5d93da', '#f2f9ff'));
+      if (f.k === 1) stackLabel(`${f.neighbor} above`, placed.flat(), -1, '#ffffff');
+      else farLabel(f.neighbor, placed.flat(), '#ffffff');
+      ctx.restore();
+    }
   }
 
   function drawVenueRooms() {
@@ -809,6 +885,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
 
   function drawFacilities() {
     markerHits.length = 0;
+    transportLinks = [];
     const markers = floors[level].markers.map(({ type, point, index }) => {
       const [x, y] = screen(point);
       return { type, index, x, y, distance: Math.hypot(x - width / 2, y - height / 2) };
@@ -827,7 +904,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const half = Math.max(13, transport ? unit * 3.6 : 0);
       const bottom = y + (transport ? unit * 1.25 : 0);
       if (top < 0 || markerHits.some(m => Math.abs(x - m.x) < half + m.half && top < m.bottom + 3 && bottom > m.top - 3)) continue;
-      if (transport) drawTransport(type, x, y, unit);
+      if (transport) {
+        drawTransport(type, x, y, unit);
+        transportLinks.push({ type, x, y, connects: venueLevels[level].facilities[index][4] });
+      }
       ctx.fillStyle = current ? '#f0ff90' : color;
       ctx.strokeStyle = '#d7e6ff';
       ctx.lineWidth = 1;
