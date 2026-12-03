@@ -150,6 +150,8 @@ span.acct{color:var(--mut)}
 #venue-stack{position:absolute;right:12px;top:50%;transform:translateY(-50%);z-index:4;display:grid;gap:2px;padding:4px;border:1px solid #8499ed;border-radius:10px;background:#192768e8;max-height:calc(100% - 156px);overflow:auto;scrollbar-width:thin}
 #venue-stack button{display:flex;align-items:center;justify-content:space-between;gap:5px;min-width:38px;min-height:24px;border:0;border-radius:5px;padding:0 5px;background:transparent;color:#e4edff;font:700 10px system-ui;cursor:pointer}
 #venue-stack button::before{content:"";width:9px;height:6px;transform:skewY(-17deg);border:1px solid #a7bdea;border-bottom-width:2px;border-radius:1px;background:#3f578f}
+#venue-stack button[data-floor=OUT]{margin-top:5px;border-top:1px solid #8499ed;border-radius:0 0 5px 5px;padding-top:2px}
+#venue-stack button[data-floor=OUT]::before{transform:none;height:3px;border-radius:2px;background:#4a8a6a}
 #venue-stack button:hover{background:#334782}
 #venue-stack button[aria-current=true]{background:#e7fa85;color:#1b2853}
 #venue-stack button[aria-current=true]::before{border-color:#243467;background:#859b4a}
@@ -212,8 +214,8 @@ body.detail-open #venue-tools{display:none}
  <div id="list"></div>
  <div id="circles"></div>
 </div>
-<script src="venue.js?v=2"></script>
-<script src="isometric.js?v=26"></script>
+<script src="venue.js?v=3"></script>
+<script src="isometric.js?v=27"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {
@@ -244,13 +246,23 @@ const activeCamera = () => useIso ? isoMap : map.contentWindow;
 const venueOnly = () => useIso && venueFloor !== '1F';
 const hallTitle = (level) => `${level} · ${venueLevels[level].name}`;
 const floorSelect = $('#venue-floor'), facilitySelect = $('#venue-facility'), floorStack = $('#venue-stack');
-floorSelect.replaceChildren(...venueFloorOrder.map(level => new Option(hallTitle(level), level)));
+floorSelect.replaceChildren(...[...venueFloorOrder, 'OUT'].map(level => new Option(hallTitle(level), level)));
 for (const level of [...venueFloorOrder].reverse()) {
   const button = document.createElement('button');
   button.type = 'button';
   button.dataset.floor = level;
   button.textContent = level;
   button.title = hallTitle(level);
+  button.setAttribute('aria-label', button.title);
+  floorStack.append(button);
+}
+// The outdoor view is the site around the building, not a floor, so it sits apart at the bottom of the stack.
+{
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset.floor = 'OUT';
+  button.textContent = 'OUT';
+  button.title = hallTitle('OUT');
   button.setAttribute('aria-label', button.title);
   floorStack.append(button);
 }
