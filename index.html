@@ -174,13 +174,13 @@ span.acct{color:var(--mut)}
   <div id="map-style" role="group" aria-label="Map view"><button data-view="plan" aria-pressed="true">Plan</button><button data-view="iso" aria-pressed="false">Isometric</button><button id="table-cuts" hidden aria-pressed="false" title="Show circle cuts on the tables at close zoom">Cuts</button></div>
   <button id="sidetab" title="Show/hide circles sidebar">›</button>
   <div id="boxbar"></div>
-  <div id="zoom"><button onclick="activeCamera().zoomBy(1.5)">+</button><button onclick="activeCamera().zoomBy(1/1.5)">−</button><button onclick="activeCamera().zoomReset()" title="Fit">⤢</button></div>
+  <div id="zoom"><button aria-label="Zoom in" onclick="activeCamera().zoomBy(1.5)">+</button><button aria-label="Zoom out" onclick="activeCamera().zoomBy(1/1.5)">−</button><button onclick="activeCamera().zoomReset()" title="Fit">⤢</button></div>
   <div id="detail"></div></div>
  <div id="sideback"></div>
  <div id="list"></div>
  <div id="circles"></div>
 </div>
-<script src="isometric.js?v=6"></script>
+<script src="isometric.js?v=7"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {
@@ -219,7 +219,9 @@ function applyView() {
   $('#table-cuts').hidden = !useIso;
   $('#table-cuts').setAttribute('aria-pressed', tableCuts);
   for (const button of $('#map-style').querySelectorAll('[data-view]')) button.setAttribute('aria-pressed', (button.dataset.view === 'iso') === useIso);
-  if (useIso && !isoMap) isoMap = createIsometricMap($('#axon'), pick, key => changeHall('d' + st.day + '-' + key));
+  if (useIso && !isoMap) isoMap = createIsometricMap($('#axon'), (s, hall) => {
+    if (hall === st.lid) pick(s);
+  }, key => changeHall('d' + st.day + '-' + key));
 }
 $('#map-style').onclick = e => {
   if (!e.target.dataset.view) return;
@@ -1259,7 +1261,7 @@ function refresh() {
   if (newHall) missing.push(loadHall(st.lid));
   if (catalog && st.q.trim() && !searchRows) missing.push(loadSearch());
   $('#retry').hidden = true;
-  $('#main').inert = !!missing.length;
+  $('#main').inert = !!missing.length && !(useIso && st.tab === 'map');
   if (!missing.length) { msg(''); render(); return; }
   msg(st.q.trim() ? 'Searching all days…' : 'Loading hall…');
   Promise.all(missing).then(() => {
