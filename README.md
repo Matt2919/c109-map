@@ -21,4 +21,8 @@ python tools/build_site.py /tmp/c109-site
 python -m http.server --directory /tmp/c109-site
 ```
 
-Isometric opens to a first-floor venue overview. Select a covered C109 hall to fly to it and load its booth map. With the map focused, keys 1–4 open East 1–3, East 7, West 1–2, and South 1–2. Use **1F** to return to the overview. East 4–6 and East 8 appear for orientation. The schematic follows the [Tokyo Big Sight first-floor plan](https://www.bigsight.jp/english/organizer/facilities/pdf/Facility_all_df.pdf).
+Isometric opens to a first-floor venue overview. Use the hall switcher, click a covered C109 hall, or press 1–4 with the map focused to open its booth plan. Home or the floor button fits the current floor.
+
+Use the floor selector to explore the public venue levels from B1 through 8F. The facility finder and map markers locate restrooms, accessible restrooms, stairs, escalators, elevators, and other visitor services. Select a connecting floor from a marker to view it. The upper halls and concourses show venue layouts without booth artwork.
+
+The schematic uses approximate facility positions from the [Tokyo Big Sight visitor floor guide](https://www.bigsight.jp/english/visitor/floormap/) and [exhibition floor plans](https://www.bigsight.jp/english/organizer/facilities/pdf/Facility_all_df.pdf).

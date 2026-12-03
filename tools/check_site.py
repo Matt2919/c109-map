@@ -27,9 +27,10 @@ def main() -> int:
 
     check_js(ROOT / "index.html", index_html)
     check_js(ROOT / "map.html", map_html)
-    renderer = ROOT / "isometric.js"
+    scripts = [ROOT / "isometric.js", ROOT / "venue.js"]
     if node := shutil.which("node"):
-        subprocess.run([node, "--check", str(renderer)], check=True)
+        for script in scripts:
+            subprocess.run([node, "--check", str(script)], check=True)
 
     assert "#vp{position:fixed;inset:0;overflow:hidden;touch-action:none;" in map_html, "map.html must use overflow:hidden #vp so iOS Safari never hijacks touch"
     assert '<div id="vp"><div id="m"></div></div>' in map_html, "map.html must wrap #m inside #vp"
@@ -42,7 +43,7 @@ def main() -> int:
     assert "gesturestart" in index_html, "index.html must block Safari gesture pinch on the outer shell"
     assert "$('#main').inert = false;" in index_html.split(".catch(() => {")[1], "refresh() catch must clear #main.inert"
 
-    for name, text in (("index.html", index_html), ("map.html", map_html), ("isometric.js", renderer.read_text())):
+    for name, text in (("index.html", index_html), ("map.html", map_html), *((script.name, script.read_text()) for script in scripts)):
         for forbidden in ("192.168.", "100.69.", "100.97.", "100.125.", "fleet_token", "ShittimChest"):
             assert forbidden not in text, f"Forbidden private string {forbidden!r} found in {name}"
 
