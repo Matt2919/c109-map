@@ -1237,7 +1237,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         lo = Math.min(lo, y);
         hi = Math.max(hi, y2);
       }
-      return lo === Infinity ? null : [lo - item.thick, hi + item.thick];
+      // centrelines, not widened lines: a walkway beside a building is decided by which is nearer, and only one that
+      // actually runs over or under a footprint counts as overlapping it
+      return lo === Infinity ? null : [lo, hi];
     };
     const after = items.map(() => []), before = items.map(() => 0);
     for (let i = 0; i < items.length; i++) {
