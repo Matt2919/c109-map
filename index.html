@@ -146,6 +146,7 @@ span.acct{color:var(--mut)}
 .iso-mode #map-style button{color:#dce6ff}
 .iso-mode #map-style button[aria-pressed=true]{background:#e7fa85;color:#1b2853}
 .iso-mode #boxbtn,.iso-mode #cuts{display:none}
+.iso-mode:has(#tabs [data-t="map"].on) #hall{display:none}
 #table-cuts[hidden]{display:none}
 #mapv:has(#boxbar[style*="flex"]) #map-style{top:52px}
 #map-style button:focus-visible,#axon:focus-visible{outline:3px solid #efad35;outline-offset:-3px}
@@ -169,7 +170,7 @@ span.acct{color:var(--mut)}
 <div id="pmod" class="mbackdrop"><div class="mcard"></div></div>
 <div id="main">
  <div id="mapv"><iframe id="map" title="Interactive hall map" src="map.html?v=14"></iframe>
-  <canvas id="axon" hidden tabindex="0" aria-label="Isometric booth map. Use arrows to pan, plus or minus to zoom, or the booth list to select a circle."></canvas>
+  <canvas id="axon" hidden tabindex="0" aria-label="Isometric booth map. Press 1 for East 1–3, 2 for East 7, 3 for West 1–2, 4 for South 1–2, or Home for the venue. Use arrows to pan and plus or minus to zoom."></canvas>
   <div id="map-style" role="group" aria-label="Map view"><button data-view="plan" aria-pressed="true">Plan</button><button data-view="iso" aria-pressed="false">Isometric</button><button id="table-cuts" hidden aria-pressed="false" title="Show circle cuts on the tables at close zoom">Cuts</button></div>
   <button id="sidetab" title="Show/hide circles sidebar">›</button>
   <div id="boxbar"></div>
@@ -179,7 +180,7 @@ span.acct{color:var(--mut)}
  <div id="list"></div>
  <div id="circles"></div>
 </div>
-<script src="isometric.js?v=5"></script>
+<script src="isometric.js?v=6"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {

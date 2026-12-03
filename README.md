@@ -21,4 +21,4 @@ python tools/build_site.py /tmp/c109-site
 python -m http.server --directory /tmp/c109-site
 ```
 
-Isometric opens to a first-floor venue overview. Select a covered C109 hall to load its booth map. Use **1F** to return to the overview. East 4–6 appear for orientation. The schematic follows the [Tokyo Big Sight first-floor plan](https://www.bigsight.jp/english/organizer/facilities/pdf/Facility_all_df.pdf).
+Isometric opens to a first-floor venue overview. Select a covered C109 hall to fly to it and load its booth map. With the map focused, keys 1–4 open East 1–3, East 7, West 1–2, and South 1–2. Use **1F** to return to the overview. East 4–6 and East 8 appear for orientation. The schematic follows the [Tokyo Big Sight first-floor plan](https://www.bigsight.jp/english/organizer/facilities/pdf/Facility_all_df.pdf).
