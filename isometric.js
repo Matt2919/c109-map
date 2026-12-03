@@ -276,7 +276,6 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     tableFaces,
     boothFaces,
     tops,
-    perimeter = [],
     genreLabels = [],
     colorPaths = new Map(),
     visited = [];
@@ -298,9 +297,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   let movement = null,
     travelDeadline = 0,
     approaching = null,
-    stagedHall = null,
-    afterTravel = null;
-  let opacity = 0, fadeTo = 0, fadeAt = 0, zoomGoal = null, zoomAt = 0;
+    stagedHall = null;
+  let opacity = 0, fadeAt = 0, zoomGoal = null, zoomAt = 0;
   const travelTime = 280,
     revealTime = 180;
   const cutZoom = 5;
@@ -312,8 +310,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     overviewLayer = null,
     overviewImage = null,
     overview = null,
-    overviewJob = null,
-    cameraIdleTimer = 0;
+    overviewJob = null;
   const overviewImages = new Map();
 
   function point(cell) {
@@ -345,42 +342,16 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     travelDeadline = 0;
     movement = null;
     zoomGoal = null;
-    afterTravel = null;
   }
   function finishTravel() {
     if (!movement) return;
     center = movement.to;
     scale = movement.targetScale;
-    const next = afterTravel;
     stopTravel();
-    if (next) next();
     applyStagedHall();
     schedule();
   }
-  // Changing floors cross-fades from a snapshot of the last frame, moved with the camera, so the switch never cuts.
-  let crossfade = null;
-  function drawCrossfade(now) {
-    if (!crossfade) return;
-    const t = (now - crossfade.start) / 380;
-    if (t >= 1 || reducedMotion.matches) {
-      crossfade = null;
-      return;
-    }
-    const d = canvas.width / width, k = scale / crossfade.scale;
-    ctx.save();
-    ctx.setTransform(d, 0, 0, d, 0, 0);
-    ctx.globalAlpha = 1 - smooth(t);
-    ctx.translate(width / 2 + (crossfade.center[0] - center[0]) * scale, height / 2 + (crossfade.center[1] - center[1]) * scale);
-    ctx.scale(k, k);
-    ctx.drawImage(crossfade.image, -width / 2, -height / 2, width, height);
-    ctx.restore();
-    schedule();
-  }
   function paint(now) {
-    paintScene(now);
-    drawCrossfade(now);
-  }
-  function paintScene(now) {
     if ((!hall && level === '1F') || !canvas.clientWidth || !canvas.clientHeight || canvas.hidden) return;
     measureViewport();
     if (!movement) applyStagedHall();
@@ -487,7 +458,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     ctx.save();
     ctx.globalAlpha = opacity;
     drawHallFloor();
-    const animated = movement || zoomGoal || cameraIdleTimer || opacity !== fadeTo;
+    ctx.save();
+    ctx.beginPath();
+    trace(activeWing.points.map(screen));
+    ctx.clip();
     if (scale * d <= hallDensity()) {
       if (!hallLayer) hallLayer = rasterizeHall();
       const [layerX, layerY] = screen([bounds[0][0], bounds[1][0]]);
@@ -526,6 +500,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (opacity > 0 && tableCuts.length && (!wideCuts || (!overviewLayer && overviewImage)))
       drawCuts(cutScale >= 12, targetOpacity > 0 && !wideCuts && !approaching);
 
+    ctx.restore();
     ctx.restore();
     drawLandmarks();
     drawActiveRoof();
@@ -704,14 +679,6 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }
     target.fillStyle = '#a9bed9';
     target.fill(facilities.path);
-  }
-
-  function settleCameraSoon() {
-    clearTimeout(cameraIdleTimer);
-    cameraIdleTimer = setTimeout(() => {
-      cameraIdleTimer = 0;
-      schedule();
-    }, 95);
   }
 
   function trace(points) {
@@ -2315,18 +2282,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       return null;
     }
     measureViewport();
-    if (level !== 'OUT') {
-      // show the whole route from outside, cross-fading from the floor view
-      const image = document.createElement('canvas');
-      image.width = canvas.width;
-      image.height = canvas.height;
-      image.getContext('2d').drawImage(canvas, 0, 0);
-      const before = { center: [...center], scale };
-      setFloor('OUT');
-      center = before.center;
-      scale = before.scale;
-      crossfade = { image, center: [...center], scale, start: performance.now() };
-    }
+    setFloor('OUT', false);
     fitRoute(route.legs);
     return route;
   }
@@ -2336,19 +2292,19 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     setFloor(leg.inside ? leg.floor : 'OUT');
     fitRoute([leg]);
   }
-  function setFloor(next) {
+  function setFloor(next, fitView = true) {
     if (!Object.hasOwn(floors, next) || next === level) return;
     level = next;
     stopTravel();
-    applyStagedHall();
     approaching = null;
     setFocusedWing(null);
     clearOpacity();
+    applyStagedHall();
     pins.length = markerHits.length = 0;
     facilityIndex = null;
     onFloor(level);
     onFacility(null);
-    fit(floors[level].bounds);
+    if (fitView) fit(floors[level].bounds);
   }
 
   function focusFacility(index, pan = true) {
@@ -2414,7 +2370,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
 
   function drawHallFloor() {
     if (activeWing.atriumFloor) polygon(activeWing.atriumFloor.map(screen), '#7f9db4');
-    polygon(perimeter.map(screen), '#3c55a4');
+    polygon(activeWing.points.map(screen), '#3c55a4');
   }
 
   function drawLandmarks() {
@@ -2774,17 +2730,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
           addTableFaces(c);
         }
       }
-      // One perimeter around the active booth plan keeps interior aisles open.
-      const outerLeft = Math.min(x, ...cells.map((c) => c.x)) - 3;
-      const outerTop = Math.min(y, ...cells.map((c) => c.y)) - 3;
-      const outerRight = Math.max(x + w, ...cells.map((c) => c.x + c.w)) + 3;
-      const outerBottom = Math.max(y + h, ...cells.map((c) => c.y + c.h)) + 3;
-      perimeter = wing.outline
-        ? wing.points
-        : rectangle([outerLeft, outerTop, outerRight - outerLeft, outerBottom - outerTop]).map(([a, b]) =>
-            project(a, b),
-          );
-      bounds = boundsOf(perimeter);
+      bounds = wing.bounds;
       if (previousWing !== wing) clearOpacity();
       if (level === '1F') {
         if (firstView) fit(venueBounds);
@@ -2866,7 +2812,6 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const target = level === '1F' && factor > 1 ? roofAt(x, y) : null;
     const from = zoomGoal ? zoomGoal.scale : scale;
     stopTravel();
-    settleCameraSoon();
     const fit = fitScale(floors[level].bounds);
     const max = level === '1F' ? 28 / hallUnit : fit * 10;
     const goal = Math.max(fit * 0.55, Math.min(max, from * factor));
@@ -2904,14 +2849,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const gap = now - fadeAt;
     const step = reducedMotion.matches ? 1 : (!fadeAt || gap > 100 ? 16 : gap) / revealTime;
     fadeAt = now;
-    fadeTo = target;
     // A hall that finishes loading after the zoom has already passed its fade range fades in over a moment instead of
     // popping: only a target within reach of the current opacity is followed directly.
     opacity = byZoom && Math.abs(target - opacity) < 0.15 ? target : opacity + Math.max(-step, Math.min(step, target - opacity));
     if (opacity !== target) schedule();
   }
   function clearOpacity() {
-    opacity = fadeTo = fadeAt = 0;
+    opacity = fadeAt = 0;
   }
   function setFocusedWing(wing) {
     if (focusedWing === wing) return;
@@ -2944,8 +2888,6 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }
     schedule();
   }
-  // Changing floors pulls the camera back until every floor shows, slides the destination floor into place along
-  // the stack, then settles on it, so the move reads as travelling through the building.
   function changeFloor(next) {
     if (!Object.hasOwn(floors, next) || next === level) return;
     measureViewport();
@@ -2953,26 +2895,15 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       setFloor(next);
       return;
     }
-    stopTravel();
-    const back = Math.min(scale, fitScale(floors[level].bounds) * 0.55);
-    movement = { start: performance.now(), from: [...center], to: [...center], scale, targetScale: back };
-    travelDeadline = setTimeout(finishTravel, travelTime);
-    afterTravel = () => {
-      const [x, y] = center, shown = stackInfo.get(next)?.dy ?? 0, zoomed = scale;
-      const image = document.createElement('canvas');
-      image.width = canvas.width;
-      image.height = canvas.height;
-      image.getContext('2d').drawImage(canvas, 0, 0);
-      setFloor(next);
-      center = [x, y - shown / zoomed];
-      scale = zoomed;
-      crossfade = { image, center: [...center], scale: zoomed, start: performance.now() };
-      const to = floors[next].bounds.map(([a, b]) => (a + b) / 2);
-      movement = { start: performance.now(), from: [...center], to, scale: zoomed, targetScale: fitScale(floors[next].bounds) };
-      travelDeadline = setTimeout(finishTravel, travelTime);
-      schedule();
-    };
-    schedule();
+    // Keep the camera anchored in the venue as the destination floor becomes the reference plane.
+    const [x, y] = center;
+    const offset = metreUp(floorElevation[next] - floorElevation[level]) / scale;
+    setFloor(next, false);
+    measureViewport();
+    center = [x, y + offset];
+    // A booth close-up is too tight for moving between floors.
+    scale = Math.min(scale, fitScale(venueBounds));
+    fit(floors[next].bounds, true);
   }
   function select(s, focus) {
     if (focus) applyStagedHall();
@@ -2999,19 +2930,21 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     onHall(roof.key);
   }
 
+  function insideFootprint(vertices, x, y) {
+    let inside = false;
+    for (let i = 0, j = vertices.length - 1; i < vertices.length; j = i++) {
+      const [ax, ay] = vertices[i], [bx, by] = vertices[j];
+      if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
+    }
+    return inside;
+  }
+
   function roofAt(x, y, openingOnly = false) {
     for (const roof of roofs) {
       if (roof.closed || (openingOnly && roof === activeWing && focusedWing === roof && opacity >= 0.5)) continue;
       const vertices = roof.points.map(screen);
-      const inside = (tapY) => {
-        let hit = false;
-        for (let i = 0, j = vertices.length - 1; i < vertices.length; j = i++) {
-          const [ax, ay] = vertices[i], [bx, by] = vertices[j];
-          if (ay > tapY !== by > tapY && x < ((bx - ax) * (tapY - ay)) / (by - ay) + ax) hit = !hit;
-        }
-        return hit;
-      };
-      if (inside(y) || ((roof !== activeWing || opacity < 1) && inside(y + roofHeight(roof)))) return roof;
+      if (insideFootprint(vertices, x, y) ||
+          ((roof !== activeWing || opacity < 1) && insideFootprint(vertices, x, y + roofHeight(roof)))) return roof;
     }
     return null;
   }
@@ -3034,6 +2967,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       return;
     }
     if (!opacity || focusedWing !== activeWing) return;
+    if (!pin && !insideFootprint(activeWing.points.map(screen), x, y)) {
+      onPick('', hall);
+      return;
+    }
     const [venueX, venueY] = worldAt(x, y);
     const { x: a, y: b } = inversePlacement.transformPoint({ x: venueX, y: venueY });
     let cell;
@@ -3075,7 +3012,6 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (before[2] && after[2]) zoomBy(after[2] / before[2], before[0], before[1], false);
     center[0] -= (after[0] - before[0]) / scale;
     center[1] -= (after[1] - before[1]) / scale;
-    settleCameraSoon();
     schedule();
   };
   canvas.onpointerup = (e) => {
