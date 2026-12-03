@@ -137,6 +137,8 @@ const rectangle = ([x, y, w, h]) => [
   [x, y + h],
 ];
 const unitRectangle = rectangle([0, 0, 1, 1]);
+// These catalog strips are replaced by individual East 7 Row A booth cells.
+const eastRowAStrips = new Set(['20,20,480,10', '0,420,10,330', '420,460,10,160']);
 const concourseLabels = [
   [333, 481, 'East concourse'],
   [676, 442, 'Entrance plaza'],
@@ -782,6 +784,9 @@ function createIsometricMap(canvas, onPick, onHall) {
         h: +r.getAttribute('height'),
       }));
       for (const source of tableRects) {
+        if (wing.key === 'e7' && eastRowAStrips.has([source.x, source.y, source.w, source.h].join(','))) {
+          continue;
+        }
         const table = placeFrontRow(source, planX, planY, planW, planH);
         tables.rect(table.x, table.y, table.w, table.h);
         addTableFaces(table);
