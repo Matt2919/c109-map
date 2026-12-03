@@ -168,6 +168,7 @@ body.detail-open #venue-stack{display:none}
 #venue-steps li{margin:3px 0}
 #venue-steps li button{font:700 10px system-ui;background:#25367e;color:#ffd23f;border:1px solid #8499ed;border-radius:5px;padding:1px 5px;margin-right:5px;cursor:pointer}
 #venue-steps p{margin:3px 0 0;color:#ffe9a0}
+#venue-steps #venue-steps-note{color:#c9d4f5;font-size:11px;margin-top:6px}
 @media(max-width:560px){#venue-steps{font-size:11px;padding:8px 10px}#venue-steps ol{max-height:20vh;overflow:auto}}
 #venue-steps-close{float:right;font:600 12px system-ui;background:#25367e;color:#fff;border:1px solid #8499ed;border-radius:6px;padding:2px 7px}
 #venue-info{max-width:280px;margin-bottom:6px;padding:10px 12px;font-size:12px}
@@ -212,6 +213,7 @@ body.detail-open #venue-tools{display:none}
    <section id="venue-steps" aria-label="Walking route" hidden>
     <button id="venue-steps-close" type="button" aria-label="Clear the walking route">×</button>
     <strong id="venue-steps-name" aria-live="polite"></strong><p id="venue-steps-meta"></p><ol id="venue-steps-list"></ol>
+    <p id="venue-steps-note">This is the everyday way in. On C109 days entry is by time slot (early 10:30, morning 11:00, afternoon 12:30) through waiting lines, and routes can change: follow the staff.</p>
    </section>
    <div id="venue-controls">
     <select id="venue-floor" aria-label="Venue floor"></select>
@@ -226,9 +228,9 @@ body.detail-open #venue-tools{display:none}
  <div id="list"></div>
  <div id="circles"></div>
 </div>
-<script src="venue.js?v=9"></script>
-<script src="site.js?v=3"></script>
-<script src="isometric.js?v=45"></script>
+<script src="venue.js?v=10"></script>
+<script src="site.js?v=4"></script>
+<script src="isometric.js?v=46"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {
@@ -433,7 +435,7 @@ if (!TAGS.items) TAGS.items = {};
 
 const msg = (t) => { $('#msg').textContent = t || ''; };
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const HALL = { e123: 'East 1–3', e7: 'East 7–8', w12: 'West 1–2', s12: 'South 1–2' };
+const HALL = { e123: 'East 1–3', e7: 'East 7', w12: 'West 1–2', s12: 'South 1–2' };
 const hallName = (lid) => HALL[lid.split('-')[1]] || lid;
 
 function planBoothPoint(lid, space, fallback) {

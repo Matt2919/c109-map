@@ -10,7 +10,7 @@
 import { writeFileSync } from 'node:fs';
 
 const BBOX = '35.6235,139.7825,35.6355,139.8005';
-const EXTENT = [-60, 20, 1060, 1110]; // schematic grid: x0, y0, x1, y1
+const EXTENT = [-60, 20, 1140, 1110]; // schematic grid: x0, y0, x1, y1 (east edge takes in the TFT West wing)
 const QUERY = `[out:json][timeout:120];(
 way["building"](${BBOX});relation["building"](${BBOX});way["highway"](${BBOX});way["railway"](${BBOX});
 node["railway"~"station|stop"](${BBOX});node["public_transport"="station"](${BBOX});node["highway"="bus_stop"](${BBOX});
@@ -218,6 +218,13 @@ const BIG_SIGHT = new Set([...Object.values(OSM_HALLS), 'w154080988', 'w15408099
 function addBuilding(ring2, t) {
   const c = [0, 1].map((i) => ring2.reduce((s, p) => s + p[i], 0) / ring2.length);
   if (!inBox(c) || inHall(c)) return;
+  // a "building" that starts well above the ground (min_height) is a raised deck slab, such as the 2F Event Plaza
+  // and North Concourse decks under their canopies: it becomes a deck, not a block standing on the ground
+  if (Number(t.min_height) >= 4) {
+    const D = polygon(ring2, 1.2);
+    if (D) site.plazas.push([1, D]);
+    return;
+  }
   const partHeight = Math.max(0, ...parts.filter((p) => inside(p.c, ring2)).map((p) => p.h));
   const height = Math.min(200, heightOf(t) || partHeight || 10);
   const P = polygon(ring2, 1.2);
