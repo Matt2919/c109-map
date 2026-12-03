@@ -169,7 +169,7 @@ span.acct{color:var(--mut)}
 <div id="amod" class="mbackdrop"><div class="mcard"></div></div>
 <div id="pmod" class="mbackdrop"><div class="mcard"></div></div>
 <div id="main">
- <div id="mapv"><iframe id="map" title="Interactive hall map" src="map.html?v=14"></iframe>
+ <div id="mapv"><iframe id="map" title="Interactive hall map" src="map.html?v=15"></iframe>
   <canvas id="axon" hidden tabindex="0" aria-label="Isometric booth map. Press 1 for East 1–3, 2 for East 7, 3 for West 1–2, 4 for South 1–2, or Home for the venue. Use arrows to pan and plus or minus to zoom."></canvas>
   <div id="map-style" role="group" aria-label="Map view"><button data-view="plan" aria-pressed="true">Plan</button><button data-view="iso" aria-pressed="false">Isometric</button><button id="table-cuts" hidden aria-pressed="false" title="Show circle cuts on the tables">Cuts</button></div>
   <button id="sidetab" title="Show/hide circles sidebar">›</button>
@@ -180,7 +180,7 @@ span.acct{color:var(--mut)}
  <div id="list"></div>
  <div id="circles"></div>
 </div>
-<script src="isometric.js?v=12"></script>
+<script src="isometric.js?v=13"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {
@@ -469,7 +469,6 @@ let ALL_ROWS = [], BY_DAY = { 1: [], 2: [], 3: [] }, BY_LID = {}, BY_LID_SPACE =
 const searchKey = value => value.normalize('NFKC').trim().toLowerCase();
 function circleRow(c, l) {
   const day = +l.slice(1, l.indexOf('-'));
-  if (c.cut) CUTS[day + ':' + c.s] = c.cut;
   const handle = c.x?.h && '@' + c.x.h.replace(/^@/, '');
   const _q = searchKey([c.s, c.n, c.ne, c.w, c.we, handle, c.g, c.wc && String(c.wc)].filter(Boolean).join('\n'));
   return { day, lid: l, s: c.s, n: st.en ? (c.ne || c.n) : c.n, all: c, px: c.p, key: keyOfCircle(c, l), _q };
@@ -852,23 +851,22 @@ function fillGenres() {
   $('#genre').value = st.genre; fillSubs();
 }
 
-const cutRef = (day, space) => (st.cuts && CUTS && CUTS[day + ':' + space]) || null;
-
-let drawn = '', atlasWindow = null;
+let drawn = '';
 function drawMap(updateList = true) {
   const w = map.contentWindow; if (!w || !w.setMap || !D.pins) return;
-  const p = D.pins[st.lid];
-  if (!p || (catalog?.halls[st.lid] && !loadedHalls.has(st.lid))) return;
-  const hallAll = BY_LID[st.lid] || [];
+  const {lid} = st;
+  const p = D.pins[lid];
+  if (!p || (catalog?.halls[lid] && !loadedHalls.has(lid))) return;
+  const hallAll = BY_LID[lid] || [];
   const rows = hallAll.filter(match);
   if (useIso) {
-    isoMap.setData(st.lid, p, D.areas[st.lid], hallAll, rows, {
+    isoMap.setData(lid, p, D.areas[lid], hallAll, rows, {
       filtered: !!(st.genre || st.q || st.tags.size), selected: st.picked, favorite: isFav, visited: isVisited,
-      color: space => genreColor(st.lid, space),
-      genre: space => atBooth(st.lid, space)?.g,
+      color: space => genreColor(lid, space),
+      genre: space => atBooth(lid, space)?.g,
       english: st.en,
-      cut: tableCuts && ((space, sharp) => cutSprite(st.day, space, true, sharp)),
-      overview: tableCuts && catalog?.overviews?.[st.lid],
+      cut: tableCuts && ((space, sharp) => cutSprite(boothRow(lid, space), sharp)),
+      overview: tableCuts && catalog?.overviews?.[lid],
     });
   } else {
     drawPlan(w, p, hallAll, rows);
@@ -879,13 +877,12 @@ function drawMap(updateList = true) {
   updateFilterBadge();
 }
 function drawPlan(w, p, hallAll, rows) {
-  if (ATLAS_META && w.setAtlas && atlasWindow !== w.setMap) { w.setAtlas(ATLAS_META); atlasWindow = w.setMap; }
   if (drawn !== st.lid) { w.setMap(planHallSVG(st.lid, p), []); drawn = st.lid; w.setHold(8); w.zoomReset && w.zoomReset(); }
   const pins = [], xs = [], shownSpaces = new Set();
   for (const r of rows) {
     const xy = planBoothPoint(r.lid, r.s, r.px || pos(r.lid, r.s)); if (!xy) continue;
     shownSpaces.add(r.s);
-    const k = r.key, tg = tagColor(k), fav = isFav(k), vis = isVisited(k), ci = cutRef(st.day, r.s);
+    const k = r.key, tg = tagColor(k), fav = isFav(k), vis = isVisited(k), ci = st.cuts && cutSprite(r, true);
     if (vis) {
       pins.push({ x: xy[0], y: xy[1], s: r.s, n: '✓', p: 0, c: genreColor(r.lid, r.s) || undefined, f: fav, d: true, nm: r.n, ...(tg ? { tg } : {}), ...(ci ? { ci } : {}) });
     } else {
@@ -894,10 +891,10 @@ function drawPlan(w, p, hallAll, rows) {
   }
   const filtered = !!(st.genre || st.q || st.tags.size);
   const cu = [];
-  if (st.cuts && CUTS && filtered) {
+  if (st.cuts && filtered) {
     for (const r of hallAll) {
       if (shownSpaces.has(r.s)) continue;
-      const xy = planBoothPoint(r.lid, r.s, r.px || pos(r.lid, r.s)), ci = CUTS[st.day + ':' + r.s];
+      const xy = planBoothPoint(r.lid, r.s, r.px || pos(r.lid, r.s)), ci = cutSprite(r, true);
       if (xy && ci) cu.push([r.s, xy[0], xy[1], ci]);
     }
   }
@@ -916,7 +913,7 @@ function loadSearch() {
   if (!searchRequest) {
     searchRequest = jsonFile('catalog/' + catalog.search).then(groups => {
       searchRows = Object.entries(groups).flatMap(([lid, circles]) => circles.map(
-        ([s, n, ne, w, we, h, g, wc, cut]) => circleRow({s, n, ne, w, we, x: {h}, g, wc, cut}, lid)
+        ([s, n, ne, w, we, h, g, wc, cutPreview]) => circleRow({s, n, ne, w, we, x: {h}, g, wc, cutPreview}, lid)
       ));
     }).finally(() => { searchRequest = null; });
   }
@@ -933,24 +930,25 @@ function globalHits() {
 
 const dots = (k) => tagIds(k).map((t) => `<i class="dot cdot" style="background:${esc(TAGS.defs[t].color)}" title="${esc(TAGS.defs[t].name)}"></i>`).join('');
 
-function cutSprite(day, space, grid, sharp = false) {
-  const ci = CUTS && ATLAS_META && CUTS[day + ':' + space];
-  if (!ci) return null;
-  const [si, idx] = ci;
-  let cols = ATLAS_META.cols, rows = ATLAS_META.rows;
-  let col = idx % cols, row = Math.floor(idx / cols);
-  let file = 'data/cuts/' + ATLAS_META.sheets[si];
-  if (grid && catalog) {
-    const tile = catalog.tile;
-    const sheet = ATLAS_META.sheets[si].replace(/\.webp$/, '');
-    file = (sharp ? 'thumbs-hi/' : 'thumbs/') + sheet + '-' + Math.floor(col / tile) + '-' + Math.floor(row / tile) + '.webp';
-    cols = rows = tile;
-    col %= tile; row %= tile;
+function cutSprite(booth, sharp = false) {
+  if (!booth) return null;
+  if (catalog) {
+    const hall = catalog.overviews[booth.lid], slot = booth.all.cutPreview;
+    if (!hall || slot == null) return null;
+    const side = catalog.tile;
+    const index = slot % (side * side), tile = Math.floor(slot / (side * side));
+    const [cw, ch] = sharp ? catalog.cutSize : catalog.thumbSize;
+    const file = `${sharp ? 'thumbs-hi' : 'thumbs'}/${hall.key}-${tile}.webp`;
+    return { file, col: index % side, row: Math.floor(index / side), cols: side, rows: side, cw, ch };
   }
-  return { file, col, row, cols, rows };
+  const cut = ATLAS_META && CUTS[booth.day + ':' + booth.s];
+  if (!cut) return null;
+  const [sheet, index] = cut;
+  const {cols, rows, cw, ch, sheets} = ATLAS_META;
+  return { file: 'data/cuts/' + sheets[sheet], col: index % cols, row: Math.floor(index / cols), cols, rows, cw, ch };
 }
-function cutSpriteStyle(day, space, grid = false) {
-  const sprite = cutSprite(day, space, grid);
+function cutSpriteStyle(booth, sharp = false) {
+  const sprite = cutSprite(booth, sharp);
   if (!sprite) return '';
   const { file, col, row, cols, rows } = sprite;
   const px = cols > 1 ? col * 100 / (cols - 1) : 0;
@@ -972,7 +970,7 @@ function marksHTML(r) {
 }
 function cardHTML(r, crossDay) {
   const dNum = r.day || st.day, k = r.key, dense = st.gw < 105;
-  const sp = cutSpriteStyle(dNum, r.s, true);
+  const sp = cutSpriteStyle(r, st.gw * (devicePixelRatio || 1) > 140);
   const sel = r.s === st.picked && (!crossDay || dNum === st.day) ? ' sel' : '';
   const loc = dense ? r.s : (crossDay ? `D${dNum} ${hallName(r.lid)} ${r.s}` : `${hallName(r.lid)} ${r.s}`);
   const dayAttr = crossDay ? ` data-day="${dNum}" data-lid="${esc(r.lid)}"` : (st.tab === 'list' ? ` data-day="${dNum}" data-lid="${esc(r.lid)}"` : '');
@@ -1199,9 +1197,9 @@ function showDetail(s) {
   const favChip = `<span class="chip${isFav(k) ? ' on' : ''}" data-tag="${FAV_TAG}" data-k="${esc(k)}"><span style="color:#f5c400">★</span>Favorites</span>`;
   const customChips = tagList().map(([id, t]) => `<span class="chip${tagIds(k).includes(id) ? ' on' : ''}" data-tag="${id}" data-k="${esc(k)}"><i class="dot" style="background:${esc(t.color)};margin:0"></i>${esc(t.name)}</span>`).join('');
   h += '<div class="k">Tags (saved in browser)</div>' + favChip + customChips;
-  const sp = cutSpriteStyle(st.day, s);
+  const sp = cutSpriteStyle(row, true);
   if (sp) {
-    h += `<div class="k">Circle Cut</div><div class="ccut has" style="width:120px;margin-top:4px;${sp}"></div>`;
+    h += `<div class="k">Circle Cut</div><div class="ccut has" style="width:min(100%,180px);margin-top:4px;${sp}"></div>`;
   }
   if (a.g) h += `<div class="k">Genre</div><div>${esc(a.g)}</div>`;
   if (a.w || a.we) h += `<div class="k">Pen Name</div><div>${esc(st.en ? (a.we || a.w) : a.w)}</div>`;
@@ -1835,7 +1833,7 @@ async function load() {
   $('#hdr').inert = true;
   try {
     const [manifest, pins, fix, assign] = await Promise.all([
-      jsonFile('catalog/index.json?v=2', true), jsonFile('data/pinmaps.json'),
+      jsonFile('catalog/index.json?v=3', true), jsonFile('data/pinmaps.json'),
       jsonFile('data/pin_fix.json'), jsonFile('data/assignments.json').catch(() => ({})),
     ]);
     const d2 = pins['d2-s12'];
@@ -1847,7 +1845,6 @@ async function load() {
     const day = Number(params.get('day') || params.get('d'));
     const initialHall = Object.hasOwn(pins, hall) ? hall : 'd' + ([1, 2, 3].includes(day) ? day : 1) + '-e123';
     if (catalog) {
-      ATLAS_META = catalog.atlas;
       await loadHall(initialHall);
       if (!hall && ['booth', 'b', 's'].some(key => params.has(key))) {
         await Promise.all(Object.keys(catalog.halls).filter(h => !day || h.startsWith('d' + day + '-')).map(loadHall));

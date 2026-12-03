@@ -12,9 +12,9 @@ Choose **Isometric** in the upper-left corner of the map for a raised booth layo
 
 ## Build and publish
 
-GitHub Pages builds every push to `main`. The build splits the public circle catalog and map areas by hall, creates a cross-day search index, and generates small artwork tiles for the grid. Booth details and the zoomed map use the original circle cuts.
+GitHub Pages builds every push to `main`. The build splits the public circle catalog and map areas by hall, creates a cross-day search index, and generates small artwork tiles for the grid. The zoomed map and booth details use original-resolution 180 × 256 cuts. Artwork tiles and Isometric previews are split by day and hall. The Circles tab can load artwork for any result you browse.
 
-To preview the published layout locally, install Pillow in a Python virtual environment and run the following from the repository root. Use an empty output directory for each build.
+To preview the published layout locally, install Pillow in a Python virtual environment and run the following from the repository root. Use an empty output directory for each build. Add `--cut-source <archive>` to use the same [original artwork package](https://github.com/Matt2919/c109-map/releases/tag/circle-cuts-180x256-v1) as Pages. The default build uses the bundled 140 × 200 artwork.
 
 ```sh
 python tools/build_site.py /tmp/c109-site

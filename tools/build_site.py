@@ -5,14 +5,19 @@ import hashlib
 import json
 import shutil
 from collections import defaultdict
+from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from pathlib import Path
+from zipfile import ZipFile
 
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 TILE = 4
+THUMB_SIZE = (98, 140)
+FULL_SIZE = (180, 256)
 PREVIEW_COLS = 64
 PREVIEW_W, PREVIEW_H = 20, 30
 
@@ -21,9 +26,8 @@ def read_json(name):
     return json.loads((DATA / name).read_bytes())
 
 
-def write_catalog(output):
-    atlas = read_json("cuts_atlas.json")
-    cuts = atlas.pop("m")
+def write_catalog(output, atlas, cut_size):
+    cuts = atlas["m"]
     halls = defaultdict(list)
     for source in ("ba_circles.json", "all_circles.json"):
         for circle in read_json(source)["circles"]:
@@ -41,21 +45,23 @@ def write_catalog(output):
     areas = read_json("map_areas.json")
     search = {}
     for hall, circles in halls.items():
-        slots = {}
-        for circle in circles:
-            if circle.get("p") and circle.get("cut"):
-                cut = tuple(circle["cut"])
-                circle["cutPreview"] = slots.setdefault(cut, len(slots))
-        if slots:
-            preview_slots[hall] = slots
-            digest = hashlib.sha256(json.dumps(list(slots)).encode()).hexdigest()[:12]
+        cuts_in_hall = sorted({tuple(c["cut"]) for c in circles if c.get("p") and c.get("cut")})
+        if cuts_in_hall:
+            preview_slots[hall] = cuts_in_hall
+            digest = hashlib.sha256(json.dumps([cut_size, cuts_in_hall]).encode()).hexdigest()[:12]
+            key = f"{hall}-{digest}"
             overviews[hall] = {
-                "file": f"previews/{hall}-{digest}.webp",
+                "key": key,
+                "file": f"previews/{key}.webp",
                 "cols": PREVIEW_COLS,
-                "rows": (len(slots) + PREVIEW_COLS - 1) // PREVIEW_COLS,
+                "rows": (len(cuts_in_hall) + PREVIEW_COLS - 1) // PREVIEW_COLS,
             }
+            slot_by_cut = {cut: slot for slot, cut in enumerate(cuts_in_hall)}
+            for circle in circles:
+                if circle.get("p") and circle.get("cut"):
+                    circle["cutPreview"] = slot_by_cut[tuple(circle.pop("cut"))]
         search[hall] = [[c["s"], c.get("n"), c.get("ne"), c.get("w"), c.get("we"),
-                         (c.get("x") or {}).get("h"), c.get("g"), c.get("wc"), c.get("cut")]
+                         (c.get("x") or {}).get("h"), c.get("g"), c.get("wc"), c.get("cutPreview")]
                         for c in circles if c.get("p")]
         payload = json.dumps({"circles": circles, "area": areas.get(hall)}, ensure_ascii=False, separators=(",", ":")).encode()
         digest = hashlib.sha256(payload).hexdigest()[:12]
@@ -64,56 +70,76 @@ def write_catalog(output):
     payload = json.dumps(search, ensure_ascii=False, separators=(",", ":")).encode()
     search_file = f"search-{hashlib.sha256(payload).hexdigest()[:12]}.json"
     (catalog / search_file).write_bytes(payload)
-    (catalog / "index.json").write_text(json.dumps({"halls": files, "search": search_file,
-                                                   "atlas": atlas, "tile": TILE, "overviews": overviews}))
-    return atlas, overviews, preview_slots
+    (catalog / "index.json").write_text(json.dumps({
+        "halls": files, "search": search_file, "tile": TILE, "overviews": overviews,
+        "thumbSize": THUMB_SIZE, "cutSize": cut_size,
+    }))
+    return overviews, preview_slots
 
 
-def thumbnail_tiles(sheet, atlas, dest, hi_dest):
-    cols, rows = atlas["cols"], atlas["rows"]
-    with Image.open(DATA / "cuts" / sheet) as image:
-        # Downsample the whole sheet once. Four-by-four tiles limit each grid request to 16 cuts.
-        cw, ch = 98, 140
-        small = image.resize((cols * cw, rows * ch), Image.Resampling.LANCZOS)
-        for y in range(0, rows, TILE):
-            for x in range(0, cols, TILE):
-                name = f"{sheet[:-5]}-{x // TILE}-{y // TILE}.webp"
-                tile = small.crop((x * cw, y * ch, (x + TILE) * cw, (y + TILE) * ch))
-                tile.save(dest / name, quality=72, method=2)
-                source_w, source_h = atlas["cw"], atlas["ch"]
-                full = image.crop((x * source_w, y * source_h, (x + TILE) * source_w, (y + TILE) * source_h))
-                full.save(hi_dest / name, quality=88, method=2)
-        return image.resize((cols * PREVIEW_W, rows * PREVIEW_H), Image.Resampling.LANCZOS)
+def source_cuts(atlas, archive, slots):
+    source_w, source_h = atlas["cw"], atlas["ch"]
+    current_sheet = None
+    sheet = None
+    for sheet_id, index in slots:
+        if archive:
+            with Image.open(BytesIO(archive.read(f"{sheet_id}-{index}"))) as original:
+                if original.size != FULL_SIZE:
+                    raise ValueError(f"Unexpected cut dimensions for {sheet_id}-{index}: {original.size}")
+                yield original.convert("RGB")
+            continue
+        if sheet_id != current_sheet:
+            with Image.open(DATA / "cuts" / atlas["sheets"][sheet_id]) as original:
+                sheet = original.convert("RGB")
+            current_sheet = sheet_id
+        x, y = index % atlas["cols"] * source_w, index // atlas["cols"] * source_h
+        yield sheet.crop((x, y, x + source_w, y + source_h))
 
 
-def write_cut_previews(output, atlas, overviews, slots_by_hall, mini_sheets):
-    (output / "previews").mkdir(exist_ok=True)
-    for hall, slots in slots_by_hall.items():
-        meta = overviews[hall]
-        preview = Image.new("RGB", (meta["cols"] * PREVIEW_W, meta["rows"] * PREVIEW_H))
-        for (sheet, index), slot in slots.items():
-            x, y = index % atlas["cols"] * PREVIEW_W, index // atlas["cols"] * PREVIEW_H
-            cut = mini_sheets[sheet].crop((x, y, x + PREVIEW_W, y + PREVIEW_H))
-            preview.paste(cut, (slot % PREVIEW_COLS * PREVIEW_W, slot // PREVIEW_COLS * PREVIEW_H))
-        preview.save(output / meta["file"], quality=66, method=2)
+def write_hall_art(output, atlas, cut_source, cut_size, meta, slots):
+    preview = Image.new("RGB", (meta["cols"] * PREVIEW_W, meta["rows"] * PREVIEW_H))
+    full_w, full_h = cut_size
+    thumb_w, thumb_h = THUMB_SIZE
+    per_tile = TILE * TILE
+    with (ZipFile(cut_source) if cut_source else nullcontext()) as archive:
+        for slot, cut in enumerate(source_cuts(atlas, archive, slots)):
+            index = slot % per_tile
+            if index == 0:
+                full = Image.new("RGB", (TILE * full_w, TILE * full_h))
+                thumb = Image.new("RGB", (TILE * thumb_w, TILE * thumb_h))
+            col, row = index % TILE, index // TILE
+            full.paste(cut, (col * full_w, row * full_h))
+            small = cut.resize(THUMB_SIZE, Image.Resampling.LANCZOS)
+            thumb.paste(small, (col * thumb_w, row * thumb_h))
+            mini = small.resize((PREVIEW_W, PREVIEW_H), Image.Resampling.LANCZOS)
+            preview.paste(mini, (slot % PREVIEW_COLS * PREVIEW_W, slot // PREVIEW_COLS * PREVIEW_H))
+            if index == per_tile - 1 or slot == len(slots) - 1:
+                filename = f"{meta['key']}-{slot // per_tile}.webp"
+                thumb.save(output / "thumbs" / filename, quality=72, method=2)
+                full.save(output / "thumbs-hi" / filename, quality=85, method=2)
+    preview.save(output / meta["file"], quality=66, method=2)
 
 
-def main(output):
+def main(output, cut_source=None):
     output.mkdir(exist_ok=True, parents=True)
     for name in ("index.html", "map.html", "isometric.js", "README.md", ".nojekyll"):
         shutil.copy2(ROOT / name, output / name)
     shutil.copytree(DATA, output / "data", dirs_exist_ok=True)
-    atlas, overviews, preview_slots = write_catalog(output)
-    thumbs = output / "thumbs"
-    thumbs.mkdir(exist_ok=True)
-    hi_thumbs = output / "thumbs-hi"
-    hi_thumbs.mkdir(exist_ok=True)
+    atlas = read_json("cuts_atlas.json")
+    cut_size = FULL_SIZE if cut_source else (atlas["cw"], atlas["ch"])
+    overviews, preview_slots = write_catalog(output, atlas, cut_size)
+    for directory in ("thumbs", "thumbs-hi", "previews"):
+        (output / directory).mkdir(exist_ok=True)
     with ThreadPoolExecutor(max_workers=3) as pool:
-        mini_sheets = list(pool.map(lambda sheet: thumbnail_tiles(sheet, atlas, thumbs, hi_thumbs), atlas["sheets"]))
-    write_cut_previews(output, atlas, overviews, preview_slots, mini_sheets)
+        jobs = [pool.submit(write_hall_art, output, atlas, cut_source, cut_size, meta,
+                            preview_slots[hall]) for hall, meta in overviews.items()]
+        for job in jobs:
+            job.result()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    main(parser.parse_args().output)
+    parser.add_argument("--cut-source", type=Path, help="Archive of original cuts keyed by public atlas slot")
+    args = parser.parse_args()
+    main(args.output, args.cut_source)
