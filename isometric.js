@@ -139,6 +139,42 @@ const rectangle = ([x, y, w, h]) => [
 const unitRectangle = rectangle([0, 0, 1, 1]);
 // These catalog strips are replaced by individual East 7 Row A booth cells.
 const eastRowAStrips = new Set(['20,20,480,10', '0,420,10,330', '420,460,10,160']);
+function eastRowACell(space, planW = 540, planH = 780) {
+  const match = /^A(\d{2})(a|b|ab)?$/i.exec(space);
+  if (!match) return null;
+  const number = Number(match[1]);
+  let x, y, w, h;
+  if (number >= 1 && number <= 18) {
+    y = planH * (0.55 + (18 - number) * 0.023);
+    const outerX = planW * (0.99 - (0.34 * Math.max(0, (y + 10) / planH - 0.54)) / 0.46);
+    x = outerX - planW * 0.032;
+    w = 11;
+    h = 10;
+  } else if (number <= 34 && number >= 19) {
+    x = planW * (number >= 23 ? 0.025 + (34 - number) * 0.02 : 0.49 + (22 - number) * 0.02);
+    y = planH * 0.015;
+    w = 10;
+    h = 12;
+  } else if (number >= 35 && number <= 48) {
+    x = planW * 0.009;
+    y = planH * (0.55 + (number - 35) * 0.023 + (number > 42 ? 0.055 : 0));
+    w = 10;
+    h = 12;
+  } else return null;
+  // Split half-circles along the row, keeping combined booths the full width of a slot.
+  if (match[2]?.length === 1) {
+    const second = match[2].toLowerCase() === 'b';
+    if (number >= 19 && number <= 34) {
+      w /= 2;
+      if (second) x += w;
+    } else {
+      h /= 2;
+      if (second) y += h;
+    }
+  }
+  return { x, y, w, h };
+}
+
 const concourseLabels = [
   [333, 481, 'East concourse'],
   [676, 442, 'Entrance plaza'],
@@ -202,7 +238,9 @@ function createIsometricMap(canvas, onPick, onHall) {
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let movement = null,
     revealAt = null,
-    approaching = null;
+    approaching = null,
+    stagedHall = null,
+    startReveal = false;
   const travelTime = 720,
     revealTime = 580;
   const cutZoom = 5;
@@ -225,15 +263,33 @@ function createIsometricMap(canvas, onPick, onHall) {
     frame = 0;
     if (!hall || !canvas.clientWidth || !canvas.clientHeight || canvas.hidden) return;
     measureViewport();
+    if (!movement && stagedHall) {
+      const ready = stagedHall;
+      stagedHall = null;
+      applyHall(...ready);
+    }
     if (movement) {
       const progress = Math.max(0, Math.min(1, (now - movement.start) / travelTime));
       const ease = progress * progress * (3 - 2 * progress);
       center = movement.from.map((value, i) => value + (movement.to[i] - value) * ease);
       scale = movement.scale * Math.pow(movement.targetScale / movement.scale, ease);
       if (progress < 1) schedule();
-      else movement = null;
+      else {
+        movement = null;
+        if (stagedHall) schedule();
+      }
     }
-    const opacity = revealAt === null ? 1 : Math.max(0, Math.min(1, (now - revealAt) / revealTime));
+    if (startReveal && !movement) {
+      // Warm the render layer before starting the fade on a displayed frame.
+      if (!hallLayer) hallLayer = rasterizeHall();
+      revealAt = performance.now();
+      startReveal = false;
+    }
+    const opacity = startReveal
+      ? 0
+      : revealAt === null
+        ? 1
+        : Math.max(0, Math.min(1, (now - revealAt) / revealTime));
     if (opacity < 1) schedule();
     else revealAt = null;
     const d = Math.min(devicePixelRatio || 1, 2);
@@ -713,43 +769,18 @@ function createIsometricMap(canvas, onPick, onHall) {
     return { ...cell, x: x + w * start + (cell.x - x - w * sourceStart) * squeeze, w: cell.w * squeeze };
   }
 
-  function placeEastRowA(cell, planW, planH) {
-    const match = /^A(\d{2})(a|b|ab)?$/i.exec(cell.s);
-    if (!match) return cell;
-    const number = Number(match[1]);
-    let x, y, w, h;
-    if (number >= 1 && number <= 18) {
-      y = planH * (0.55 + (18 - number) * 0.023);
-      const outerX = planW * (0.99 - (0.34 * Math.max(0, (y + 10) / planH - 0.54)) / 0.46);
-      x = outerX - planW * 0.032;
-      w = 11;
-      h = 10;
-    } else if (number <= 34 && number >= 19) {
-      x = planW * (number >= 23 ? 0.025 + (34 - number) * 0.02 : 0.49 + (22 - number) * 0.02);
-      y = planH * 0.015;
-      w = 10;
-      h = 12;
-    } else if (number >= 35 && number <= 48) {
-      x = planW * 0.009;
-      y = planH * (0.55 + (number - 35) * 0.023 + (number > 42 ? 0.055 : 0));
-      w = 10;
-      h = 12;
-    } else return cell;
-    // Split half-circles along the row, keeping combined booths the full width of a slot.
-    if (match[2]?.length === 1) {
-      const second = match[2].toLowerCase() === 'b';
-      if (number >= 19 && number <= 34) {
-        w /= 2;
-        if (second) x += w;
-      } else {
-        h /= 2;
-        if (second) y += h;
-      }
+  function setData(...args) {
+    const [id] = args;
+    if (movement && approaching && id.endsWith('-' + approaching)) {
+      stagedHall = args;
+      schedule();
+      return;
     }
-    return { ...cell, x, y, w, h };
+    stagedHall = null;
+    applyHall(...args);
   }
 
-  function setData(id, geometry, area, all, visible, options) {
+  function applyHall(id, geometry, area, all, visible, options) {
     measureViewport();
     if (hall !== id) {
       const firstView = !hall;
@@ -803,7 +834,7 @@ function createIsometricMap(canvas, onPick, onHall) {
       labels = Array.from(svg.querySelectorAll('.isle-label'), (t) => ({
         xy: project(+t.getAttribute('x'), +t.getAttribute('y')),
         text: t.textContent.trim(),
-      }));
+      })).filter((label) => wing.key !== 'e7' || label.text !== 'A');
       if (wing.key === 'e7') {
         for (const [u, v] of [
           [0.37, 0.028],
@@ -817,16 +848,14 @@ function createIsometricMap(canvas, onPick, onHall) {
         const [px, py] = row.px;
         const [x, y, w, h] = area?.cells?.[row.s] || [px - 3, py - 2, 6, 4];
         const source = { x, y, w, h, s: row.s, key: row.key };
-        const c =
-          wing.key === 'e7'
-            ? placeEastRowA(source, planW, planH)
-            : placeFrontRow(source, planX, planY, planW, planH);
+        const aligned = wing.key === 'e7' && eastRowACell(source.s, planW, planH);
+        const c = aligned ? { ...source, ...aligned } : placeFrontRow(source, planX, planY, planW, planH);
         cells.push(c);
         bySpace.set(c.s, c);
         cellPath(tops, c);
         // Wall-side booths can sit outside the plan's table islands.
         if (
-          (wing.key === 'e7' && c !== source) ||
+          aligned ||
           !tableRects.some((t) => px >= t.x && px <= t.x + t.w && py >= t.y && py <= t.y + t.h)
         ) {
           addTableFaces(c);
@@ -845,9 +874,8 @@ function createIsometricMap(canvas, onPick, onHall) {
       bounds = boundsOf(perimeter);
       if (firstView) fit(venueBounds);
       else if (approaching !== wing.key) fit(bounds, true);
-      if (!firstView && !reducedMotion.matches) {
-        revealAt = Math.max(performance.now(), (movement?.start ?? 0) + travelTime * 0.55);
-      }
+      startReveal = !firstView && !reducedMotion.matches;
+      revealAt = null;
       approaching = null;
     }
     hallLayer = null;
@@ -931,11 +959,17 @@ function createIsometricMap(canvas, onPick, onHall) {
     schedule();
   }
   function select(s, focus) {
+    if (focus && stagedHall) {
+      const ready = stagedHall;
+      stagedHall = null;
+      applyHall(...ready);
+    }
     selected = s;
     const c = bySpace.get(s);
     if (c && focus) {
       movement = null;
       revealAt = null;
+      startReveal = false;
       scale = Math.max(scale, 3 / hallUnit);
       center = point(c);
       center[1] += (height * 0.14) / scale;
@@ -944,9 +978,14 @@ function createIsometricMap(canvas, onPick, onHall) {
     return c ? { sx: screen(point(c))[0], w: width } : null;
   }
   function enterWing(roof) {
+    stagedHall = null;
     if (roof.key === activeWing.key) {
       if (approaching && approaching !== roof.key) onHall(roof.key);
       approaching = null;
+      if (atOverview() && !reducedMotion.matches) {
+        startReveal = true;
+        revealAt = null;
+      }
       fit(bounds, true);
       return;
     }
