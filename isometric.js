@@ -984,9 +984,15 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (labels > 0.01) {
       ctx.save();
       ctx.globalAlpha *= labels;
-      const centre = (pts) => ground(pts.reduce((sum, p) => [sum[0] + p[0] / pts.length, sum[1] + p[1] / pts.length], [0, 0]));
-      for (const [name, pts] of data.corridors) if (name && /^[\x00-\x7f]+$/.test(name)) mapText(name, centre(pts), '#eef3ff', 10);
-      if (level !== '1F') for (const [name, pts] of data.areas) if (name) mapText(name, centre(pts), '#f2f6ff', 11);
+      const middle = (pts) => pts.reduce((sum, p) => [sum[0] + p[0] / pts.length, sum[1] + p[1] / pts.length], [0, 0]);
+      // skip a name the floor plan already shows on a room nearby, so nothing is labelled twice
+      const named = floors[level].surfaces.filter((room) => room.label).map((room) => ({ label: room.label.toLowerCase(), at: middle(room.points) }));
+      const fresh = (name, pts) => {
+        const at = projectFloor(middle(pts));
+        return !named.some((room) => room.label === name.toLowerCase() || (room.label.includes(name.toLowerCase().split(' ')[0]) && Math.hypot(room.at[0] - at[0], room.at[1] - at[1]) < 150));
+      };
+      for (const [name, pts] of data.corridors) if (name && /^[\x00-\x7f]+$/.test(name) && fresh(name, pts)) mapText(name, ground(middle(pts)), '#eef3ff', 10);
+      if (level !== '1F') for (const [name, pts] of data.areas) if (name && fresh(name, pts)) mapText(name, ground(middle(pts)), '#f2f6ff', 11);
       ctx.restore();
     }
   }
@@ -1603,7 +1609,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   }
   function drawFloorsAbove() {
     const ratio = scale / fitScale(floors[level].bounds);
-    const t = Math.max(0, Math.min(1, (ratio - floorFade[0]) / (floorFade[1] - floorFade[0])));
+    const [fadeFrom, fadeTo2] = level === 'B1' ? [0.8, 1.4] : floorFade;
+    const t = Math.max(0, Math.min(1, (ratio - fadeFrom) / (fadeTo2 - fadeFrom)));
     const near = reducedMotion.matches ? Number(t === 0) : 1 - t * t * (3 - 2 * t);
     const far = farFloors();
     const stack = floorStack(-1);
