@@ -332,7 +332,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const ratio = zoomGoal.scale / scale;
       const done = Math.abs(Math.log(ratio)) < 0.003;
       applyZoom(done ? zoomGoal.scale : scale * Math.pow(ratio, k), zoomGoal.x, zoomGoal.y);
-      if (zoomGoal.closing && focusedWing && scale < revealRange(focusedWing)[0] * 0.8) closeHall();
+      if (zoomGoal.closing && focusedWing && scale < revealRange(focusedWing)[0] * 0.5) closeHall();
       if (done) zoomGoal = null;
       else schedule();
     }
@@ -1672,8 +1672,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const fit = fitScale(floors[level].bounds);
     const max = level === '1F' ? 28 / hallUnit : fit * 10;
     const goal = Math.max(fit * 0.55, Math.min(max, from * factor));
-    if (target && target !== focusedWing && !movement && goal >= revealRange(target)[0] * 0.9) enterWing(target, false);
-    const closing = !target && focusedWing && goal < from && goal < revealRange(focusedWing)[0] * 0.8;
+    if (target && target !== focusedWing && !movement && goal >= revealRange(target)[0] * 0.65) enterWing(target, false);
+    const closing = !target && focusedWing && goal < from && goal < revealRange(focusedWing)[0] * 0.5;
     if (smooth && !reducedMotion.matches) zoomGoal = { scale: goal, x, y, closing };
     else {
       applyZoom(goal, x, y);
@@ -1704,7 +1704,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const step = reducedMotion.matches ? 1 : (!fadeAt || gap > 100 ? 16 : gap) / revealTime;
     fadeAt = now;
     fadeTo = target;
-    opacity = byZoom ? target : opacity + Math.max(-step, Math.min(step, target - opacity));
+    // A hall that finishes loading after the zoom has already passed its fade range fades in over a moment instead of
+    // popping: only a target within reach of the current opacity is followed directly.
+    opacity = byZoom && Math.abs(target - opacity) < 0.15 ? target : opacity + Math.max(-step, Math.min(step, target - opacity));
     if (opacity !== target) schedule();
   }
   function clearOpacity() {
