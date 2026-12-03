@@ -261,7 +261,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     travelDeadline = 0,
     approaching = null,
     stagedHall = null;
-  let opacity = 0, fadeFrom = 0, fadeTo = 0, fadeAt = 0;
+  let opacity = 0, fadeTo = 0, fadeAt = 0, zoomGoal = null, zoomAt = 0;
   const travelTime = 280,
     revealTime = 180;
   const cutZoom = 5;
@@ -304,6 +304,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     clearTimeout(travelDeadline);
     travelDeadline = 0;
     movement = null;
+    zoomGoal = null;
   }
   function finishTravel() {
     if (!movement) return;
@@ -317,6 +318,18 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if ((!hall && level === '1F') || !canvas.clientWidth || !canvas.clientHeight || canvas.hidden) return;
     measureViewport();
     if (!movement) applyStagedHall();
+    if (zoomGoal) {
+      // Wheel and button zoom ease toward their goal about the pointer, so a notch is a glide rather than a jump.
+      const gap = now - zoomAt;
+      const k = reducedMotion.matches ? 1 : 1 - Math.exp(-(gap > 100 ? 16 : gap) / 85);
+      const ratio = zoomGoal.scale / scale;
+      const done = Math.abs(Math.log(ratio)) < 0.003;
+      applyZoom(done ? zoomGoal.scale : scale * Math.pow(ratio, k), zoomGoal.x, zoomGoal.y);
+      if (zoomGoal.closing && focusedWing && revealAmount(focusedWing) === 0) closeHall();
+      if (done) zoomGoal = null;
+      else schedule();
+    }
+    zoomAt = now;
     if (movement) {
       const progress = Math.max(0, Math.min(1, (now - movement.start) / travelTime));
       const ease = progress * progress * (3 - 2 * progress);
@@ -325,9 +338,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       if (progress < 1) schedule();
       else finishTravel();
     }
-    const targetOpacity = level === '1F' && focusedWing === activeWing && !movement ? revealAmount(activeWing) : 0;
+    const targetOpacity = level === '1F' && focusedWing === activeWing ? revealAmount(activeWing) : 0;
     updateOpacity(now, targetOpacity);
-    const d = Math.min(devicePixelRatio || 1, 3, Math.sqrt(12_000_000 / (width * height)));
+    const d =Math.min(devicePixelRatio || 1, 3, Math.sqrt(12_000_000 / (width * height)));
     if (canvas.width !== Math.round(width * d) || canvas.height !== Math.round(height * d)) {
       canvas.width = Math.round(width * d);
       canvas.height = Math.round(height * d);
@@ -384,7 +397,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     ctx.save();
     ctx.globalAlpha = opacity;
     drawHallFloor();
-    const animated = movement || cameraIdleTimer || opacity !== fadeTo;
+    const animated = movement || zoomGoal || cameraIdleTimer || opacity !== fadeTo;
     if (animated && scale * d <= 2) {
       if (!hallLayer) hallLayer = rasterizeHall();
       const [layerX, layerY] = screen([bounds[0][0], bounds[1][0]]);
@@ -1247,51 +1260,57 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       .filter((label) => label.text && label.color);
     schedule();
   }
-  function zoomBy(factor, x, y) {
+  function applyZoom(next, x, y) {
+    const old = scale;
+    scale = next;
+    center = [
+      center[0] + (x - width / 2) * (1 / old - 1 / scale),
+      center[1] + (y - height / 2) * (1 / old - 1 / scale),
+    ];
+  }
+  function zoomBy(factor, x, y, smooth = true) {
     if (!(factor > 0) || !Number.isFinite(factor)) return;
     measureViewport();
     if (!width || !height) return;
     x ??= width / 2;
     y ??= height / 2;
     const target = level === '1F' && factor > 1 ? roofAt(x, y) : null;
+    const from = zoomGoal ? zoomGoal.scale : scale;
     stopTravel();
-    const old = scale;
     settleCameraSoon();
     const fit = fitScale(floors[level].bounds);
     const max = level === '1F' ? 28 / hallUnit : fit * 10;
-    scale = Math.max(fit * 0.55, Math.min(max, scale * factor));
-    center = [
-      center[0] + (x - width / 2) * (1 / old - 1 / scale),
-      center[1] + (y - height / 2) * (1 / old - 1 / scale),
-    ];
-    if (target && target !== focusedWing && revealAmount(target) > 0) enterWing(target, false);
-    else if (focusedWing && scale < old && revealAmount(focusedWing) === 0) closeHall();
+    const goal = Math.max(fit * 0.55, Math.min(max, from * factor));
+    if (target && target !== focusedWing && revealAmount(target, goal) > 0) enterWing(target, false);
+    const closing = !target && focusedWing && goal < from && revealAmount(focusedWing, goal) === 0;
+    if (smooth && !reducedMotion.matches) zoomGoal = { scale: goal, x, y, closing };
+    else {
+      applyZoom(goal, x, y);
+      if (closing) closeHall();
+    }
     schedule();
   }
   function fitScale(target) {
     return 0.9 * Math.min(width / (target[0][1] - target[0][0]), height / (target[1][1] - target[1][0]));
   }
-  function revealAmount(wing) {
+  function revealAmount(wing, at = scale) {
     const venueFit = fitScale(venueBounds), hallFit = fitScale(wing.bounds);
     const start = Math.max(venueFit * 1.18, hallFit * 0.52);
     const end = Math.max(venueFit * 1.52, hallFit * 0.89);
-    const amount = Math.max(0, Math.min(1, (scale - start) / (end - start)));
+    const amount = Math.max(0, Math.min(1, (at - start) / (end - start)));
     return reducedMotion.matches ? Number(amount > 0) : amount * amount * (3 - 2 * amount);
   }
   function updateOpacity(now, target) {
-    const progress = reducedMotion.matches ? 1 : Math.min(1, (now - fadeAt) / revealTime);
-    const ease = progress * progress * (3 - 2 * progress);
-    opacity = progress === 1 ? fadeTo : fadeFrom + (fadeTo - fadeFrom) * ease;
-    if (target !== fadeTo) {
-      fadeFrom = opacity;
-      fadeTo = target;
-      fadeAt = now;
-      if (reducedMotion.matches) opacity = fadeTo;
-    }
-    if (opacity !== fadeTo) schedule();
+    // Slew toward the target at a fixed rate: the target already follows the eased zoom, so nothing restarts or pops.
+    const gap = now - fadeAt;
+    const step = reducedMotion.matches ? 1 : (!fadeAt || gap > 100 ? 16 : gap) / revealTime;
+    fadeAt = now;
+    fadeTo = target;
+    opacity += Math.max(-step, Math.min(step, target - opacity));
+    if (opacity !== target) schedule();
   }
   function clearOpacity() {
-    opacity = fadeFrom = fadeTo = 0;
+    opacity = fadeTo = fadeAt = 0;
   }
   function setFocusedWing(wing) {
     if (focusedWing === wing) return;
@@ -1422,7 +1441,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (!moved && Math.hypot(after[0] - start[0], after[1] - start[1]) < 4) return;
     moved = true;
     stopTravel();
-    if (before[2] && after[2]) zoomBy(after[2] / before[2], before[0], before[1]);
+    if (before[2] && after[2]) zoomBy(after[2] / before[2], before[0], before[1], false);
     center[0] -= (after[0] - before[0]) / scale;
     center[1] -= (after[1] - before[1]) / scale;
     settleCameraSoon();
