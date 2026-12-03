@@ -146,8 +146,20 @@ span.acct{color:var(--mut)}
 .iso-mode #map-style button{color:#dce6ff}
 .iso-mode #map-style button[aria-pressed=true]{background:#e7fa85;color:#1b2853}
 .iso-mode #boxbtn,.iso-mode #cuts{display:none}
-.iso-mode:has(#tabs [data-t="map"].on) #hall{display:none}
-#table-cuts[hidden]{display:none}
+#table-cuts[hidden],#venue-tools[hidden],#venue-info[hidden]{display:none}
+#venue-tools{position:absolute;left:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:5;max-width:calc(100% - 72px);color:#eaf0ff}
+#venue-controls,#venue-info{background:#192768;border:1px solid #8499ed;border-radius:10px;padding:6px;box-shadow:0 2px 10px #0002}
+#venue-controls{display:flex;gap:6px;flex-wrap:wrap}
+#venue-controls select,#venue-info button{font:600 12px system-ui;background:#25367e;color:#fff;border:1px solid #8499ed;border-radius:6px;padding:6px 8px;max-width:100%}
+#venue-facility{width:min(190px,45vw)}
+#venue-info{max-width:280px;margin-bottom:6px;padding:10px 12px;font-size:12px}
+#venue-info p{margin:5px 0 0;color:#dce6ff}
+#venue-info button{margin-left:4px}
+#venue-close{float:right}
+#venue-info button:focus-visible,#venue-controls select:focus-visible{outline:2px solid #e7fa85;outline-offset:2px}
+body.detail-open #venue-tools{display:none}
+.venue-upper #table-cuts,.venue-upper #hdr-filters,.venue-upper #q,.venue-upper #fltbtn{display:none}
+@media(pointer:coarse){#venue-controls select,#venue-info button{min-height:36px}}
 #mapv:has(#boxbar[style*="flex"]) #map-style{top:52px}
 #map-style button:focus-visible,#axon:focus-visible{outline:3px solid #efad35;outline-offset:-3px}
 @media(pointer:coarse){#map-style button{min-height:36px}}
@@ -156,7 +168,7 @@ span.acct{color:var(--mut)}
 <div id="hdr-main" class="hdr-g"><b>Comic Market 109</b>
 <div class="seg" id="tabs"><button data-t="map" class="on">Map</button><button data-t="list">Circles</button></div>
 <div class="seg" id="days"><button data-d="1" class="on"><span class="dfull">Day 1 · Tue</span><span class="mshort">D1</span></button><button data-d="2"><span class="dfull">Day 2 · Wed</span><span class="mshort">D2</span></button><button data-d="3"><span class="dfull">Day 3 · Thu</span><span class="mshort">D3</span></button></div>
-<select id="hall"></select>
+<select id="hall" aria-label="Hall"></select>
 <button class="b" id="sidebtn" title="Show/hide circles sidebar">◧ List</button></div>
 <div id="hdr-tools" class="hdr-g"><input id="q" type="search" placeholder="Search name, booth, handle"><button class="b" id="fltbtn" title="Filters & options">⚙ Filters</button><button class="b" id="propbtn" style="display:none" title="Propose local boundary changes">📤 Propose (0)</button><span id="msg" role="status">Loading…</span><button id="retry" class="b" hidden>Retry</button></div>
 <div id="hdr-filters" class="hdr-g"><div class="tbar" id="tagbar"></div><button class="b" id="tags" title="Tags & Browser Backup">🏷 Tags</button>
@@ -170,17 +182,28 @@ span.acct{color:var(--mut)}
 <div id="pmod" class="mbackdrop"><div class="mcard"></div></div>
 <div id="main">
  <div id="mapv"><iframe id="map" title="Interactive hall map" src="map.html?v=15"></iframe>
-  <canvas id="axon" hidden tabindex="0" aria-label="Isometric booth map. Press 1 for East 1–3, 2 for East 7, 3 for West 1–2, 4 for South 1–2, or Home for the venue. Use arrows to pan and plus or minus to zoom."></canvas>
+  <canvas id="axon" hidden tabindex="0" aria-label="Isometric venue map. Use the floor and facility controls to explore. Keys 1 to 4 open booth halls. Home fits the current floor. Use arrows to pan and plus or minus to zoom."></canvas>
   <div id="map-style" role="group" aria-label="Map view"><button data-view="plan" aria-pressed="true">Plan</button><button data-view="iso" aria-pressed="false">Isometric</button><button id="table-cuts" hidden aria-pressed="false" title="Show circle cuts on the tables">Cuts</button></div>
   <button id="sidetab" title="Show/hide circles sidebar">›</button>
   <div id="boxbar"></div>
+  <div id="venue-tools" hidden>
+   <section id="venue-info" aria-label="Selected facility" hidden>
+    <button id="venue-close" type="button" aria-label="Close facility details">×</button>
+    <strong id="venue-info-name" aria-live="polite"></strong><p id="venue-info-location"></p><p id="venue-info-links"></p>
+   </section>
+   <div id="venue-controls">
+    <select id="venue-floor" aria-label="Venue floor"></select>
+    <select id="venue-facility" aria-label="Find a facility"></select>
+   </div>
+  </div>
   <div id="zoom"><button aria-label="Zoom in" onclick="activeCamera().zoomBy(1.5)">+</button><button aria-label="Zoom out" onclick="activeCamera().zoomBy(1/1.5)">−</button><button onclick="activeCamera().zoomReset()" title="Fit">⤢</button></div>
   <div id="detail"></div></div>
  <div id="sideback"></div>
  <div id="list"></div>
  <div id="circles"></div>
 </div>
-<script src="isometric.js?v=14"></script>
+<script src="venue.js?v=1"></script>
+<script src="isometric.js?v=15"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {
@@ -205,23 +228,83 @@ const portraitMQ = window.matchMedia('(max-width: 700px) and (orientation: portr
 const isMobilePortrait = () => portraitMQ.matches;
 const st = { tags: new Set(), tagsAll: false, cuts: loadLS(LS.cuts, true), listGrid: loadLS(LS.listGrid, false), tabGrid: loadLS(LS.tabGrid, true), gw: clampGW(loadLS(LS.gw, 132)), day: 1, lid: '', genre: '', sub: '', sub2: '', sub3: '', q: '', queryKey: '', en: loadLS(LS.en, true), tab: 'map', picked: '', boxMode: false, boxSel: [], sidebar: isMobilePortrait() ? false : loadLS(LS.sidebar, true), filtersOpen: false };
 let lastMapRows = [];
-let isoMap = null, useIso = loadLS('c109_isometric_v1', false) === true;
+let isoMap = null, venueFloor = '1F', useIso = loadLS('c109_isometric_v1', false) === true;
 let tableCuts = loadLS('c109_table_cuts_v1', false) === true;
 const activeCamera = () => useIso ? isoMap : map.contentWindow;
+const venueOnly = () => useIso && venueFloor !== '1F';
+const hallTitle = (level) => `${level} · ${venueLevels[level].name}`;
+const floorSelect = $('#venue-floor'), facilitySelect = $('#venue-facility');
+floorSelect.replaceChildren(...Object.keys(venueLevels).map(level => new Option(hallTitle(level), level)));
+function fillFacilities() {
+  facilitySelect.replaceChildren(new Option('Find a facility', ''));
+  const facilities = venueLevels[venueFloor].facilities;
+  for (const [type, [label, icon]] of Object.entries(venueFacilityTypes)) {
+    const group = document.createElement('optgroup');
+    group.label = `${icon} · ${label}`;
+    facilities.forEach(([kind, , , place], index) => {
+      if (kind === type) group.append(new Option(place, index));
+    });
+    if (group.children.length) facilitySelect.append(group);
+  }
+}
+function showFacility(facility, index) {
+  const panel = $('#venue-info');
+  panel.hidden = !facility;
+  facilitySelect.value = facility ? index : '';
+  if (!facility) return;
+  if (st.picked) pick('');
+  const [type, , , place, links] = facility;
+  const [label, icon] = venueFacilityTypes[type];
+  $('#venue-info-name').textContent = `${icon} · ${label}`;
+  $('#venue-info-location').textContent = `${venueFloor} · ${place}`;
+  const targets = $('#venue-info-links');
+  targets.replaceChildren();
+  targets.hidden = !links;
+  for (const level of links || []) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.floor = level;
+    button.textContent = level;
+    button.setAttribute('aria-label', `View ${hallTitle(level)}`);
+    targets.append(button);
+  }
+}
+function syncVenueControls() {
+  document.body.classList.toggle('venue-upper', venueOnly() && st.tab === 'map');
+  $('#venue-tools').hidden = !useIso;
+  floorSelect.value = venueFloor;
+  $('#hall').value = venueOnly() && st.tab === 'map' ? '' : st.lid;
+  const fit = $('#zoom button:last-child');
+  fit.textContent = useIso ? venueFloor : '⤢';
+  fit.title = useIso ? `Fit ${hallTitle(venueFloor)}` : 'Fit hall';
+  fit.setAttribute('aria-label', fit.title);
+}
+function setVenueFloor(level) {
+  venueFloor = level;
+  if (st.picked) pick('');
+  syncVenueControls();
+  fillFacilities();
+  applySidebar(false);
+}
+floorSelect.onchange = () => isoMap.setFloor(floorSelect.value);
+facilitySelect.onchange = () => isoMap.focusFacility(facilitySelect.value === '' ? null : Number(facilitySelect.value));
+$('#venue-close').onclick = () => { isoMap.focusFacility(null); facilitySelect.focus(); };
+$('#venue-info-links').onclick = (e) => {
+  const button = e.target.closest('button[data-floor]');
+  if (button) { isoMap.setFloor(button.dataset.floor); floorSelect.focus(); }
+};
+fillFacilities();
 function applyView() {
   document.body.classList.toggle('iso-mode', useIso);
   $('#axon').hidden = !useIso;
   map.inert = useIso;
-  const fit = $('#zoom button:last-child');
-  fit.textContent = useIso ? '1F' : '⤢';
-  fit.title = useIso ? 'Fit all first-floor halls' : 'Fit hall';
-  fit.setAttribute('aria-label', fit.title);
   $('#table-cuts').hidden = !useIso;
   $('#table-cuts').setAttribute('aria-pressed', tableCuts);
   for (const button of $('#map-style').querySelectorAll('[data-view]')) button.setAttribute('aria-pressed', (button.dataset.view === 'iso') === useIso);
   if (useIso && !isoMap) isoMap = createIsometricMap($('#axon'), (s, hall) => {
     if (hall === st.lid) pick(s);
-  }, key => changeHall('d' + st.day + '-' + key));
+  }, key => changeHall('d' + st.day + '-' + key), setVenueFloor, showFacility);
+  syncVenueControls();
 }
 $('#map-style').onclick = e => {
   if (!e.target.dataset.view) return;
@@ -229,6 +312,7 @@ $('#map-style').onclick = e => {
   if (useIso === next) return;
   if (st.boxMode) setBoxMode(false);
   useIso = next; saveLS('c109_isometric_v1', useIso); applyView();
+  applySidebar(false);
   drawMap(false);
   if (st.picked) pick(st.picked, true);
 };
@@ -513,9 +597,9 @@ function halls() {
 }
 function fillHalls() {
   const hs = halls(), sel = $('#hall');
-  sel.innerHTML = hs.map((h) => `<option value="${h}">${hallName(h)}</option>`).join('');
+  sel.innerHTML = '<option value="" disabled hidden>Hall…</option>' + hs.map((h) => `<option value="${h}">${hallName(h)}</option>`).join('');
   if (!hs.includes(st.lid)) st.lid = hs.find((h) => h.endsWith('-e123')) || hs[0] || '';
-  sel.value = st.lid;
+  sel.value = venueOnly() && st.tab === 'map' ? '' : st.lid;
 }
 function uniqueSubs(list) {
   const by = new Map(), size = new Map();
@@ -872,7 +956,7 @@ function drawMap(updateList = true) {
     drawPlan(w, p, hallAll, rows);
   }
   lastMapRows = rows;
-  if (updateList && st.sidebar) renderList(rows);
+  if (updateList && st.sidebar && !venueOnly()) renderList(rows);
   updateResultsButton();
   updateFilterBadge();
 }
@@ -1166,6 +1250,8 @@ async function copyShareLink(btn, day, lid, space) {
 }
 
 function pick(s, focus = false) {
+  if (s && venueOnly()) isoMap.setFloor('1F');
+  if (s && useIso) isoMap.focusFacility(null, false);
   st.picked = s;
   syncBoothURL(s);
   const w = map.contentWindow;
@@ -1270,12 +1356,13 @@ function updateResultsButton() {
   tab.setAttribute('aria-label', 'Show search results across all days: ' + tab.textContent);
 }
 function applySidebar(save = false) {
-  const showList = st.tab === 'map' && st.sidebar;
+  const mapList = st.tab === 'map' && !venueOnly();
+  const showList = mapList && st.sidebar;
   $('#list').classList.toggle('hidden', !showList);
   $('#sideback').classList.toggle('on', showList && isMobilePortrait());
   const sb = $('#sidebtn'), tb = $('#sidetab');
-  if (sb) { sb.style.display = st.tab === 'map' ? '' : 'none'; sb.classList.toggle('on', st.sidebar); }
-  if (tb) { tb.style.display = st.tab === 'map' ? '' : 'none'; updateResultsButton(); }
+  if (sb) { sb.style.display = mapList ? '' : 'none'; sb.classList.toggle('on', st.sidebar); }
+  if (tb) { tb.style.display = mapList ? '' : 'none'; updateResultsButton(); }
   if (save && !isMobilePortrait()) saveLS(LS.sidebar, st.sidebar);
   if (showList && lastMapRows) renderList(lastMapRows);
 }
@@ -1290,6 +1377,7 @@ function setTab(t) {
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
   $('#mapv').style.display = t === 'map' ? '' : 'none';
   $('#circles').style.display = t === 'list' ? 'block' : 'none';
+  syncVenueControls();
   applySidebar(false);
   refresh();
 }
@@ -1751,7 +1839,11 @@ function changeHall(lid) {
   syncBoothURL('');
   fillGenres(); showDetail(''); refresh();
 }
-$('#hall').onchange = e => changeHall(e.target.value);
+$('#hall').onchange = e => {
+  const lid = e.target.value;
+  if (useIso && st.tab === 'map') isoMap.focusHall(lid.split('-')[1]);
+  else changeHall(lid);
+};
 $('#genre').onchange = (e) => { st.genre = e.target.value; st.sub = ''; st.sub2 = ''; st.sub3 = ''; fillSubs(); refresh(); };
 $('#sub').onchange = (e) => { st.sub = e.target.value; st.sub2 = ''; st.sub3 = ''; fillSub2(); refresh(); };
 $('#sub2').onchange = (e) => { st.sub2 = e.target.value; st.sub3 = ''; fillSub3(); refresh(); };
