@@ -702,18 +702,31 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const ratio = scale / fitScale(floors[level].bounds);
     return reducedMotion.matches ? Number(ratio < 0.8) : Math.max(0, Math.min(1, (1 - ratio) / 0.25));
   }
-  function slab(points, dy, thickness, top, side, edge) {
+  // A floor deck with walls: only the edges facing the viewer are drawn, so tall walls never paint over each other.
+  function slab(points, dy, wall, top, side, edge, rim) {
     const moved = points.map(([x, y]) => [x, y + dy]);
+    let area = 0;
     for (let i = 0; i < moved.length; i++) {
       const [ax, ay] = moved[i], [bx, by] = moved[(i + 1) % moved.length];
+      area += ax * by - bx * ay;
+    }
+    const turn = area > 0 ? 1 : -1;
+    for (let i = 0; i < moved.length; i++) {
+      const [ax, ay] = moved[i], [bx, by] = moved[(i + 1) % moved.length];
+      if (turn * (bx - ax) >= 0) continue; // outward normal (dy, -dx) must point down the screen
       ctx.beginPath();
       ctx.moveTo(ax, ay);
       ctx.lineTo(bx, by);
-      ctx.lineTo(bx, by + thickness);
-      ctx.lineTo(ax, ay + thickness);
+      ctx.lineTo(bx, by + wall);
+      ctx.lineTo(ax, ay + wall);
       ctx.closePath();
       ctx.fillStyle = side;
       ctx.fill();
+      if (rim) {
+        ctx.strokeStyle = rim;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
     }
     ctx.beginPath();
     trace(moved);
@@ -748,11 +761,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       if (alpha <= 0.01) continue;
       ctx.save();
       ctx.globalAlpha = alpha;
-      const placed = f.decks.map((points) => slab(points, f.dy, Math.max(4, floorUnit() * 0.06), '#1d2f8c', '#0f1a5c', '#9db2f2'));
+      const placed = f.decks.map((points) => slab(points, f.dy, Math.max(5, floorUnit() * 0.45), '#1d2f8c', '#13206e', '#9db2f2', '#6f86d6'));
       if (f.k === 1) stackLabel(`${f.neighbor} below`, placed.flat(), 1, '#dce9ff');
       else farLabel(f.neighbor, placed.flat(), '#c4d3ff');
       ctx.restore();
     }
+    if (floorElevation[level] >= floorElevation['6F']) drawTowerPyramids(level === '6F' ? 1 : stackInfo.get('6F')?.alpha ?? 0);
   }
   // A shaft or ramp from each drawn stair, escalator and elevator up or down to the floors it serves.
   function drawStackLinks() {
@@ -788,12 +802,42 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       }
     }
   }
+  // The Conference Tower: four inverted glass-and-titanium pyramids carry the 6F plate over the 2F entrance plaza.
+  function drawTowerPyramids(alpha) {
+    if (alpha <= 0.02) return;
+    const unit = floorUnit(), at = ([x, y], e) => {
+      const [sx, sy] = screen(projectFloor([x, y]));
+      return [sx, sy - (e - floorElevation[level]) * unit];
+    };
+    const [tx, ty, tw, th] = [665, 385, 158, 111], low = floorElevation['2F'], high = floorElevation['6F'];
+    const cells = [];
+    for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) cells.push([tx + (i * tw) / 2, ty + (j * th) / 2, tw / 2, th / 2]);
+    const frusta = cells.map(([x, y, w, h]) => {
+      const top = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map((p) => at(p, high));
+      const [cx, cy] = [x + w / 2, y + h / 2], [bw, bh] = [w * 0.2, h * 0.2];
+      const base = [[cx - bw, cy - bh], [cx + bw, cy - bh], [cx + bw, cy + bh], [cx - bw, cy + bh]].map((p) => at(p, low));
+      return { top, base, depth: top[0][1] + top[2][1] };
+    }).sort((a, b) => a.depth - b.depth);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    for (const { top, base } of frusta) {
+      const center = top.concat(base).reduce((sum, p) => [sum[0] + p[0] / 8, sum[1] + p[1] / 8], [0, 0]);
+      for (let i = 0; i < 4; i++) {
+        const j = (i + 1) % 4, face = [top[i], top[j], base[j], base[i]];
+        const mid = face.reduce((sum, p) => [sum[0] + p[0] / 4, sum[1] + p[1] / 4], [0, 0]);
+        if (mid[1] < center[1] - 2 && Math.abs(mid[0] - center[0]) < 3) continue;
+        polygon(face, i % 2 ? '#8fb6dc' : '#bcd3ea', '#eaf4ff');
+      }
+    }
+    ctx.restore();
+  }
   function drawFloorsAbove() {
     const ratio = scale / fitScale(floors[level].bounds);
     const t = Math.max(0, Math.min(1, (ratio - 1.2) / 1.1));
     const near = reducedMotion.matches ? Number(t === 0) : 1 - t * t * (3 - 2 * t);
     const far = farFloors();
-    for (const f of floorStack(-1)) {
+    const stack = floorStack(-1);
+    for (const f of stack) {
       const alpha = f.k === 1 ? near : far;
       stackInfo.set(f.neighbor, { dy: f.dy, alpha });
       if (alpha <= 0.01) continue;
@@ -801,11 +845,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       ctx.globalAlpha = alpha;
       // A shadow on the floor underneath, then the raised slab with a bright rim, so it reads as hovering above.
       if (f.k === 1) for (const points of f.decks) polygon(points.map(([x, y]) => [x, y + floorUnit() * 0.05]), '#0a1450a0');
-      const placed = f.decks.map((points) => slab(points, f.dy, Math.max(5, floorUnit() * 0.07), '#9fd0ff8c', '#5d93da', '#f2f9ff'));
+      const placed = f.decks.map((points) => slab(points, f.dy, Math.max(6, floorUnit() * 0.45), '#9fd0ff8c', '#6aa3e8a0', '#f2f9ff', '#dff0ff'));
       if (f.k === 1) stackLabel(`${f.neighbor} above`, placed.flat(), -1, '#ffffff');
       else farLabel(f.neighbor, placed.flat(), '#ffffff');
       ctx.restore();
     }
+    if (floorElevation[level] < floorElevation['6F']) drawTowerPyramids(stackInfo.get('6F')?.alpha ?? 0);
   }
 
   function drawVenueRooms() {
