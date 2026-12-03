@@ -272,6 +272,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   const cutImages = new Map();
   let tableCuts = [],
     inflight = 0;
+  let noFlyUntil = 0;
   let hallLayer = null,
     overviewLayer = null,
     overviewImage = null,
@@ -402,10 +403,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       drawStackLinks();
       return;
     }
+    layoutFacilities();
     drawVenue(opacity);
     if (opacity === 0) {
       pins.length = 0;
-      drawFacilities();
+      drawFacilityChips();
       drawFloorsAbove();
       drawStackLinks();
       return;
@@ -453,7 +455,6 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       drawCuts(cutScale >= 12, targetOpacity > 0 && !wideCuts && !animated && !approaching);
 
     ctx.restore();
-    drawWalls();
     drawLandmarks();
     drawActiveRoof();
     for (const booth of visited) {
@@ -511,9 +512,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       }
     }
     ctx.restore();
-    drawFacilities();
-      drawFloorsAbove();
-      drawStackLinks();
+    drawFacilityChips();
+    drawFloorsAbove();
+    drawStackLinks();
   }
   function makeHallLayer(maxDensity = 2, maxEdge = 2350) {
     const layer = document.createElement('canvas');
@@ -735,19 +736,63 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     face('#a0573a', [[3, 2, 0], [3, -2, 0], [3, -2, 2.4], [3, 2, 2.4]]);
     face('#f0d9c9', [[-3, -2, 2.4], [3, -2, 2.4], [3, 2, 2.4], [-3, 2, 2.4]]);
   }
-  function drawRoof(roof, rise = roofHeight()) {
-    const elevated = roof.points.map(screen).map(([x, y]) => [x, y - rise]);
-    drawEdges(roof.points, rise, '#192a71', undefined, true);
-    polygon(elevated, roof.color, approaching === roof.key ? '#e5fa70' : '#aac2e7');
+  const mixHex = (a, b, t) => {
+    const n = (hex, i) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
+    return `rgb(${[0, 1, 2].map((i) => Math.round(n(a, i) + (n(b, i) - n(a, i)) * t)).join(',')})`;
+  };
+  const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+  // One wall for the open hall across its fade: the roof's footprint, rising from the roof height to the interior
+  // wall height, so the box never disappears or swaps for a different one.
+  const hallWallRise = () => roofHeight() * (1 - opacity) + Math.min(18, 6 * scale * hallUnit) * opacity;
+  // East 4-6 has no interior to open, so its top fades with zoom to show the stairs and walkways, keeping its walls.
+  function closedTopAlpha(roof) {
+    if (roof.key !== 'e456') return 1;
+    const ratio = scale / fitScale(venueBounds);
+    return reducedMotion.matches ? Number(ratio < 1.3 || 0.2) : 1 - 0.82 * smooth((ratio - 1) / 0.7);
+  }
+  // phase: 'all' draws everything; 'back' only the walls behind the interior; 'front' the front walls and the top.
+  function drawRoofBox(roof, rise, { topAlpha = 1, phase = 'all', fill = '#192a71', edge } = {}) {
+    if (phase === 'back' || (phase === 'all' && topAlpha < 1)) drawEdges(roof.points, rise, fill, edge, 'back');
+    if (phase === 'back') return;
+    drawEdges(roof.points, rise, fill, edge, true);
+    ctx.save();
+    ctx.globalAlpha *= topAlpha;
+    polygon(roof.points.map(screen).map(([x, y]) => [x, y - rise]), roof.color, approaching === roof.key ? '#e5fa70' : '#aac2e7');
     drawHallName(roof, '#f8faff', rise);
+    ctx.restore();
+  }
+  function drawDepthItem(item) {
+    if (item.model) {
+      drawFacilityModel(item.model);
+      return;
+    }
+    const topAlpha = closedTopAlpha(item.roof);
+    drawRoofBox(item.roof, roofHeight(), {
+      topAlpha,
+      edge: topAlpha < 0.98 ? `rgba(176,194,245,${1 - topAlpha})` : undefined,
+    });
+  }
+  let frameItems = [],
+    frameActive = -1;
+  // Roofs and facility models share one back-to-front order. An open hall's interior is drawn inside that order, at the
+  // open hall's slot, so its roof never jumps to a different layer when the fade starts.
+  function layoutDepth() {
+    const mean = (points) => points.map(screen).reduce((sum, p) => sum + p[1], 0) / points.length;
+    frameItems = [
+      ...roofs.map((roof) => ({ roof, y: mean(roof.points) })),
+      ...frameFacilities.models.map((model) => ({ model, y: model.y })),
+    ].sort((a, b) => a.y - b.y);
+    frameActive = opacity > 0 && activeWing ? frameItems.findIndex((item) => item.roof?.key === activeWing.key) : -1;
+  }
+  function activeWallStyle() {
+    return { fill: mixHex('#192a71', '#536ac0', opacity), edge: `rgba(189,204,255,${opacity})` };
   }
   function drawActiveRoof() {
-    if (opacity >= 1 || !activeWing) return;
-    const roof = roofs.find((r) => r.key === activeWing.key);
-    if (!roof) return;
+    if (frameActive < 0) return;
     ctx.save();
-    ctx.globalAlpha = 1 - opacity;
-    drawRoof(roof);
+    ctx.globalAlpha = 1;
+    drawRoofBox(frameItems[frameActive].roof, hallWallRise(), { topAlpha: 1 - opacity, phase: 'front', ...activeWallStyle() });
+    for (let i = frameActive + 1; i < frameItems.length; i++) drawDepthItem(frameItems[i]);
     ctx.restore();
   }
   function drawVenue(opacity) {
@@ -761,10 +806,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         '#9db4d8',
       );
     }
-    for (const roof of roofs) {
-      // The open hall's roof is drawn over its interior after everything else (drawActiveRoof), so the two cross-fade.
-      if (opacity > 0 && activeWing && roof.key === activeWing.key) continue;
-      drawRoof(roof, rise);
+    layoutDepth();
+    const end = frameActive >= 0 ? frameActive : frameItems.length;
+    for (let i = 0; i < end; i++) drawDepthItem(frameItems[i]);
+    if (frameActive >= 0) {
+      drawRoofBox(frameItems[frameActive].roof, hallWallRise(), { phase: 'back', ...activeWallStyle() });
     }
     if (scale >= fitScale(venueBounds) * 1.25) {
       for (const [x, y, text] of concourseLabels) {
@@ -883,7 +929,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   // with treads, side trusses and handrails, ending on a landing pad on the destination floor. Sizes follow the
   // floor spacing, so they stay locked to the map.
   function drawStackLinks() {
-    const unit = floorUnit(), w = Math.max(2.6, unit * 0.05);
+    const w = transportUnit();
     const iso = (x, y, u, v, z) => [x + w * (u + yOffset * v), y + w * (xSlope * u + ySlope * v) - z];
     const quad = (points, fill, edge) => polygon(points, fill, edge);
     for (const { type, x, y, connects } of transportLinks) {
@@ -906,6 +952,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
           ctx.restore();
         }
         for (const { z, alpha } of levels) {
+          if (z === 0) continue; // the base model already stands on this floor
           ctx.save();
           ctx.globalAlpha = alpha;
           // landing pad and cab at each floor served
@@ -1121,22 +1168,21 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }
   }
 
-  function drawFacilities() {
+  let frameFacilities = { models: [], chips: [] };
+  // Models and chips are laid out once per frame: every on-screen stair, escalator, elevator and gate is drawn, while
+  // chips (the small labels) step aside from each other.
+  const transportUnit = () => Math.max(2.6, Math.min(16, floorUnit() * 0.05));
+  function layoutFacilities() {
     markerHits.length = 0;
     transportLinks = [];
+    frameFacilities = { models: [], chips: [] };
     const markers = floors[level].markers.map(({ type, point, index }) => {
       const [x, y] = screen(point);
       return { type, index, x, y, distance: Math.hypot(x - width / 2, y - height / 2) };
     }).filter(({ x, y }) => x >= 12 && x <= width - 12 && y >= 18 && y <= height - 8);
     // Keep the selected marker, then favor the sites closest to the camera.
     markers.sort((a, b) => Number(b.index === facilityIndex) - Number(a.index === facilityIndex) || a.distance - b.distance);
-    // Every on-screen stair, escalator and elevator keeps its link, whether or not its label survives decluttering.
-    for (const { type, x, y, index } of markers) {
-      if (type === 'stairs' || type === 'escalator' || type === 'elevator') {
-        transportLinks.push({ type, x, y, connects: venueLevels[level].facilities[index][4] });
-      }
-    }
-    const baseUnit = Math.max(2.7, Math.min(7, scale * 12));
+    const baseUnit = transportUnit();
     for (const { type, x, y, index } of markers) {
       const current = index === facilityIndex;
       const unit = current ? Math.max(5, baseUnit * 1.25) : baseUnit;
@@ -1144,13 +1190,26 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const [, icon, color] = venueFacilityTypes[type];
       const w = icon.length === 3 ? 26 : 22;
       const outdoorBig = level === 'OUT' && (type === 'entry' || type === 'station');
+      if (transport) {
+        transportLinks.push({ type, x, y, connects: venueLevels[level].facilities[index][4] });
+        frameFacilities.models.push({ type, x, y, unit });
+      } else if (outdoorBig) frameFacilities.models.push({ type, x, y, unit: unit * 1.3 });
       const rise = transport ? unit * (type === 'elevator' ? 4.5 : 2.8) : outdoorBig ? unit * 7 : 0;
       const top = y - 16 - rise;
       const half = Math.max(13, transport ? unit * 3.6 : 0);
       const bottom = y + (transport ? unit * 1.25 : 0);
       if (top < 0 || markerHits.some(m => Math.abs(x - m.x) < half + m.half && top < m.bottom + 3 && bottom > m.top - 3)) continue;
-      if (transport) drawTransport(type, x, y, unit);
-      else if (outdoorBig) (type === 'entry' ? drawGate : drawStation)(x, y, unit * 1.3);
+      frameFacilities.chips.push({ x, top, w, icon, color, current });
+      markerHits.push({ x, half, top, bottom, index });
+    }
+  }
+  function drawFacilityModel({ type, x, y, unit }) {
+    if (type === 'stairs' || type === 'escalator' || type === 'elevator') drawTransport(type, x, y, unit);
+    else if (type === 'entry') drawGate(x, y, unit);
+    else drawStation(x, y, unit);
+  }
+  function drawFacilityChips() {
+    for (const { x, top, w, icon, color, current } of frameFacilities.chips) {
       ctx.fillStyle = current ? '#f0ff90' : color;
       ctx.strokeStyle = '#d7e6ff';
       ctx.lineWidth = 1;
@@ -1160,10 +1219,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       ctx.textAlign = 'center';
       ctx.fillStyle = current ? '#182951' : '#fff';
       ctx.fillText(icon, x, top + 11);
-      markerHits.push({ x, half, top, bottom, index });
     }
   }
-
+  function drawFacilities() {
+    layoutFacilities();
+    for (const model of frameFacilities.models) drawFacilityModel(model);
+    drawFacilityChips();
+  }
   function setFloor(next) {
     if (!Object.hasOwn(floors, next) || next === level) return;
     level = next;
@@ -1199,7 +1261,6 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const [x, y] = screen(roof.labelAt);
     mapText(roof.name, [x, y - rise], color, 12);
   }
-
   function mapText(text, [x, y], color, size) {
     if (x < 0 || x > width || y < 0 || y > height) return;
     ctx.font = `700 ${size}px system-ui, sans-serif`;
@@ -1212,6 +1273,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   }
 
   function drawEdges(points, rise, color, edge, cull = false) {
+    // cull: false = every wall, true = walls facing the viewer, 'back' = walls facing away
     const corners = points.map(screen);
     let area = 0;
     for (let i = 0; i < corners.length; i++) {
@@ -1221,8 +1283,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     for (let i = 0; i < corners.length; i++) {
       const [x1, y1] = corners[i];
       const [x2, y2] = corners[(i + 1) % corners.length];
-      // With a top face drawn afterwards, only the front-facing walls are needed.
-      if (cull && (area > 0 ? 1 : -1) * (x2 - x1) >= 0) continue;
+      if (cull) {
+        const facing = (area > 0 ? 1 : -1) * (x2 - x1) < 0;
+        if (cull === 'back' ? facing : !facing) continue;
+      }
       polygon(
         [
           [x1, y1],
@@ -1239,11 +1303,6 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   function drawHallFloor() {
     if (activeWing.atriumFloor) polygon(activeWing.atriumFloor.map(screen), '#7f9db4');
     polygon(perimeter.map(screen), '#3c55a4');
-  }
-
-  function drawWalls() {
-    const rise = Math.min(18, 6 * scale * hallUnit);
-    drawEdges(perimeter, rise, '#536ac0', '#bdccff');
   }
 
   function drawLandmarks() {
@@ -1501,8 +1560,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     applyHall(...args);
   }
 
+  let overviewSig = '';
   function applyHall(id, geometry, area, all, visible, options) {
     measureViewport();
+    const sameHall = hall === id;
     if (hall !== id) {
       const firstView = !hall, previousWing = activeWing;
       hall = id;
@@ -1598,13 +1659,15 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       if (previousWing !== wing) clearOpacity();
       if (level === '1F') {
         if (firstView) fit(venueBounds);
-        else if (focusedWing && focusedWing !== wing) {
+        else if (focusedWing && focusedWing !== wing && performance.now() >= noFlyUntil) {
+          // a hall that finishes loading after the zoom moved on to another one must not fly the camera back
           setFocusedWing(wing);
           fit(bounds, true);
         }
       }
       approaching = null;
     }
+    const prior = { layer: overviewLayer, image: overviewImage, sig: overviewSig, file: overview?.file };
     hallLayer = null;
     overviewLayer = overviewImage = overviewJob = null;
     overview = options.overview;
@@ -1632,6 +1695,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         if (!groups.has(genre.id)) groups.set(genre.id, { genre, points: [] });
         groups.get(genre.id).points.push(point(c));
       }
+    }
+    // The same hall with the same cuts keeps its wide-view artwork instead of rebuilding it (which blinks).
+    overviewSig = `${tableCuts.length}:${tableCuts[0]?.cell.s}:${tableCuts.at(-1)?.cell.s}`;
+    if (sameHall && prior.layer && prior.sig === overviewSig && prior.file === options.overview?.file) {
+      overviewLayer = prior.layer;
+      overviewImage = prior.image;
     }
     // Anchor each label to an actual booth near the center of the visible genre.
     genreLabels = [...groups.values()]
@@ -1672,7 +1741,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const fit = fitScale(floors[level].bounds);
     const max = level === '1F' ? 28 / hallUnit : fit * 10;
     const goal = Math.max(fit * 0.55, Math.min(max, from * factor));
-    if (target && target !== focusedWing && !movement && goal >= revealRange(target)[0] * 0.65) enterWing(target, false);
+    if (target && target !== focusedWing && !movement && goal >= revealRange(target)[0] * 0.65) {
+      noFlyUntil = performance.now() + 5000;
+      enterWing(target, false);
+    }
     const closing = !target && focusedWing && goal < from && goal < revealRange(focusedWing)[0] * 0.5;
     if (smooth && !reducedMotion.matches) zoomGoal = { scale: goal, x, y, closing };
     else {
@@ -1788,7 +1860,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     focusFacility(null, false);
     stagedHall = null;
     setFocusedWing(roof);
-    approaching = roof === activeWing ? null : roof.key;
+    approaching = fly && roof !== activeWing ? roof.key : null;
     if (fly) fit(roof === activeWing ? bounds : roof.bounds, true);
     onHall(roof.key);
   }
