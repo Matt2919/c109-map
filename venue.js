@@ -35,7 +35,7 @@ const venueWalk = (points, label) => ({ points, label, kind: 'walk' });
 const towerPlate = (label) => venueRoom(665, 385, 158, 111, label, 'room');
 
 // C109 West–South reception (C109 catalog notes, p18–19)
-const WEST_SOUTH_RECEPTION = "C109 West–South reception · Entrance Plaza 2F beside Tully's (by the Event Plaza) · early entry: reception from 8:00, then wait on the West rooftop until the 10:30 opening · morning entry from 11:00 and afternoon entry from about 12:30 wait in Promenade Park (afternoon entry is through the West side only) · same-day afternoon wristbands from 12:30 near the big screen (position approximate)";
+const WEST_SOUTH_RECEPTION = "C109 West–South early-entry reception · Entrance Plaza 2F beside Tully's (by the Event Plaza) · early entry with a West–South ticket: reception from 8:00, then wait on the West rooftop until the 10:30 opening · morning entry (from 11:00) has no reception and waits in Promenade Park or the East parking lot; afternoon entry (about 12:30) waits in Promenade Park and comes in from the West side only · same-day afternoon wristbands on sale from 12:30 near the big screen on this plaza (position approximate)";
 // Each facility entry is [type, x, y, location, optional connecting floors, optional short name for its map label].
 const venueLevels = {
   '1F': {
@@ -61,7 +61,7 @@ const venueLevels = {
       ['escalator', 391, 478, 'East Galleria · East 2 / 5', ['2F']],
       ['accessible', 444, 478, 'East Galleria · East 1 / 4'],
       ['wc', 504, 480, 'East Galleria · Entrance end'],
-      ['aid', 516, 498, 'East Galleria · Entrance end'],
+      ['aid', 516, 498, 'East Galleria · Entrance end · Tokyo Big Sight first aid point; on C109 days the first aid rooms are in East 1, Conference Tower 1F and South 1 2F'],
       ['elevator', 494, 497, 'East Galleria · Entrance end', ['2F']],
       ['stairs', 311, 492, 'East Galleria · West half', ['2F']],
       ['stairs', 521, 468, 'East Galleria · Entrance end', ['2F']],
@@ -70,7 +70,7 @@ const venueLevels = {
       ['elevator', 716, 410, 'West Atrium entrance', ['2F', '4F']],
       ['escalator', 748, 387, 'West Atrium', ['2F', '4F']],
       ['locker', 775, 412, 'West Atrium entrance'],
-      ['aid', 739, 414, 'West Atrium entrance'],
+      ['aid', 739, 414, 'West Atrium entrance · Tokyo Big Sight first aid point; on C109 days the first aid rooms are in East 1, Conference Tower 1F and South 1 2F'],
       ['accessible', 795, 193, 'South 1 entrance end'],
       ['wc', 838, 78, 'South 2 · Parking end'],
       ['elevator', 851, 113, 'South Halls · Parking end', ['2F', '4F', '5F']],
@@ -259,7 +259,7 @@ const venueLevels = {
       // C109
       ['changing', 1098, 742, 'C109 changing rooms · TFT West wing 2F: women Hall 1000, men Hall 500 · from 8:00 for early changing-room tickets (A 8:00–9:30, B 9:30–11:00), then the garden cosplay area; on the way home everyone can use them until 17:30, Day 3 until 17:00', null, 'Changing'],
       ['cloak', 1098, 800, 'C109 paid cloakroom · TFT West wing 2F · 8:30–16:30, Day 3 until 16:00 · ¥500 an item', null, 'Cloak'],
-      ['queue', -130, 750, 'C109 East-area reception and waiting area · East parking lot (temporary outdoor lot past East 7) · early entry: reception from 8:00, in at 10:30; morning entry: in from 11:00 · from 12:00, East-area tickets enter through the West–South area (position approximate)', null, 'East reception'],
+      ['queue', -130, 750, 'C109 East-area reception and waiting area · East parking lot (temporary outdoor lot past East 7) · early entry with an East-area ticket: reception from 8:00, wait here, in at 10:30 · morning entry (from 11:00) can choose to wait here instead of Promenade Park · from 12:00, East-area tickets enter through the West–South area (position approximate)', null, 'East reception'],
       ['queue', 800, 485, WEST_SOUTH_RECEPTION, null, 'W–S reception'],
       ['cosplay', 192, 446, 'C109 cosplay area · East 8, inside and outside the hall · Days 1–2 10:30–16:30, Day 3 10:30–16:00', null, 'Cosplay'],
       ['cosplay', 4, 648, 'C109 cosplay area · "antenna site" outside East 7 · Days 1–3 13:00–16:00 (position approximate)', null, 'Cosplay'],
@@ -353,7 +353,7 @@ const venueRoutes = {
     // stations a route starts from; "direct" replaces the station's own legs.
     c109ws: {
       name: 'C109 West–South reception',
-      note: 'C109 day: the reception for early entry with a West–South ticket, morning entry and afternoon entry. Morning and afternoon entry wait in Promenade Park first. Follow the staff from the station; they may change the way.',
+      note: 'C109 day: this reception is for early entry with a West–South ticket (from 8:00; you then wait on the West rooftop until 10:30). Morning and afternoon entry have no reception: staff send you from the station to Promenade Park or, for morning entry, the East parking lot. Follow the staff; they may change the way.',
       legs: [
         { floor: '2F', step: "C109 West–South reception, beside Tully's by the Event Plaza (position approximate)", points: [[756, 462], [790, 478], [800, 485]] },
       ],
@@ -361,7 +361,7 @@ const venueRoutes = {
     c109east: {
       name: 'C109 East-area reception',
       only: ['rinkai'],
-      note: 'C109 day: early and morning entry with an East-area ticket only; from 12:00 those enter through the West–South area. Comiket draws this way from Kokusai-tenjijo Station. Follow the staff; the last stretch into the parking lot is approximate.',
+      note: 'C109 day: the reception for early entry with an East-area ticket (from 8:00, in at 10:30); morning entry can also choose to wait here. From 12:00, East-area tickets enter through the West–South area. Comiket draws this way from Kokusai-tenjijo Station. Follow the staff; the last stretch into the parking lot is approximate.',
       direct: {
         rinkai: [
           { floor: '1F', step: 'Leave the station to the right and walk north up the East Promenade',

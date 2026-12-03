@@ -373,7 +373,7 @@ function showRoute(route) {
   if (!route) { routeSelect.value = ''; return; }
   $('#venue-steps-name').textContent = `${route.from} → ${route.to}`;
   $('#venue-steps-meta').textContent = `About ${route.minutes} min · ${route.metres} m on foot`;
-  $('#venue-steps-note').textContent = route.note || 'This is the everyday way in. On C109 days entry is by time slot (early 10:30, morning 11:00, afternoon 12:30) through waiting lines from the C109 receptions, and routes can change: follow the staff.';
+  $('#venue-steps-note').textContent = route.note || 'This is the everyday way in. On C109 days entry is by time slot (early 10:30, morning 11:00, afternoon 12:30) through C109 waiting areas (see the C109 receptions in Walk to a hall), and routes can change: follow the staff.';
   $('#venue-steps-list').replaceChildren(...route.steps.map(({ floor, text }) => {
     const item = document.createElement('li'), button = document.createElement('button');
     button.type = 'button';

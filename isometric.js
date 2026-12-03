@@ -203,8 +203,9 @@ if (typeof venueSite !== 'undefined') {
     const shapes = [...level.rooms.map((room) => room.points), ...(floor === '1F' ? [...floorConnections, ...wingRects] : [])];
     for (const [kind, x, y, name] of data.pois) {
       if (!venueFacilityTypes[kind]) continue;
-      // "level 1" on the Entrance and Event Plazas is the 2F deck (Tully's there is on 2F in Comiket's C109 maps)
-      const deck = floor === '1F' && venueLevels['2F'].rooms.some((room) => room.kind === 'court' && insidePoly([x, y], room.points));
+      // OpenStreetMap's "level 1" Tully's is on the 2F plaza by the Event Plaza (Comiket's C109 notes, p16 and p32);
+      // the 7-Eleven beside it really is on 1F
+      const deck = floor === '1F' && name === "Tully's Coffee";
       const target = deck ? venueLevels['2F'] : level;
       if (target.facilities.some((f) => f[0] === kind && Math.hypot(f[1] - x, f[2] - y) < 25)) indoorMerge.duplicate++;
       else if (!deck && !shapes.some((P) => insidePoly([x, y], P))) indoorMerge.outside++;
@@ -2075,7 +2076,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }).filter(({ x, y }) => x >= 12 && x <= width - 12 && y >= 18 && y <= height - 8);
     // Keep the selected marker, then favor the sites closest to the camera.
     // ...then the main entrance, which every walking route passes through, and the C109 changing rooms
-    const main = (m) => { const f = venueLevels[level].facilities[m.index]; return f[5]?.startsWith('Main') ? 2 : f[0] === 'changing' ? 1 : 0; };
+    const main = (m) => { const f = venueLevels[level].facilities[m.index]; return f[5]?.startsWith('Main') ? 2 : f[0] === 'changing' || f[0] === 'queue' ? 1 : 0; };
     markers.sort((a, b) => Number(b.index === facilityIndex) - Number(a.index === facilityIndex) || main(b) - main(a) || a.distance - b.distance);
     const baseUnit = transportUnit();
     for (const { type, x, y, index } of markers) {
