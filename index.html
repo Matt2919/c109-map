@@ -146,7 +146,16 @@ span.acct{color:var(--mut)}
 .iso-mode #map-style button{color:#dce6ff}
 .iso-mode #map-style button[aria-pressed=true]{background:#e7fa85;color:#1b2853}
 .iso-mode #boxbtn,.iso-mode #cuts{display:none}
-#table-cuts[hidden],#venue-tools[hidden],#venue-info[hidden]{display:none}
+#table-cuts[hidden],#venue-tools[hidden],#venue-info[hidden],#venue-stack[hidden]{display:none}
+#venue-stack{position:absolute;right:12px;top:50%;transform:translateY(-50%);z-index:4;display:grid;gap:2px;padding:4px;border:1px solid #8499ed;border-radius:10px;background:#192768e8;max-height:calc(100% - 156px);overflow:auto;scrollbar-width:thin}
+#venue-stack button{display:flex;align-items:center;justify-content:space-between;gap:5px;min-width:38px;min-height:24px;border:0;border-radius:5px;padding:0 5px;background:transparent;color:#e4edff;font:700 10px system-ui;cursor:pointer}
+#venue-stack button::before{content:"";width:9px;height:6px;transform:skewY(-17deg);border:1px solid #a7bdea;border-bottom-width:2px;border-radius:1px;background:#3f578f}
+#venue-stack button:hover{background:#334782}
+#venue-stack button[aria-current=true]{background:#e7fa85;color:#1b2853}
+#venue-stack button[aria-current=true]::before{border-color:#243467;background:#859b4a}
+#venue-stack button:focus-visible{outline:2px solid #e7fa85;outline-offset:-2px}
+@media(pointer:coarse){#venue-stack{right:8px}#venue-stack button{min-height:33px;min-width:40px}}
+body.detail-open #venue-stack{display:none}
 #venue-tools{position:absolute;left:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:5;max-width:calc(100% - 72px);color:#eaf0ff}
 #venue-controls,#venue-info{background:#192768;border:1px solid #8499ed;border-radius:10px;padding:6px;box-shadow:0 2px 10px #0002}
 #venue-controls{display:flex;gap:6px;flex-wrap:wrap}
@@ -182,7 +191,7 @@ body.detail-open #venue-tools{display:none}
 <div id="pmod" class="mbackdrop"><div class="mcard"></div></div>
 <div id="main">
  <div id="mapv"><iframe id="map" title="Interactive hall map" src="map.html?v=15"></iframe>
-  <canvas id="axon" hidden tabindex="0" aria-label="Isometric venue map. Use the floor and facility controls to explore. Keys 1 to 4 open booth halls. Home fits the current floor. Use arrows to pan and plus or minus to zoom."></canvas>
+  <canvas id="axon" hidden tabindex="0" aria-label="Isometric venue map. Use the floor stack or floor and facility controls to explore. Keys 1 to 4 open booth halls. Home fits the current floor. Use arrows to pan and plus or minus to zoom."></canvas>
   <div id="map-style" role="group" aria-label="Map view"><button data-view="plan" aria-pressed="true">Plan</button><button data-view="iso" aria-pressed="false">Isometric</button><button id="table-cuts" hidden aria-pressed="false" title="Show circle cuts on the tables">Cuts</button></div>
   <button id="sidetab" title="Show/hide circles sidebar">›</button>
   <div id="boxbar"></div>
@@ -196,14 +205,15 @@ body.detail-open #venue-tools{display:none}
     <select id="venue-facility" aria-label="Find a facility"></select>
    </div>
   </div>
+  <nav id="venue-stack" aria-label="Venue floor stack" hidden></nav>
   <div id="zoom"><button aria-label="Zoom in" onclick="activeCamera().zoomBy(1.5)">+</button><button aria-label="Zoom out" onclick="activeCamera().zoomBy(1/1.5)">−</button><button onclick="activeCamera().zoomReset()" title="Fit">⤢</button></div>
   <div id="detail"></div></div>
  <div id="sideback"></div>
  <div id="list"></div>
  <div id="circles"></div>
 </div>
-<script src="venue.js?v=1"></script>
-<script src="isometric.js?v=15"></script>
+<script src="venue.js?v=2"></script>
+<script src="isometric.js?v=16"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {
@@ -233,8 +243,21 @@ let tableCuts = loadLS('c109_table_cuts_v1', false) === true;
 const activeCamera = () => useIso ? isoMap : map.contentWindow;
 const venueOnly = () => useIso && venueFloor !== '1F';
 const hallTitle = (level) => `${level} · ${venueLevels[level].name}`;
-const floorSelect = $('#venue-floor'), facilitySelect = $('#venue-facility');
-floorSelect.replaceChildren(...Object.keys(venueLevels).map(level => new Option(hallTitle(level), level)));
+const floorSelect = $('#venue-floor'), facilitySelect = $('#venue-facility'), floorStack = $('#venue-stack');
+floorSelect.replaceChildren(...venueFloorOrder.map(level => new Option(hallTitle(level), level)));
+for (const level of [...venueFloorOrder].reverse()) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset.floor = level;
+  button.textContent = level;
+  button.title = hallTitle(level);
+  button.setAttribute('aria-label', button.title);
+  floorStack.append(button);
+}
+floorStack.onclick = (e) => {
+  const button = e.target.closest('button[data-floor]');
+  if (button) isoMap.setFloor(button.dataset.floor);
+};
 function fillFacilities() {
   facilitySelect.replaceChildren(new Option('Find a facility', ''));
   const facilities = venueLevels[venueFloor].facilities;
@@ -271,7 +294,8 @@ function showFacility(facility, index) {
 }
 function syncVenueControls() {
   document.body.classList.toggle('venue-upper', venueOnly() && st.tab === 'map');
-  $('#venue-tools').hidden = !useIso;
+  $('#venue-tools').hidden = floorStack.hidden = !useIso;
+  for (const button of floorStack.children) button.setAttribute('aria-current', button.dataset.floor === venueFloor);
   floorSelect.value = venueFloor;
   $('#hall').value = venueOnly() && st.tab === 'map' ? '' : st.lid;
   const fit = $('#zoom button:last-child');

@@ -1,5 +1,7 @@
 // Approximate public wayfinding from Tokyo Big Sight's visitor and exhibition plans.
 // Coordinates use the same schematic grid as the first-floor halls.
+const venueFloorOrder = ['B1', '1F', '2F', '3F', '4F', '5F', '6F', '7F', '8F'];
+
 const venueFacilityTypes = {
   wc: ['Restrooms', 'WC', '#387094'],
   accessible: ['Accessible restrooms', 'WC+', '#387094'],

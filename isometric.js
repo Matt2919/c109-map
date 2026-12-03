@@ -212,7 +212,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
     const context = level === '1F' ? [...roofPoints, ...connectors.flat()] : level === '2F' ? roofPoints : [];
     const bounds = boundsOf([...context, ...surfaces.flatMap((room) => room.points)]);
     const markers = facilities.map(([type, x, y], index) => ({ type, index, point: projectFloor([x, y]) }));
-    return [level, { surfaces, bounds, markers }];
+    const deck = surfaces.map(room => room.points);
+    if (level === '1F') deck.push(...connectors, ...roofs.map(roof => roof.points));
+    return [level, { surfaces, bounds, markers, deck }];
   }));
   const venueBounds = floors['1F'].bounds;
   let level = '1F', facilityIndex = null;
@@ -373,8 +375,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
     ctx.lineWidth = 0.7 / scale;
     ctx.stroke();
     ctx.restore();
+    drawFloorContext();
     if (level !== '1F') {
-      if (level === '2F') for (const roof of roofs) polygon(roof.points.map(screen), '#293e9f', '#6c82d0');
       drawVenueRooms();
       drawFacilities();
       return;
@@ -437,7 +439,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
       ctx.fill();
     }
     if (atOverview()) drawHallName(activeWing, '#e5fa70');
-    else drawGenreLabels();
+    else if (facilityIndex === null) drawGenreLabels();
     ctx.font = '600 10px ui-monospace, monospace';
     ctx.textAlign = 'center';
     if (scale * hallUnit >= 1.15)
@@ -645,6 +647,29 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
     }
   }
 
+  function drawFloorContext() {
+    const index = venueFloorOrder.indexOf(level);
+    const gap = Math.min(height * 0.27, Math.max(68, height * 0.145, scale * 240));
+    for (const [neighbor, direction] of [[venueFloorOrder[index - 1], 1], [venueFloorOrder[index + 1], -1]]) {
+      if (!neighbor) continue;
+      const dy = direction * gap;
+      const raised = direction < 0;
+      const outlines = floors[neighbor].deck.map(points => points.map(point => {
+        const [x, y] = screen(point);
+        return [x, y + dy];
+      }));
+      for (const points of outlines) {
+        polygon(points.map(([x, y]) => [x, y + 5]), '#182b7750');
+        polygon(points, raised ? '#8ac4ff3b' : '#1c2d7a82', raised ? '#a9d9ffaf' : '#9aafe894');
+      }
+      const visible = outlines.flat().filter(([x, y]) => x > 25 && x < width - 44 && y > 38 && y < height - 35);
+      if (visible.length) {
+        const [x, y] = visible.reduce((best, point) => direction * (point[1] - best[1]) > 0 ? point : best);
+        mapText(`${neighbor} ${raised ? 'above' : 'below'}`, [x, y + direction * 14], '#dce9ff', 11);
+      }
+    }
+  }
+
   function drawVenueRooms() {
     const palette = { walk: '#7794bb', hall: '#426d9c', room: '#5a7297', court: '#537d81' };
     const rise = Math.min(22, Math.max(6, 11 * scale));
@@ -679,6 +704,51 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
     }
   }
 
+  function drawTransport(type, x, y, unit) {
+    const point = (u, v, z) => [x + unit * (u + yOffset * v), y + unit * (xSlope * u + ySlope * v - z)];
+    const face = (color, corners, edge) => polygon(corners.map(p => point(...p)), color, edge);
+    const line = (from, to, color) => {
+      ctx.beginPath();
+      ctx.moveTo(...point(...from));
+      ctx.lineTo(...point(...to));
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(0.8, unit * 0.24);
+      ctx.stroke();
+    };
+    if (type === 'elevator') {
+      const low = -1.25, high = 1.25, roof = 4.2;
+      face('#82d8ed', [[low, high, 0], [high, high, 0], [high, high, roof], [low, high, roof]], '#293e79');
+      face('#5797ce', [[high, high, 0], [high, low, 0], [high, low, roof], [high, high, roof]], '#293e79');
+      face('#c4f3fb', [[low, low, roof], [high, low, roof], [high, high, roof], [low, high, roof]], '#293e79');
+      face('#bddff0', [[-0.86, high, 0.02], [0.86, high, 0.02], [0.86, high, 2.55], [-0.86, high, 2.55]], '#395795');
+      line([0, high, 0.05], [0, high, 2.55], '#395795');
+      line([-0.52, high, 3.15], [0.52, high, 3.15], '#24587b');
+      return;
+    }
+    const a = -2.6, b = 2.6, half = 1.24, rise = 2.3, steps = 6;
+    if (type === 'stairs') {
+      for (let i = steps - 1; i >= 0; i--) {
+        const left = a + (b - a) * i / steps, right = a + (b - a) * (i + 1) / steps;
+        const lower = rise * i / steps, upper = rise * (i + 1) / steps;
+        face('#667cb8', [[left, half, 0], [right, half, 0], [right, half, upper], [left, half, upper]]);
+        face('#50679f', [[left, -half, lower], [left, half, lower], [left, half, upper], [left, -half, upper]]);
+        face('#b4c2fe', [[left, -half, upper], [right, -half, upper], [right, half, upper], [left, half, upper]]);
+      }
+      return;
+    }
+    face('#465ba3', [[a, half, 0], [b, half, 0], [b, half, rise], [a, half, 0]], '#33468a');
+    face('#8da6fc', [[a, -half, 0], [b, -half, rise], [b, half, rise], [a, half, 0]], '#33468a');
+    for (let i = 1; i < steps; i++) {
+      const u = a + (b - a) * i / steps, z = rise * i / steps;
+      line([u, -half, z], [u, half, z], '#5865ae');
+    }
+    for (const side of [-half, half]) {
+      line([a, side, 0], [a, side, 0.55], '#c4dbff');
+      line([a, side, 0.55], [b, side, rise + 0.55], '#c4dbff');
+      line([b, side, rise + 0.55], [b, side, rise], '#c4dbff');
+    }
+  }
+
   function drawFacilities() {
     markerHits.length = 0;
     const markers = floors[level].markers.map(({ type, point, index }) => {
@@ -687,20 +757,29 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
     }).filter(({ x, y }) => x >= 12 && x <= width - 12 && y >= 18 && y <= height - 8);
     // Keep the selected marker, then favor the sites closest to the camera.
     markers.sort((a, b) => Number(b.index === facilityIndex) - Number(a.index === facilityIndex) || a.distance - b.distance);
+    const baseUnit = Math.max(2.7, Math.min(7, scale * 12));
     for (const { type, x, y, index } of markers) {
-      if (markerHits.some(m => Math.abs(x - m.x) < 26 && Math.abs(y - m.y) < 19)) continue;
+      const current = index === facilityIndex;
+      const unit = current ? Math.max(5, baseUnit * 1.25) : baseUnit;
+      const transport = type === 'stairs' || type === 'escalator' || type === 'elevator';
       const [, icon, color] = venueFacilityTypes[type];
       const w = icon.length === 3 ? 26 : 22;
-      ctx.fillStyle = index === facilityIndex ? '#f0ff90' : color;
+      const rise = transport ? unit * (type === 'elevator' ? 4.5 : 2.8) : 0;
+      const top = y - 16 - rise;
+      const half = Math.max(13, transport ? unit * 3.6 : 0);
+      const bottom = y + (transport ? unit * 1.25 : 0);
+      if (top < 0 || markerHits.some(m => Math.abs(x - m.x) < half + m.half && top < m.bottom + 3 && bottom > m.top - 3)) continue;
+      if (transport) drawTransport(type, x, y, unit);
+      ctx.fillStyle = current ? '#f0ff90' : color;
       ctx.strokeStyle = '#d7e6ff';
       ctx.lineWidth = 1;
-      ctx.fillRect(x - w / 2, y - 16, w, 15);
-      ctx.strokeRect(x - w / 2, y - 16, w, 15);
+      ctx.fillRect(x - w / 2, top, w, 15);
+      ctx.strokeRect(x - w / 2, top, w, 15);
       ctx.font = '700 9px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillStyle = index === facilityIndex ? '#182951' : '#fff';
-      ctx.fillText(icon, x, y - 5);
-      markerHits.push({ x, y, index });
+      ctx.fillStyle = current ? '#182951' : '#fff';
+      ctx.fillText(icon, x, top + 11);
+      markerHits.push({ x, half, top, bottom, index });
     }
   }
 
@@ -1246,7 +1325,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
       .slice()
       .reverse()
       .find((p) => Math.hypot(x - p.x, y - p.y) < 11);
-    const marker = !pin && markerHits.find(m => Math.abs(x - m.x) <= 13 && y >= m.y - 17 && y <= m.y);
+    const marker = !pin && markerHits.find(m => Math.abs(x - m.x) <= m.half && y >= m.top && y <= m.bottom);
     if (marker) {
       focusFacility(marker.index, false);
       return;
