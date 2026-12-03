@@ -828,7 +828,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         },
       });
     }
-    items.push({ y: mean([projectFloor([744, 440])].map(screen)), draw: drawTowerOutdoor });
+    items.push({ y: mean([projectFloor([766, 476])].map(screen)), draw: drawTowerOutdoor });
     items.push({
       y: mean(connectors[0].map(screen)),
       draw: () => {
@@ -881,9 +881,15 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     // OpenStreetMap credit (ODbL)
     ctx.save();
     ctx.font = '600 10px system-ui, sans-serif';
-    ctx.textAlign = 'center';
     ctx.fillStyle = '#dfe7ffcc';
-    ctx.fillText('Surroundings © OpenStreetMap contributors', width / 2, 16);
+    if (width < 560) {
+      // narrow screens: a short credit in the free top-right corner
+      ctx.textAlign = 'right';
+      ctx.fillText('© OpenStreetMap contributors', width - 8, 14);
+    } else {
+      ctx.textAlign = 'center';
+      ctx.fillText('Surroundings © OpenStreetMap contributors', width / 2, 16);
+    }
     ctx.restore();
   }
   // A raised deck, bridge or the Yurikamome guideway, on pillars, at its height in metres.
@@ -964,19 +970,20 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     ctx.lineWidth = 1;
     ctx.stroke();
   }
-  // The Conference Tower outside: four legs to the plaza level, four inverted pyramids, then the 58 m top block.
+  // The Conference Tower outside (58 m): four legs, four inverted pyramids, and a thin roof over them.
   function drawTowerOutdoor() {
     const at = ([x, y], m) => {
       const [sx, sy] = ground([x, y]);
       return [sx, sy - metreUp(m)];
     };
-    const [tx, ty, tw, th] = [665, 385, 158, 111];
+    // the tower's footprint as OpenStreetMap maps it (about 100 m square), not the larger 6F plan plate
+    const [tx, ty, tw, th] = [713, 424, 106, 104];
     const cells = [];
     for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) cells.push([tx + (i * tw) / 2, ty + (j * th) / 2, tw / 2, th / 2]);
     const frusta = cells.map(([x, y, w, h]) => {
       const [cx, cy] = [x + w / 2, y + h / 2], [bw, bh] = [w * 0.2, h * 0.2];
       const sq = (rx, ry) => [[cx - rx, cy - ry], [cx + rx, cy - ry], [cx + rx, cy + ry], [cx - rx, cy + ry]];
-      return { top: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map((p) => at(p, 44)), base: sq(bw, bh).map((p) => at(p, 14)), ground: sq(bw, bh).map((p) => at(p, 0)), depth: ground([cx, cy])[1] };
+      return { top: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map((p) => at(p, 52)), base: sq(bw, bh).map((p) => at(p, 10)), ground: sq(bw, bh).map((p) => at(p, 0)), depth: ground([cx, cy])[1] };
     }).sort((a, b) => a.depth - b.depth);
     for (const { base, ground: g } of frusta) {
       for (let i = 0; i < 4; i++) {
@@ -992,7 +999,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       for (const { i, face } of faces) polygon(face, i % 2 ? '#8fb6dc' : '#bcd3ea', '#eaf4ff');
     }
     const box = (m) => [[tx, ty], [tx + tw, ty], [tx + tw, ty + th], [tx, ty + th]].map((p) => at(p, m));
-    const [, b1, b2, b3] = box(44), [r0, r1, r2, r3] = box(58);
+    const [, b1, b2, b3] = box(52), [r0, r1, r2, r3] = box(58);
     polygon([b3, b2, r2, r3], '#a9c8e8', '#e8f4ff');
     polygon([b2, b1, r1, r2], '#7ea8d4', '#e8f4ff');
     polygon([r0, r1, r2, r3], '#dcecfa', '#ffffff');
