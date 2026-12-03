@@ -183,6 +183,35 @@ const concourseLabels = [
   [673, 442, 'North Concourse'],
 ];
 
+// OpenStreetMap's indoor points (site.js) join their floor's facilities, unless the same kind of facility is already
+// listed within about 25 m, or the point lies outside every room, hall and concourse drawn on that floor.
+const indoorMerge = { kept: 0, duplicate: 0, outside: 0 };
+if (typeof venueSite !== 'undefined') {
+  const insidePoly = ([x, y], P) => {
+    let c = false;
+    for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+      const [xi, yi] = P[i], [xj, yj] = P[j];
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  };
+  const wingRects = firstFloor.map(({ rect: [x, y, w, h] }) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
+  for (const [floor, data] of Object.entries(venueSite.indoor || {})) {
+    const level = venueLevels[floor];
+    if (!level) continue;
+    const shapes = [...level.rooms.map((room) => room.points), ...(floor === '1F' ? [...floorConnections, ...wingRects] : [])];
+    for (const [kind, x, y, name] of data.pois) {
+      if (!venueFacilityTypes[kind]) continue;
+      if (level.facilities.some((f) => f[0] === kind && Math.hypot(f[1] - x, f[2] - y) < 25)) indoorMerge.duplicate++;
+      else if (!shapes.some((P) => insidePoly([x, y], P))) indoorMerge.outside++;
+      else {
+        level.facilities.push([kind, x, y, name || venueFacilityTypes[kind][0]]);
+        indoorMerge.kept++;
+      }
+    }
+  }
+}
+
 // The camera uses projected venue coordinates. Booth interactions invert the active hall placement.
 function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallView) {
   const ctx = canvas.getContext('2d');
@@ -427,7 +456,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       return;
     }
     if (level !== '1F') {
+      drawLevelSite();
       drawVenueRooms();
+      drawIndoor();
       drawFacilities();
       drawFloorsAbove();
       drawStackLinks();
@@ -435,6 +466,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }
     layoutFacilities();
     drawVenue(opacity);
+    drawIndoor();
     if (opacity === 0) {
       pins.length = 0;
       drawFacilityChips();
@@ -765,22 +797,35 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     };
     const water = new Path2D(), parks = new Path2D(), plazas = new Path2D(), walks = new Path2D(), steps = new Path2D(), depot = new Path2D(), tunnel = new Path2D();
     const roads = [1, 2, 3, 4, 5].map(() => new Path2D());
+    // the 2F deck level (raised walkways, plazas and the Yurikamome guideway) and the B1 level (underground roads and passages)
+    const deckWalks = new Path2D(), deckPlazas = new Path2D(), guideway = new Path2D(), underRoads = new Path2D(), underWalks = new Path2D();
     for (const w of venueSite.water) ring(w, water);
     for (const p of venueSite.parks) ring(p, parks);
     const raised = []; // [metres, kind, points]
-    for (const [layer, pts] of venueSite.plazas) layer > 0 ? raised.push([layerMetres[layer] || 7, 'plaza', pts]) : ring(pts, plazas);
-    for (const [cls, layer, pts] of venueSite.roads) layer > 0 ? raised.push([layerMetres[layer] || 7, 'road' + cls, pts]) : layer === 0 && lineTo(pts, roads[cls - 1]);
+    for (const [layer, pts] of venueSite.plazas) layer > 0 ? (raised.push([layerMetres[layer] || 7, 'plaza', pts]), ring(pts, deckPlazas)) : ring(pts, plazas);
+    for (const [cls, layer, pts] of venueSite.roads) {
+      if (layer > 0) raised.push([layerMetres[layer] || 7, 'road' + cls, pts]);
+      else if (layer === 0) lineTo(pts, roads[cls - 1]);
+      else lineTo(pts, underRoads);
+    }
     for (const [layer, isSteps, pts] of venueSite.walks) {
-      if (layer > 0) raised.push([layerMetres[layer] || 7, 'walk', pts]);
-      else if (layer === 0) lineTo(pts, isSteps ? steps : walks);
+      if (layer > 0) {
+        raised.push([layerMetres[layer] || 7, 'walk', pts]);
+        lineTo(pts, deckWalks);
+      } else if (layer === 0) lineTo(pts, isSteps ? steps : walks);
+      else lineTo(pts, underWalks);
     }
     for (const [kind, layer, pts] of venueSite.rails) {
       if (kind === 't') lineTo(pts, tunnel);
-      else if (layer > 0) raised.push([layerMetres[layer] || 12, kind === 'y' ? 'yurikamome' : 'depot-raised', pts]);
+      else if (layer > 0) {
+        raised.push([layerMetres[layer] || 12, kind === 'y' ? 'yurikamome' : 'depot-raised', pts]);
+        if (kind === 'y') lineTo(pts, guideway);
+      }
       else lineTo(pts, depot);
     }
     siteCache = {
-      water, parks, plazas, walks, steps, depot, tunnel, roads, raised,
+      water, parks, plazas, walks, steps, depot, tunnel, roads, raised, deckWalks, deckPlazas, guideway, underRoads, underWalks,
+      indoor: venueSite.indoor || {},
       buildings: venueSite.buildings.map(([h, pts, name]) => ({ h, pts: P(pts), name })),
       trees: venueSite.trees,
       art: venueSite.points.filter((p) => p[0] === 'art'),
@@ -834,10 +879,19 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   // below it, and the neighbouring buildings and street trees fade in as you zoom out wide.
   function drawSiteContext() {
     const site = sitePaths();
-    if (!site || level === 'OUT' || level === 'B1') return;
+    if (!site || level === 'OUT') return;
     const dy = (floorElevation[level] - floorElevation['1F']) * floorUnit();
     const ratio = scale / fitScale(floors[level].bounds);
     const wide = reducedMotion.matches ? Number(ratio < 1.3) : 1 - smooth((ratio - 0.9) / 0.8);
+    if (level === 'B1') {
+      // from B1 the street level is above: only a faint hint of it, when zoomed out wide
+      if (wide <= 0.01) return;
+      ctx.save();
+      ctx.globalAlpha = 0.25 * wide;
+      withGround(() => drawSiteGround(site), dy);
+      ctx.restore();
+      return;
+    }
     ctx.save();
     ctx.globalAlpha = level === '1F' ? 0.8 : 0.3 + 0.45 * wide;
     withGround(() => drawSiteGround(site), dy);
@@ -852,6 +906,89 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     ].filter((item) => item.y + dy > -100 && item.y + dy < height + 200);
     for (const item of things.sort((a, b) => a.y - b.y)) item.draw();
     ctx.restore();
+  }
+  // What a floor view shows of the real site at its own level: on 2F the raised decks, plazas and the Yurikamome
+  // guideway that reach the Entrance Plaza; on B1 the underground roads, passages and the Rinkai Line tunnel.
+  function drawLevelSite() {
+    const site = sitePaths();
+    if (!site) return;
+    if (level === '2F') {
+      withGround(() => {
+        ctx.lineCap = ctx.lineJoin = 'round';
+        ctx.fillStyle = '#7f95c7';
+        ctx.fill(site.deckPlazas);
+        ctx.strokeStyle = '#2b3d86';
+        ctx.lineWidth = 34;
+        ctx.stroke(site.deckWalks);
+        ctx.strokeStyle = '#a9bbe6';
+        ctx.lineWidth = 24;
+        ctx.stroke(site.deckWalks);
+        ctx.strokeStyle = '#26356f';
+        ctx.lineWidth = 56;
+        ctx.stroke(site.guideway);
+        ctx.strokeStyle = '#c9d3ee';
+        ctx.lineWidth = 46;
+        ctx.stroke(site.guideway);
+      });
+      const labels = smooth((scale / fitScale(floors[level].bounds) - 1) / 0.4);
+      if (labels > 0.01) {
+        ctx.save();
+        ctx.globalAlpha *= labels;
+        mapText('Yurikamome · Tokyo Big Sight Sta.', ground([958, 650]), '#eef3ff', 10);
+        mapText('Walkway to the Entrance Plaza', ground([892, 640]), '#dfe8ff', 9);
+        ctx.restore();
+      }
+    } else if (level === 'B1') {
+      withGround(() => {
+        ctx.lineCap = ctx.lineJoin = 'round';
+        ctx.strokeStyle = '#1b2763';
+        ctx.lineWidth = 46;
+        ctx.stroke(site.underRoads);
+        ctx.strokeStyle = '#4a5784';
+        ctx.lineWidth = 36;
+        ctx.stroke(site.underRoads);
+        ctx.strokeStyle = '#8e9cc9';
+        ctx.lineWidth = 12;
+        ctx.stroke(site.underWalks);
+        ctx.setLineDash([30, 22]);
+        ctx.strokeStyle = '#ffffff66';
+        ctx.lineWidth = 12;
+        ctx.stroke(site.tunnel);
+        ctx.setLineDash([]);
+      });
+    }
+  }
+  // Indoor detail from OpenStreetMap on the current floor: corridors and concourses, moving walkways, and on 4F the
+  // upper halls and rooftop area. The 1F hall areas are left to the booth plans.
+  function drawIndoor() {
+    const site = sitePaths();
+    const data = site?.indoor[level];
+    if (!data) return;
+    const labels = smooth((scale / fitScale(floors[level].bounds) - 1.1) / 0.5);
+    const shape = (pts) => pts.map(ground);
+    for (const [name, pts] of data.corridors) polygon(shape(pts), '#a7bbe455', '#d9e6ff');
+    if (level !== '1F') for (const [name, pts] of data.areas) polygon(shape(pts), '#7e93cf55', '#c4d3f5');
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const [name, moving, pts] of data.paths) {
+      const q = shape(pts);
+      ctx.beginPath();
+      ctx.moveTo(...q[0]);
+      for (const p of q.slice(1)) ctx.lineTo(...p);
+      ctx.setLineDash(name === 'Moving Walkway' ? [6, 4] : []);
+      ctx.strokeStyle = name === 'Moving Walkway' ? '#ffe27a' : '#cfdcff88';
+      ctx.lineWidth = Math.max(1.5, scale * 8);
+      ctx.stroke();
+    }
+    ctx.restore();
+    if (labels > 0.01) {
+      ctx.save();
+      ctx.globalAlpha *= labels;
+      const centre = (pts) => ground(pts.reduce((sum, p) => [sum[0] + p[0] / pts.length, sum[1] + p[1] / pts.length], [0, 0]));
+      for (const [name, pts] of data.corridors) if (name && /^[\x00-\x7f]+$/.test(name)) mapText(name, centre(pts), '#eef3ff', 10);
+      if (level !== '1F') for (const [name, pts] of data.areas) if (name) mapText(name, centre(pts), '#f2f6ff', 11);
+      ctx.restore();
+    }
   }
   function drawOutdoor() {
     const site = sitePaths();
