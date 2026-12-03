@@ -1862,30 +1862,24 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     pointers.delete(e.pointerId);
     moved = true;
   };
-  // Mouse wheel notches zoom. A trackpad pinch arrives as ctrl+wheel (Chrome, Firefox) or as gesture events (Safari)
-  // and zooms directly. A two-finger trackpad scroll pans, with its momentum, instead of fighting itself as zoom.
+  // Web-map input: any scroll or pinch zooms about the pointer, a drag pans, a double click zooms in. A trackpad's
+  // small, frequent deltas zoom directly so they never lag; a mouse wheel's large notches glide.
   canvas.addEventListener(
     'wheel',
     (e) => {
       e.preventDefault();
       const [px, py] = local(e);
-      if (e.ctrlKey) {
-        zoomBy(Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * 0.012), px, py, false);
-        return;
-      }
-      const notch = e.deltaMode !== 0 || (e.wheelDeltaY && e.wheelDeltaY % 120 === 0 && !e.deltaX);
-      if (notch) {
-        zoomBy(Math.exp(-Math.max(-150, Math.min(150, e.deltaY * (e.deltaMode === 1 ? 33 : 1))) * 0.005), px, py);
-        return;
-      }
-      stopTravel();
-      center[0] += e.deltaX / scale;
-      center[1] += e.deltaY / scale;
-      settleCameraSoon();
-      schedule();
+      const lines = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
+      const delta = Math.max(-120, Math.min(120, (e.deltaY || e.deltaX) * lines)) * (e.ctrlKey ? 3 : 1);
+      const notch = !e.ctrlKey && (e.deltaMode !== 0 || Math.abs(e.deltaY) >= 40);
+      zoomBy(Math.exp(-Math.max(-300, Math.min(300, delta)) * 0.004), px, py, notch);
     },
     { passive: false },
   );
+  canvas.addEventListener('dblclick', (e) => {
+    e.preventDefault();
+    zoomBy(2, ...local(e));
+  });
   let gestureScale = 1;
   canvas.addEventListener('gesturestart', (e) => {
     e.preventDefault();
