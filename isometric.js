@@ -387,12 +387,14 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (level !== '1F') {
       drawVenueRooms();
       drawFacilities();
+      drawFloorsAbove();
       return;
     }
     drawVenue(opacity);
     if (opacity === 0) {
       pins.length = 0;
       drawFacilities();
+      drawFloorsAbove();
       return;
     }
     ctx.save();
@@ -496,6 +498,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }
     ctx.restore();
     drawFacilities();
+      drawFloorsAbove();
   }
   function makeHallLayer(maxDensity = 2, maxEdge = 2350) {
     const layer = document.createElement('canvas');
@@ -664,27 +667,65 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }
   }
 
-  function drawFloorContext() {
+  // Neighboring floors keep a fixed height above and below the current one, so they move with the map and never
+  // slide against it while zooming. Floors below always show; floors above fade out as you zoom in on the current floor.
+  function floorStack(direction) {
     const index = venueFloorOrder.indexOf(level);
-    const gap = Math.min(height * 0.27, Math.max(68, height * 0.145, scale * 240));
-    for (const [neighbor, direction] of [[venueFloorOrder[index - 1], 1], [venueFloorOrder[index + 1], -1]]) {
-      if (!neighbor) continue;
-      const dy = direction * gap;
-      const raised = direction < 0;
-      const outlines = floors[neighbor].deck.map(points => points.map(point => {
-        const [x, y] = screen(point);
-        return [x, y + dy];
-      }));
-      for (const points of outlines) {
-        polygon(points.map(([x, y]) => [x, y + 5]), '#182b7750');
-        polygon(points, raised ? '#8ac4ff3b' : '#1c2d7a82', raised ? '#a9d9ffaf' : '#9aafe894');
-      }
-      const visible = outlines.flat().filter(([x, y]) => x > 25 && x < width - 44 && y > 38 && y < height - 35);
-      if (visible.length) {
-        const [x, y] = visible.reduce((best, point) => direction * (point[1] - best[1]) > 0 ? point : best);
-        mapText(`${neighbor} ${raised ? 'above' : 'below'}`, [x, y + direction * 14], '#dce9ff', 11);
-      }
+    const neighbor = venueFloorOrder[index + (direction < 0 ? 1 : -1)];
+    if (!neighbor) return null;
+    const rise = (venueBounds[1][1] - venueBounds[1][0]) * 0.3 * scale;
+    const dy = direction * (direction > 0 ? Math.min(rise, height * 0.24) : rise);
+    return { neighbor, dy, decks: floors[neighbor].deck.map((points) => points.map(screen)) };
+  }
+  function slab(points, dy, thickness, top, side, edge) {
+    const moved = points.map(([x, y]) => [x, y + dy]);
+    for (let i = 0; i < moved.length; i++) {
+      const [ax, ay] = moved[i], [bx, by] = moved[(i + 1) % moved.length];
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.lineTo(bx, by + thickness);
+      ctx.lineTo(ax, ay + thickness);
+      ctx.closePath();
+      ctx.fillStyle = side;
+      ctx.fill();
     }
+    ctx.beginPath();
+    trace(moved);
+    ctx.fillStyle = top;
+    ctx.fill();
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    return moved;
+  }
+  function stackLabel(text, moved, direction, color) {
+    const visible = moved.filter(([x, y]) => x > 25 && x < width - 44 && y > 38 && y < height - 35);
+    if (!visible.length) return;
+    const [x, y] = visible.reduce((best, point) => (direction * (point[1] - best[1]) > 0 ? point : best));
+    mapText(text, [x, y + direction * 16], color, 11);
+  }
+  function drawFloorContext() {
+    // Below the current floor: solid, always visible, drawn first so the current floor sits on top of it.
+    const below = floorStack(1);
+    if (!below) return;
+    const placed = below.decks.map((points) => slab(points, below.dy, 7, '#1d2f8c', '#0f1a5c', '#9db2f2'));
+    stackLabel(`${below.neighbor} below`, placed.flat(), 1, '#dce9ff');
+  }
+  function drawFloorsAbove() {
+    const above = floorStack(-1);
+    if (!above) return;
+    const ratio = scale / fitScale(floors[level].bounds);
+    const t = Math.max(0, Math.min(1, (ratio - 1.2) / 1.1));
+    const alpha = reducedMotion.matches ? Number(t === 0) : 1 - t * t * (3 - 2 * t);
+    if (alpha <= 0.01) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    // A shadow on the floor underneath, then the raised slab with a bright rim, so it reads as hovering above.
+    for (const points of above.decks) polygon(points.map(([x, y]) => [x, y + 6]), '#0a1450a0');
+    const placed = above.decks.map((points) => slab(points, above.dy, 9, '#9fd0ff8c', '#5d93da', '#f2f9ff'));
+    stackLabel(`${above.neighbor} above`, placed.flat(), -1, '#ffffff');
+    ctx.restore();
   }
 
   function drawVenueRooms() {
