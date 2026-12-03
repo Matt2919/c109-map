@@ -180,7 +180,7 @@ span.acct{color:var(--mut)}
  <div id="list"></div>
  <div id="circles"></div>
 </div>
-<script src="isometric.js?v=10"></script>
+<script src="isometric.js?v=11"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {
@@ -275,6 +275,16 @@ function alignEastRowAArea(lid, area) {
 function planHallSVG(lid, geometry) {
   if (!lid.endsWith('-e7')) return geometry.svg;
   const svg = new DOMParser().parseFromString(geometry.svg, 'image/svg+xml').documentElement;
+  const oldBoundary = svg.querySelector('rect[stroke="#5b8cc0"][stroke-dasharray]');
+  const outline = svg.ownerDocument.createElementNS(svg.namespaceURI, 'polygon');
+  const [, , width, height] = svg.getAttribute('viewBox').split(/\s+/).map(Number);
+  outline.setAttribute('points', east7Outline.map(([x, y]) => `${x * width},${y * height}`).join(' '));
+  outline.setAttribute('fill', '#e6effc');
+  outline.setAttribute('stroke', '#5b8cc0');
+  outline.setAttribute('stroke-width', '1.5');
+  outline.setAttribute('data-east7-boundary', '');
+  if (oldBoundary) oldBoundary.replaceWith(outline);
+  else svg.firstElementChild.after(outline);
   for (const box of svg.querySelectorAll('rect[fill="#cfe3f7"]')) {
     const key = ['x', 'y', 'width', 'height'].map(k => +box.getAttribute(k)).join(',');
     if (eastRowAStrips.has(key)) box.remove();
@@ -858,7 +868,7 @@ function drawMap(updateList = true) {
       color: space => genreColor(st.lid, space),
       genre: space => atBooth(st.lid, space)?.g,
       english: st.en,
-      cut: tableCuts && (space => cutSprite(st.day, space, true)),
+      cut: tableCuts && ((space, sharp) => cutSprite(st.day, space, true, sharp)),
     });
   } else {
     drawPlan(w, p, hallAll, rows);
@@ -923,7 +933,7 @@ function globalHits() {
 
 const dots = (k) => tagIds(k).map((t) => `<i class="dot cdot" style="background:${esc(TAGS.defs[t].color)}" title="${esc(TAGS.defs[t].name)}"></i>`).join('');
 
-function cutSprite(day, space, grid) {
+function cutSprite(day, space, grid, sharp = false) {
   const ci = CUTS && ATLAS_META && CUTS[day + ':' + space];
   if (!ci) return null;
   const [si, idx] = ci;
@@ -933,7 +943,7 @@ function cutSprite(day, space, grid) {
   if (grid && catalog) {
     const tile = catalog.tile;
     const sheet = ATLAS_META.sheets[si].replace(/\.webp$/, '');
-    file = 'thumbs/' + sheet + '-' + Math.floor(col / tile) + '-' + Math.floor(row / tile) + '.webp';
+    file = (sharp ? 'thumbs-hi/' : 'thumbs/') + sheet + '-' + Math.floor(col / tile) + '-' + Math.floor(row / tile) + '.webp';
     cols = rows = tile;
     col %= tile; row %= tile;
   }
