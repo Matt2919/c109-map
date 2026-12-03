@@ -191,7 +191,7 @@ body.detail-open #venue-tools{display:none}
 <div id="pmod" class="mbackdrop"><div class="mcard"></div></div>
 <div id="main">
  <div id="mapv"><iframe id="map" title="Interactive hall map" src="map.html?v=15"></iframe>
-  <canvas id="axon" hidden tabindex="0" aria-label="Isometric venue map. Use the floor stack or floor and facility controls to explore. Keys 1 to 4 open booth halls. Home fits the current floor. Use arrows to pan and plus or minus to zoom."></canvas>
+  <canvas id="axon" hidden tabindex="0" aria-label="Isometric venue map. Zoom toward a hall to open it. Use the floor stack or facility controls to explore. Keys 1 to 4 open booth halls. Home fits the current floor. Use arrows to pan and plus or minus to zoom."></canvas>
   <div id="map-style" role="group" aria-label="Map view"><button data-view="plan" aria-pressed="true">Plan</button><button data-view="iso" aria-pressed="false">Isometric</button><button id="table-cuts" hidden aria-pressed="false" title="Show circle cuts on the tables">Cuts</button></div>
   <button id="sidetab" title="Show/hide circles sidebar">›</button>
   <div id="boxbar"></div>
@@ -213,7 +213,7 @@ body.detail-open #venue-tools{display:none}
  <div id="circles"></div>
 </div>
 <script src="venue.js?v=2"></script>
-<script src="isometric.js?v=16"></script>
+<script src="isometric.js?v=17"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {
@@ -238,7 +238,7 @@ const portraitMQ = window.matchMedia('(max-width: 700px) and (orientation: portr
 const isMobilePortrait = () => portraitMQ.matches;
 const st = { tags: new Set(), tagsAll: false, cuts: loadLS(LS.cuts, true), listGrid: loadLS(LS.listGrid, false), tabGrid: loadLS(LS.tabGrid, true), gw: clampGW(loadLS(LS.gw, 132)), day: 1, lid: '', genre: '', sub: '', sub2: '', sub3: '', q: '', queryKey: '', en: loadLS(LS.en, true), tab: 'map', picked: '', boxMode: false, boxSel: [], sidebar: isMobilePortrait() ? false : loadLS(LS.sidebar, true), filtersOpen: false };
 let lastMapRows = [];
-let isoMap = null, venueFloor = '1F', useIso = loadLS('c109_isometric_v1', false) === true;
+let isoMap = null, isoHall = '', venueFloor = '1F', useIso = loadLS('c109_isometric_v1', false) === true;
 let tableCuts = loadLS('c109_table_cuts_v1', false) === true;
 const activeCamera = () => useIso ? isoMap : map.contentWindow;
 const venueOnly = () => useIso && venueFloor !== '1F';
@@ -292,12 +292,22 @@ function showFacility(facility, index) {
     targets.append(button);
   }
 }
+function syncHallPicker() {
+  const current = !useIso || st.tab !== 'map' ? st.lid : venueFloor === '1F' && isoHall ? `d${st.day}-${isoHall}` : '';
+  $('#hall').value = current;
+}
+function setIsometricHall(key) {
+  isoHall = key;
+  if (!key && st.picked) pick('');
+  syncHallPicker();
+  if (st.tab === 'map' && st.sidebar && !venueOnly()) renderList(lastMapRows);
+}
 function syncVenueControls() {
   document.body.classList.toggle('venue-upper', venueOnly() && st.tab === 'map');
   $('#venue-tools').hidden = floorStack.hidden = !useIso;
   for (const button of floorStack.children) button.setAttribute('aria-current', button.dataset.floor === venueFloor);
   floorSelect.value = venueFloor;
-  $('#hall').value = venueOnly() && st.tab === 'map' ? '' : st.lid;
+  syncHallPicker();
   const fit = $('#zoom button:last-child');
   fit.textContent = useIso ? venueFloor : '⤢';
   fit.title = useIso ? `Fit ${hallTitle(venueFloor)}` : 'Fit hall';
@@ -327,7 +337,7 @@ function applyView() {
   for (const button of $('#map-style').querySelectorAll('[data-view]')) button.setAttribute('aria-pressed', (button.dataset.view === 'iso') === useIso);
   if (useIso && !isoMap) isoMap = createIsometricMap($('#axon'), (s, hall) => {
     if (hall === st.lid) pick(s);
-  }, key => changeHall('d' + st.day + '-' + key), setVenueFloor, showFacility);
+  }, key => changeHall('d' + st.day + '-' + key), setVenueFloor, showFacility, setIsometricHall);
   syncVenueControls();
 }
 $('#map-style').onclick = e => {
@@ -623,7 +633,7 @@ function fillHalls() {
   const hs = halls(), sel = $('#hall');
   sel.innerHTML = '<option value="" disabled hidden>Hall…</option>' + hs.map((h) => `<option value="${h}">${hallName(h)}</option>`).join('');
   if (!hs.includes(st.lid)) st.lid = hs.find((h) => h.endsWith('-e123')) || hs[0] || '';
-  sel.value = venueOnly() && st.tab === 'map' ? '' : st.lid;
+  syncHallPicker();
 }
 function uniqueSubs(list) {
   const by = new Map(), size = new Map();
@@ -1078,7 +1088,7 @@ function marksHTML(r) {
 }
 function cardHTML(r, crossDay) {
   const dNum = r.day || st.day, k = r.key, dense = st.gw < 105;
-  const showCut = st.tab !== 'map' || r.lid === st.lid;
+  const showCut = st.tab !== 'map' || (r.lid === st.lid && (!useIso || isoHall));
   const sp = showCut && cutSpriteStyle(r, st.gw * (devicePixelRatio || 1) > 140);
   const sel = r.s === st.picked && (!crossDay || dNum === st.day) ? ' sel' : '';
   const loc = dense ? r.s : (crossDay ? `D${dNum} ${hallName(r.lid)} ${r.s}` : `${hallName(r.lid)} ${r.s}`);
@@ -1107,7 +1117,7 @@ function preservePage(container) {
   container.restorePage = { count: entries.length, scroll: container.scrollTop, space: anchor?.dataset.s,
     lid: anchor?.dataset.lid, offset: anchor?.getBoundingClientRect().top };
 }
-function mountPaged(container, items, crossDay, grouped, isGrid, which) {
+function mountPaged(container, items, crossDay, grouped, isGrid, which, emptyText = 'Nothing matches.') {
   const STEP = 160;
   let shown = 0;
   const restore = container.restorePage;
@@ -1115,7 +1125,7 @@ function mountPaged(container, items, crossDay, grouped, isGrid, which) {
   container.thumbObserver?.disconnect();
   container.onscroll = null;
   if (!items.length) {
-    container.innerHTML = toolbarHTML(0, isGrid, which) + '<div class="row"><small>Nothing matches.</small></div>';
+    container.innerHTML = toolbarHTML(0, isGrid, which) + `<div class="row"><small>${emptyText}</small></div>`;
     return;
   }
   const denseCls = st.gw < 105 ? ' dense' : '';
@@ -1189,10 +1199,11 @@ function mountPaged(container, items, crossDay, grouped, isGrid, which) {
 function renderList(rows) {
   const L = $('#list');
   const q = st.q.trim();
+  const shownHall = useIso ? (isoHall ? `d${st.day}-${isoHall}` : '') : st.lid;
   const items = q
     ? globalHits().sort((a, b) => (a.day - b.day) || a.s.localeCompare(b.s, 'ja'))
-    : rows.slice().sort((a, b) => a.s.localeCompare(b.s, 'ja'));
-  mountPaged(L, items, !!q, false, st.listGrid, 'list');
+    : rows.filter(r => r.lid === shownHall).sort((a, b) => a.s.localeCompare(b.s, 'ja'));
+  mountPaged(L, items, !!q, false, st.listGrid, 'list', !q && !shownHall ? 'Zoom into a hall to browse its circles.' : undefined);
 }
 
 window.onMapMessage = (m) => {
@@ -1987,6 +1998,7 @@ async function load() {
     fillTags(); fillHalls(); fillGenres(); msg('');
     drawMap();
     if (target) pick(target.s, true);
+    else if (useIso && hall === st.lid) isoMap.focusHall(hall.split('-')[1]);
     $('#hdr').inert = false;
   } catch (error) {
     msg('Could not load map data: ' + error.message);

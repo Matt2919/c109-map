@@ -21,7 +21,7 @@ python tools/build_site.py /tmp/c109-site
 python -m http.server --directory /tmp/c109-site
 ```
 
-Isometric opens to a first-floor venue overview. Use the hall switcher, click a covered C109 hall, or press 1–4 with the map focused to open its booth plan. Home or the floor button fits the current floor.
+Isometric opens to a first-floor venue overview. Zoom toward a covered C109 hall to reveal its booth plan. Zoom back out to cover it again. The hall switcher, direct taps, and keys 1–4 also open halls. Home or the floor button fits the current floor.
 
 Use the floor selector or the stack beside the map to explore B1 through 8F. The map shows the neighboring levels above and below the selected floor. The facility finder and map markers locate restrooms, accessible restrooms, stairs, escalators, elevators, and other visitor services. Drawn staircases, escalators, and elevator shafts open the same details as their markers. Choose a connecting floor from the details to view it. The upper halls and concourses show venue layouts without booth artwork.
 
