@@ -79,7 +79,10 @@ const venueLevels = {
       venueWalk([[156, 460], [208, 451], [241, 459], [519, 459], [551, 477], [533, 505], [204, 501], [172, 512]], 'East Galleria'),
       venueWalk([[523, 472], [555, 473], [601, 444], [630, 428], [664, 430], [669, 451], [632, 455], [578, 494], [536, 511]], 'North Concourse'),
       venueRoom(647, 411, 133, 49, 'Entrance Hall', 'walk'),
-      venueRoom(745, 459, 93, 78, 'Entrance Plaza', 'court'),
+      // the deck in front of and under the Conference Tower, over the Central Terminal; its south part follows the
+      // edge of the deck walkways in OpenStreetMap
+      { points: [[745, 459], [819, 459], [819, 503], [856, 502], [855, 508], [861, 514], [867, 514], [867, 547], [865, 550], [859, 552],
+        [818, 551], [818, 578], [819, 588], [818, 602], [715, 601], [716, 528], [745, 528]], label: 'Entrance Plaza', kind: 'court' },
       venueRoom(795, 417, 58, 38, 'Event Plaza', 'court'),
       venueWalk([[682, 414], [712, 414], [740, 392], [747, 337], [771, 339], [765, 402], [787, 421], [773, 439], [735, 420], [713, 440], [682, 437]], 'South Concourse'),
       venueWalk([[801, 441], [825, 444], [854, 384], [865, 316], [866, 203], [842, 194], [842, 166], [885, 170], [890, 319], [877, 392], [845, 462]], 'South Connecting Passage'),
