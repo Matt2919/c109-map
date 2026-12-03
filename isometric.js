@@ -1,3 +1,12 @@
+// East 7 catalog coordinates and the first-floor schematic share this outline.
+const east7Outline = [
+  [0, 0],
+  [0.99, 0],
+  [0.99, 0.54],
+  [0.65, 1],
+  [0, 1],
+];
+
 // First-floor schematic based on the Tokyo Big Sight facility floor plan.
 const firstFloor = [
   {
@@ -18,26 +27,20 @@ const firstFloor = [
     rect: [12, 474, 151, 147],
     color: '#568653',
     turn: 2,
-    outline: [
-      [0, 0],
-      [0.99, 0],
-      [0.99, 0.54],
-      [0.65, 1],
-      [0, 1],
-    ],
+    outline: east7Outline,
     service: [[0, 0.365, 0.019, 0.055]],
     entries: [[0.88, 0.46, 'E7']],
   },
   {
     key: 'e8',
     name: 'East 8',
-    rect: [90, 385, 106, 72],
+    rect: [78, 385, 126, 72],
     color: '#4a647c',
     closed: true,
     outline: [
-      [0.41, 0],
+      [0.43, 0],
       [1, 0],
-      [0.76, 1],
+      [0.8, 1],
       [0, 1],
     ],
   },
@@ -241,14 +244,14 @@ function createIsometricMap(canvas, onPick, onHall) {
     approaching = null,
     stagedHall = null,
     startReveal = false;
-  const travelTime = 720,
-    revealTime = 580;
+  const travelTime = 280,
+    revealTime = 180;
   const cutZoom = 5;
   const cutImages = new Map();
   let tableCuts = [],
     inflight = 0;
   let hallLayer = null,
-    cutIdleTimer = 0;
+    cameraIdleTimer = 0;
 
   function point(cell) {
     return project(cell.x + cell.w / 2, cell.y + cell.h / 2);
@@ -292,7 +295,7 @@ function createIsometricMap(canvas, onPick, onHall) {
         : Math.max(0, Math.min(1, (now - revealAt) / revealTime));
     if (opacity < 1) schedule();
     else revealAt = null;
-    const d = Math.min(devicePixelRatio || 1, 2);
+    const d = Math.min(devicePixelRatio || 1, 3, Math.sqrt(12_000_000 / (width * height)));
     if (canvas.width !== Math.round(width * d) || canvas.height !== Math.round(height * d)) {
       canvas.width = Math.round(width * d);
       canvas.height = Math.round(height * d);
@@ -338,15 +341,23 @@ function createIsometricMap(canvas, onPick, onHall) {
     ctx.save();
     ctx.globalAlpha = opacity;
     drawHallFloor();
-    if (!hallLayer) hallLayer = rasterizeHall();
-    const [layerX, layerY] = screen([bounds[0][0], bounds[1][0]]);
-    ctx.drawImage(
-      hallLayer,
-      layerX,
-      layerY,
-      (bounds[0][1] - bounds[0][0]) * scale,
-      (bounds[1][1] - bounds[1][0] + 4 * hallUnit) * scale,
-    );
+    if (movement || cameraIdleTimer || opacity < 1) {
+      if (!hallLayer) hallLayer = rasterizeHall();
+      const [layerX, layerY] = screen([bounds[0][0], bounds[1][0]]);
+      ctx.drawImage(
+        hallLayer,
+        layerX,
+        layerY,
+        (bounds[0][1] - bounds[0][0]) * scale,
+        (bounds[1][1] - bounds[1][0] + 4 * hallUnit) * scale,
+      );
+    } else {
+      ctx.save();
+      ctx.translate(ox, oy);
+      ctx.scale(scale, scale);
+      drawHallGeometry(ctx);
+      ctx.restore();
+    }
 
     ctx.save();
     ctx.translate(ox, oy);
@@ -357,7 +368,8 @@ function createIsometricMap(canvas, onPick, onHall) {
       ctx.fillStyle = '#f2ff94';
       ctx.fillRect(active.x, active.y, active.w, active.h);
     }
-    if (!movement && !cutIdleTimer && scale * hallUnit >= cutZoom - 1e-8 && opacity > 0) drawCuts();
+    if (!movement && !cameraIdleTimer && scale * hallUnit >= cutZoom - 1e-8 && opacity > 0)
+      drawCuts(scale * hallUnit * d >= 18);
     ctx.restore();
     drawWalls();
     drawLandmarks();
@@ -429,29 +441,33 @@ function createIsometricMap(canvas, onPick, onHall) {
     const sx = layer.width / layerWidth,
       sy = layer.height / layerHeight;
     layerCtx.setTransform(sx, 0, 0, sy, -left * sx, -top * sy);
-    layerCtx.fillStyle = '#273a86';
-    layerCtx.fill(tableFaces.end);
-    layerCtx.fillStyle = '#142365';
-    layerCtx.fill(tableFaces.front);
-    layerCtx.transform(1, xSlope, yOffset, ySlope, 0, 0);
-    layerCtx.transform(placement.a, placement.b, placement.c, placement.d, placement.e, placement.f);
-    layerCtx.fillStyle = '#697abc';
-    layerCtx.fill(tables);
-    layerCtx.fillStyle = filtered ? '#788cd5' : '#cfdbff';
-    layerCtx.fill(tops);
-    for (const [color, path] of colorPaths) {
-      layerCtx.fillStyle = color;
-      layerCtx.fill(path);
-    }
-    layerCtx.fillStyle = '#a9bed9';
-    layerCtx.fill(facilities.path);
+    drawHallGeometry(layerCtx);
     return layer;
   }
 
-  function deferCuts() {
-    clearTimeout(cutIdleTimer);
-    cutIdleTimer = setTimeout(() => {
-      cutIdleTimer = 0;
+  function drawHallGeometry(target) {
+    target.fillStyle = '#273a86';
+    target.fill(tableFaces.end);
+    target.fillStyle = '#142365';
+    target.fill(tableFaces.front);
+    target.transform(1, xSlope, yOffset, ySlope, 0, 0);
+    target.transform(placement.a, placement.b, placement.c, placement.d, placement.e, placement.f);
+    target.fillStyle = '#697abc';
+    target.fill(tables);
+    target.fillStyle = filtered ? '#788cd5' : '#cfdbff';
+    target.fill(tops);
+    for (const [color, path] of colorPaths) {
+      target.fillStyle = color;
+      target.fill(path);
+    }
+    target.fillStyle = '#a9bed9';
+    target.fill(facilities.path);
+  }
+
+  function settleCameraSoon() {
+    clearTimeout(cameraIdleTimer);
+    cameraIdleTimer = setTimeout(() => {
+      cameraIdleTimer = 0;
       schedule();
     }, 95);
   }
@@ -567,7 +583,7 @@ function createIsometricMap(canvas, onPick, onHall) {
     }
   }
 
-  function drawCuts() {
+  function drawCuts(sharp) {
     const nearby = [];
     for (const cut of tableCuts) {
       const [x, y] = screen(cut.center);
@@ -577,9 +593,11 @@ function createIsometricMap(canvas, onPick, onHall) {
     }
     nearby.sort((a, b) => a.distance - b.distance);
     const wanted = new Set();
+    const tileLimit = sharp ? 40 : 72;
     for (const { cut } of nearby) {
-      const { file, cols, rows, col, row } = cut.sprite;
-      if (!wanted.has(file) && wanted.size >= 72) continue;
+      let sprite = sharp && cut.large ? cut.large : cut.sprite;
+      const { file } = sprite;
+      if (!wanted.has(file) && wanted.size >= tileLimit) continue;
       wanted.add(file);
       if (!cutImages.has(file) && inflight < 8) {
         const image = new Image();
@@ -596,11 +614,16 @@ function createIsometricMap(canvas, onPick, onHall) {
           .finally(() => {
             tile.pending = false;
             inflight--;
-            if (!cutIdleTimer) schedule();
+            if (!cameraIdleTimer) schedule();
           });
       }
-      const tile = cutImages.get(file);
+      let tile = cutImages.get(file);
+      if (!tile?.ready && sprite !== cut.sprite) {
+        sprite = cut.sprite;
+        tile = cutImages.get(sprite.file);
+      }
       if (!tile?.ready) continue;
+      const { cols, rows, col, row } = sprite;
       const { image } = tile;
       const sw = image.naturalWidth / cols,
         sh = image.naturalHeight / rows;
@@ -627,7 +650,7 @@ function createIsometricMap(canvas, onPick, onHall) {
       ctx.restore();
     }
     for (const [file, tile] of cutImages) {
-      if (cutImages.size <= 96) break;
+      if (cutImages.size <= tileLimit + 20) break;
       if (!tile.pending && !wanted.has(file)) cutImages.delete(file);
     }
   }
@@ -890,7 +913,7 @@ function createIsometricMap(canvas, onPick, onHall) {
     for (const c of cells) {
       if (!matches.has(c.s)) continue;
       const sprite = options.cut && options.cut(c.s);
-      if (sprite) tableCuts.push({ cell: c, sprite, center: point(c) });
+      if (sprite) tableCuts.push({ cell: c, sprite, large: options.cut(c.s, true), center: point(c) });
       if (options.favorite(c.key)) favorites.push(c);
       if (options.visited(c.key)) visited.push(c);
       const color = options.color(c.s);
@@ -930,7 +953,7 @@ function createIsometricMap(canvas, onPick, onHall) {
     y ??= height / 2;
     movement = null;
     const old = scale;
-    if (tableCuts.length) deferCuts();
+    settleCameraSoon();
     scale = Math.max(fitScale(venueBounds) * 0.55, Math.min(28 / hallUnit, scale * factor));
     center = [
       center[0] + (x - width / 2) * (1 / old - 1 / scale),
@@ -1061,7 +1084,7 @@ function createIsometricMap(canvas, onPick, onHall) {
     if (before[2] && after[2]) zoomBy(after[2] / before[2], before[0], before[1]);
     center[0] -= (after[0] - before[0]) / scale;
     center[1] -= (after[1] - before[1]) / scale;
-    if (tableCuts.length) deferCuts();
+    settleCameraSoon();
     schedule();
   };
   canvas.onpointerup = (e) => {

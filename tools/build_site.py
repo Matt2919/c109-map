@@ -53,7 +53,7 @@ def write_catalog(output):
     return atlas
 
 
-def thumbnail_tiles(sheet, atlas, dest):
+def thumbnail_tiles(sheet, atlas, dest, hi_dest):
     cols, rows = atlas["cols"], atlas["rows"]
     with Image.open(DATA / "cuts" / sheet) as image:
         # Downsample the whole sheet once. Four-by-four tiles limit each grid request to 16 cuts.
@@ -61,8 +61,12 @@ def thumbnail_tiles(sheet, atlas, dest):
         small = image.resize((cols * cw, rows * ch), Image.Resampling.LANCZOS)
         for y in range(0, rows, TILE):
             for x in range(0, cols, TILE):
+                name = f"{sheet[:-5]}-{x // TILE}-{y // TILE}.webp"
                 tile = small.crop((x * cw, y * ch, (x + TILE) * cw, (y + TILE) * ch))
-                tile.save(dest / f"{sheet[:-5]}-{x // TILE}-{y // TILE}.webp", quality=72, method=2)
+                tile.save(dest / name, quality=72, method=2)
+                source_w, source_h = atlas["cw"], atlas["ch"]
+                full = image.crop((x * source_w, y * source_h, (x + TILE) * source_w, (y + TILE) * source_h))
+                full.save(hi_dest / name, quality=88, method=2)
 
 
 def main(output):
@@ -73,8 +77,10 @@ def main(output):
     atlas = write_catalog(output)
     thumbs = output / "thumbs"
     thumbs.mkdir(exist_ok=True)
+    hi_thumbs = output / "thumbs-hi"
+    hi_thumbs.mkdir(exist_ok=True)
     with ThreadPoolExecutor(max_workers=3) as pool:
-        list(pool.map(lambda sheet: thumbnail_tiles(sheet, atlas, thumbs), atlas["sheets"]))
+        list(pool.map(lambda sheet: thumbnail_tiles(sheet, atlas, thumbs, hi_thumbs), atlas["sheets"]))
 
 
 if __name__ == "__main__":
