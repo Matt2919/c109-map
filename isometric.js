@@ -390,6 +390,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     ctx.stroke();
     ctx.restore();
     drawFloorContext();
+    if (level === 'OUT') {
+      drawOutdoor();
+      drawFacilities();
+      return;
+    }
     if (level !== '1F') {
       drawVenueRooms();
       drawFacilities();
@@ -643,9 +648,92 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   }
 
   function roofHeight() {
-    return Math.max(6, Math.min(34, 20 * scale));
+    return Math.max(6, floorUnit() * 0.35);
   }
 
+  // The site seen from outside: ground, raised decks, the halls at their real relative heights, glass roofs, the
+  // Conference Tower, and gates at every way in. All heights are in floor units, so they stay locked to the map.
+  function drawOutdoor() {
+    drawVenueRooms();
+    const unit = floorUnit(), deckUp = floorElevation['2F'] * unit, wall = Math.max(3, unit * 0.12);
+    const mean = (points) => points.reduce((sum, p) => sum + p[1], 0) / points.length;
+    for (const room of floors.OUT.surfaces) {
+      if (room.kind !== 'deck') continue;
+      const top = room.points.map(screen);
+      for (const [x, y] of top) {
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x, y - deckUp);
+        ctx.strokeStyle = '#4f6aa8';
+        ctx.lineWidth = Math.max(1.5, unit * 0.06);
+        ctx.stroke();
+      }
+      slab(top, -deckUp, wall, '#a9bedb', '#506bab', '#e8f0ff', '#8199d0');
+    }
+    // concourse links between the halls, raised to 2F level
+    for (const link of connectors.slice(1)) slab(link.map(screen), -deckUp * 0.8, wall, '#7f9bc4', '#3c4f8f', '#b9cdee', '#6479b8');
+    const heights = { e123: 1.5, e456: 1.5, e7: 1.5, e8: 1.0, w12: 3.7, s12: 3.7 };
+    // Everything is drawn back to front by its position on the map, so nearer buildings cover farther ones.
+    const items = [];
+    for (const roof of roofs) {
+      items.push({
+        y: mean(roof.points.map(screen)),
+        draw: () => {
+          const h = (heights[roof.key] ?? 1.5) * unit;
+          drawEdges(roof.points, h, '#1c2d78', '#3c55b0', true);
+          polygon(roof.points.map(screen).map(([x, y]) => [x, y - h]), roof.color, '#aac2e7');
+          drawHallName(roof, '#f8faff', h);
+          if (roof.key === 'w12' && roof.atriumFloor) {
+            // glass lid over the two-tier West Atrium
+            const lid = roof.atriumFloor.map(screen).map(([x, y]) => [x, y - h - unit * 0.15]);
+            const apex = lid.reduce((sum, p) => [sum[0] + p[0] / lid.length, sum[1] + p[1] / lid.length - unit * 0.35], [0, 0]);
+            for (let i = 0; i < lid.length; i++) polygon([lid[i], lid[(i + 1) % lid.length], apex], '#bfe6ff55', '#e3f4ff');
+          }
+        },
+      });
+    }
+    items.push({ y: mean([projectFloor([744, 440])].map(screen)), draw: () => drawTowerPyramids(1, true, true) });
+    // the Galleria: a 600 m two-tier street under a glass roof
+    items.push({
+      y: mean(connectors[0].map(screen)),
+      draw: () => {
+        const galleria = connectors[0].map(screen), roofLift = unit * 1.6;
+        drawEdges(connectors[0], roofLift, '#9fd0ff2a', '#dff0ff', true);
+        polygon(galleria.map(([x, y]) => [x, y - roofLift]), '#bfe6ff3d', '#f2f9ff');
+        const xs = galleria.map((p) => p[0]), left = Math.min(...xs), right = Math.max(...xs);
+        ctx.beginPath();
+        for (let x = left; x < right; x += Math.max(10, unit * 0.5)) {
+          const col = galleria.filter(([px]) => Math.abs(px - x) < 14);
+          if (!col.length) continue;
+          ctx.moveTo(x, Math.min(...col.map((p) => p[1])) - roofLift);
+          ctx.lineTo(x, Math.max(...col.map((p) => p[1])) - roofLift);
+        }
+        ctx.strokeStyle = '#e6f5ff66';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        if (scale >= fitScale(venueBounds) * 0.9) mapText('East Galleria (glass roof)', screen(projectFloor([333, 481])).map((v, i) => (i ? v - roofLift : v)), '#e6f5ff', 10);
+      },
+    });
+    for (const item of items.sort((a, b) => a.y - b.y)) item.draw();
+  }
+  // A gate: two posts, a lintel and a canopy, over glass doors.
+  function drawGate(x, y, unit) {
+    const point = (u, v, z) => [x + unit * (u + yOffset * v), y + unit * (xSlope * u + ySlope * v - z)];
+    const face = (color, corners) => polygon(corners.map((p) => point(...p)), color, '#d7e6ff');
+    face('#1f6f6a', [[-2.6, 0.6, 0], [-1.9, 0.6, 0], [-1.9, 0.6, 4.2], [-2.6, 0.6, 4.2]]);
+    face('#1f6f6a', [[1.9, 0.6, 0], [2.6, 0.6, 0], [2.6, 0.6, 4.2], [1.9, 0.6, 4.2]]);
+    face('#9fd9ee99', [[-1.9, 0.6, 0], [1.9, 0.6, 0], [1.9, 0.6, 3.6], [-1.9, 0.6, 3.6]]);
+    face('#2fa59a', [[-3, -0.8, 4.2], [3, -0.8, 4.2], [3, 1.4, 4.2], [-3, 1.4, 4.2]]);
+    face('#16524f', [[-3, 1.4, 4.2], [3, 1.4, 4.2], [3, 1.4, 4.9], [-3, 1.4, 4.9]]);
+    face('#e5fff9', [[-3, -0.8, 4.9], [3, -0.8, 4.9], [3, 1.4, 4.9], [-3, 1.4, 4.9]]);
+  }
+  function drawStation(x, y, unit) {
+    const point = (u, v, z) => [x + unit * (u + yOffset * v), y + unit * (xSlope * u + ySlope * v - z)];
+    const face = (color, corners) => polygon(corners.map((p) => point(...p)), color, '#e8d8cc');
+    face('#7a432c', [[-3, 2, 0], [3, 2, 0], [3, 2, 2.4], [-3, 2, 2.4]]);
+    face('#a0573a', [[3, 2, 0], [3, -2, 0], [3, -2, 2.4], [3, 2, 2.4]]);
+    face('#f0d9c9', [[-3, -2, 2.4], [3, -2, 2.4], [3, 2, 2.4], [-3, 2, 2.4]]);
+  }
   function drawVenue(opacity) {
     const rise = roofHeight();
     drawVenueRooms();
@@ -664,7 +752,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       if (active) ctx.globalAlpha = 1 - opacity;
       const base = roof.points.map(screen);
       const elevated = base.map(([x, y]) => [x, y - rise]);
-      drawEdges(roof.points, rise, '#192a71');
+      drawEdges(roof.points, rise, '#192a71', undefined, true);
       polygon(elevated, roof.color, approaching === roof.key ? '#e5fa70' : '#aac2e7');
       drawHallName(roof, '#f8faff', rise);
       ctx.restore();
@@ -680,9 +768,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   // slide against it while zooming. Floors below always show; floors above fade out as you zoom in on the current floor.
   // Every floor sits at a fixed height in world units, so the stack moves with the map exactly. The exhibition level
   // is taller than the others, and the Conference Tower has no 3F-5F.
-  const floorElevation = { B1: -1, '1F': 0, '2F': 1.3, '3F': 2.1, '4F': 2.9, '5F': 3.7, '6F': 4.5, '7F': 5.3, '8F': 6.1 };
+  const floorElevation = { OUT: 0, B1: -1, '1F': 0, '2F': 1.3, '3F': 2.1, '4F': 2.9, '5F': 3.7, '6F': 4.5, '7F': 5.3, '8F': 6.1 };
   const floorUnit = () => (venueBounds[1][1] - venueBounds[1][0]) * 0.2 * scale;
   function floorStack(direction) {
+    if (level === 'OUT') return [];
     const index = venueFloorOrder.indexOf(level);
     const list = [];
     for (let k = 1; ; k++) {
@@ -742,16 +831,29 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const visible = moved.filter(([x, y]) => x > 25 && x < width - 70 && y > 30 && y < height - 30);
     if (!visible.length) return;
     const [x, y] = visible.reduce((best, point) => (point[0] > best[0] ? point : best));
-    mapText(name, [x + 16, y], color, 10);
+    laneText(name, [x + 16, y], color, 10);
+  }
+  let labelLanes = [];
+  // Stack labels step aside from each other instead of piling up.
+  function laneText(text, [x, y], color, size) {
+    ctx.font = `700 ${size}px system-ui, sans-serif`;
+    const half = ctx.measureText(text).width / 2 + 2;
+    for (let tries = 0; tries < 6; tries++, y += size + 3) {
+      if (labelLanes.some((l) => Math.abs(l.y - y) < size + 3 && Math.abs(l.x - x) < l.half + half)) continue;
+      labelLanes.push({ x, y, half });
+      mapText(text, [x, y], color, size);
+      return;
+    }
   }
   function stackLabel(text, moved, direction, color) {
     const visible = moved.filter(([x, y]) => x > 25 && x < width - 44 && y > 38 && y < height - 35);
     if (!visible.length) return;
     const [x, y] = visible.reduce((best, point) => (direction * (point[1] - best[1]) > 0 ? point : best));
-    mapText(text, [x, y + direction * 16], color, 11);
+    laneText(text, [x, y + direction * 16], color, 11);
   }
   function drawFloorContext() {
     stackInfo = new Map();
+    labelLanes = [];
     // Below the current floor: solid, drawn first so the current floor sits on top of it. The first floor below
     // always shows; the rest appear when fully zoomed out.
     const far = farFloors();
@@ -855,7 +957,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }
   }
   // The Conference Tower: four inverted glass-and-titanium pyramids carry the 6F plate over the 2F entrance plaza.
-  function drawTowerPyramids(alpha, withBody = true) {
+  function drawTowerPyramids(alpha, withBody = true, columns = false) {
     if (alpha <= 0.02) return;
     const unit = floorUnit(), at = ([x, y], e) => {
       const [sx, sy] = screen(projectFloor([x, y]));
@@ -868,7 +970,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const top = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map((p) => at(p, high));
       const [cx, cy] = [x + w / 2, y + h / 2], [bw, bh] = [w * 0.2, h * 0.2];
       const base = [[cx - bw, cy - bh], [cx + bw, cy - bh], [cx + bw, cy + bh], [cx - bw, cy + bh]].map((p) => at(p, low));
-      return { top, base, depth: top[0][1] + top[2][1] };
+      const ground = [[cx - bw, cy - bh], [cx + bw, cy - bh], [cx + bw, cy + bh], [cx - bw, cy + bh]].map((p) => at(p, 0));
+      return { top, base, ground, depth: top[0][1] + top[2][1] };
     }).sort((a, b) => a.depth - b.depth);
     ctx.save();
     ctx.globalAlpha = alpha;
@@ -880,6 +983,15 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       polygon([b3, b2, r2, r3], '#a9c8e888', '#e8f4ff');
       polygon([b2, b1, r1, r2], '#7ea8d488', '#e8f4ff');
       polygon([r0, r1, r2, r3], '#dcecfa99', '#ffffff');
+    }
+    if (columns) {
+      // four support columns carry the pyramids from the ground up to the 2F plaza level
+      for (const { base, ground } of frusta) {
+        for (let i = 0; i < 4; i++) {
+          const j = (i + 1) % 4;
+          polygon([base[i], base[j], ground[j], ground[i]], i % 2 ? '#7f93b8' : '#a5b8d6', '#dfe9fb');
+        }
+      }
     }
     for (const { top, base } of frusta) {
       const center = top.concat(base).reduce((sum, p) => [sum[0] + p[0] / 8, sum[1] + p[1] / 8], [0, 0]);
@@ -915,13 +1027,20 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   }
 
   function drawVenueRooms() {
-    const palette = { walk: '#7794bb', hall: '#426d9c', room: '#5a7297', court: '#537d81' };
-    const rise = Math.min(22, Math.max(6, 11 * scale));
+    const palette = { walk: '#7794bb', hall: '#426d9c', room: '#5a7297', court: '#537d81', plaza: '#9db4cf' };
+    const full = Math.max(3, floorUnit() * 0.1);
     const { surfaces } = floors[level];
     for (const room of surfaces) {
-      drawEdges(room.points, rise, '#253867');
+      if (room.kind === 'deck') continue;
+      if (room.kind === 'ground') {
+        polygon(room.points.map(screen), '#21468f', '#335fae');
+        continue;
+      }
+      const rise = room.kind === 'plaza' ? Math.max(2, floorUnit() * 0.03) : full;
+      drawEdges(room.points, rise, '#253867', undefined, true);
       polygon(room.points.map(screen).map(([x, y]) => [x, y - rise]), palette[room.kind], '#b3c7e9');
     }
+    const rise = full;
     const labels = [];
     for (const { points, label } of surfaces) {
       if (!label) continue;
@@ -1015,12 +1134,14 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const transport = type === 'stairs' || type === 'escalator' || type === 'elevator';
       const [, icon, color] = venueFacilityTypes[type];
       const w = icon.length === 3 ? 26 : 22;
-      const rise = transport ? unit * (type === 'elevator' ? 4.5 : 2.8) : 0;
+      const outdoorBig = level === 'OUT' && (type === 'entry' || type === 'station');
+      const rise = transport ? unit * (type === 'elevator' ? 4.5 : 2.8) : outdoorBig ? unit * 7 : 0;
       const top = y - 16 - rise;
       const half = Math.max(13, transport ? unit * 3.6 : 0);
       const bottom = y + (transport ? unit * 1.25 : 0);
       if (top < 0 || markerHits.some(m => Math.abs(x - m.x) < half + m.half && top < m.bottom + 3 && bottom > m.top - 3)) continue;
       if (transport) drawTransport(type, x, y, unit);
+      else if (outdoorBig) (type === 'entry' ? drawGate : drawStation)(x, y, unit * 1.3);
       ctx.fillStyle = current ? '#f0ff90' : color;
       ctx.strokeStyle = '#d7e6ff';
       ctx.lineWidth = 1;
@@ -1081,11 +1202,18 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     ctx.fillText(text, x, y);
   }
 
-  function drawEdges(points, rise, color, edge) {
+  function drawEdges(points, rise, color, edge, cull = false) {
     const corners = points.map(screen);
+    let area = 0;
+    for (let i = 0; i < corners.length; i++) {
+      const [ax, ay] = corners[i], [bx, by] = corners[(i + 1) % corners.length];
+      area += ax * by - bx * ay;
+    }
     for (let i = 0; i < corners.length; i++) {
       const [x1, y1] = corners[i];
       const [x2, y2] = corners[(i + 1) % corners.length];
+      // With a top face drawn afterwards, only the front-facing walls are needed.
+      if (cull && (area > 0 ? 1 : -1) * (x2 - x1) >= 0) continue;
       polygon(
         [
           [x1, y1],

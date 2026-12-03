@@ -13,6 +13,7 @@ const venueFacilityTypes = {
   locker: ['Coin lockers', 'LK', '#1c756d'],
   food: ['Food and drink', 'FD', '#945d38'],
   entry: ['Entrances', 'IN', '#1c756d'],
+  station: ['Train stations', 'TR', '#a0573a'],
   parking: ['Parking', 'P', '#387094'],
 };
 
@@ -34,7 +35,7 @@ const venueLevels = {
       venueRoom(599, 469, 58, 28, 'Restaurant Avenue', 'walk'),
     ],
     facilities: [
-      ['entry', 163, 484, 'East 7–8 Link Space'],
+      ['entry', 163, 484, 'East 7–8 Link Space', ['OUT']],
       ['wc', 154, 471, 'East 7–8 Link Space'],
       ['accessible', 177, 472, 'East 7–8 Link Space'],
       ['locker', 172, 496, 'East 7–8 Link Space'],
@@ -62,7 +63,7 @@ const venueLevels = {
       ['elevator', 851, 113, 'South Halls · Parking end', ['2F', '4F', '5F']],
       ['escalator', 837, 174, 'South Halls · South 1 end', ['2F']],
       ['food', 625, 480, 'North Concourse Restaurant Avenue'],
-      ['entry', 763, 539, 'Conference Tower entrance'],
+      ['entry', 763, 539, 'Conference Tower entrance', ['OUT']],
       ['wc', 779, 525, 'Conference Tower · Reception Hall'],
       ['elevator', 822, 536, 'Conference Tower · Lobby', ['B1', '2F', '6F', '7F', '8F']],
     ],
@@ -94,7 +95,7 @@ const venueLevels = {
       ['locker', 654, 448, 'North Concourse'],
       ['wc', 692, 420, 'Entrance Hall'],
       ['info', 738, 437, 'Entrance Hall information counter'],
-      ['entry', 756, 460, 'Main Gate'],
+      ['entry', 756, 460, 'Main Gate', ['OUT']],
       ['stairs', 311, 492, 'East Galleria · West half', ['1F']],
       ['stairs', 520, 470, 'East Galleria · Entrance end', ['1F']],
       ['stairs', 720, 453, 'Entrance Plaza stairs', ['1F']],
@@ -102,7 +103,7 @@ const venueLevels = {
       ['escalator', 749, 395, 'South Concourse · West Atrium', ['1F', '4F']],
       ['food', 786, 422, 'South Concourse restaurants'],
       ['elevator', 863, 331, 'South Connecting Passage', ['1F']],
-      ['entry', 825, 210, 'South 1–2 entrance'],
+      ['entry', 825, 210, 'South 1–2 entrance', ['OUT']],
       ['info', 849, 199, 'South Concourse information'],
       ['accessible', 864, 185, 'South Concourse'],
       ['locker', 878, 212, 'South Concourse'],
@@ -189,6 +190,28 @@ const venueLevels = {
       ['wc', 758, 443, 'Conference rooms 802–803'],
       ['accessible', 726, 446, 'Conference Tower · 8F lobby'],
       ['food', 694, 470, 'Conference Tower dining'],
+    ],
+  },
+  // Outdoor view: the site around the building and the ways in. Positions are approximate, like the facilities above.
+  // 'deck' rooms are raised walkways at 2F level; 'ground' and 'plaza' sit on the site floor.
+  'OUT': {
+    name: 'Outdoor entrances',
+    rooms: [
+      venueRoom(-20, 30, 920, 640, '', 'ground'),
+      venueRoom(690, 575, 170, 70, '', 'plaza'),
+      venueRoom(860, 585, 50, 60, '', 'deck'),
+      venueRoom(800, 612, 70, 22, '', 'deck'),
+      venueWalk([[520, 560], [560, 560], [560, 630], [700, 630], [700, 640], [520, 640]], ''),
+    ],
+    facilities: [
+      ['entry', 770, 580, 'Main Gate · Entrance Plaza', ['2F']],
+      ['entry', 705, 575, 'Conference Tower entrance', ['1F']],
+      ['entry', 745, 424, 'West Atrium entrance', ['1F']],
+      ['entry', 825, 212, 'South 1–2 entrance', ['1F']],
+      ['entry', 551, 482, 'East Galleria entrance', ['1F', '2F']],
+      ['entry', 150, 490, 'East 7–8 Link Space entrance', ['1F']],
+      ['station', 888, 622, 'Yurikamome · Tokyo Big Sight Station (approx. direction)'],
+      ['station', 520, 640, 'Rinkai Line · Kokusai-tenjijo Station (approx. direction)'],
     ],
   },
   'B1': {
