@@ -24,6 +24,8 @@ const venueFacilityTypes = {
   cosplay: ['C109 cosplay areas', 'COS', '#a8407c'],
   changing: ['C109 changing rooms', 'CHG', '#a8407c'],
   cloak: ['C109 paid cloakrooms', 'CLK', '#6f5a9e'],
+  queue: ['C109 receptions & waiting areas', 'Q', '#c0641d'],
+  hq: ['C109 HQ, information & lost and found', 'HQ', '#c0641d'],
 };
 
 const venueRoom = (x, y, w, h, label, kind = 'hall') => ({
@@ -32,6 +34,8 @@ const venueRoom = (x, y, w, h, label, kind = 'hall') => ({
 const venueWalk = (points, label) => ({ points, label, kind: 'walk' });
 const towerPlate = (label) => venueRoom(665, 385, 158, 111, label, 'room');
 
+// C109 West–South reception (C109 catalog notes, p18–19)
+const WEST_SOUTH_RECEPTION = "C109 West–South reception · Entrance Plaza 2F beside Tully's (by the Event Plaza) · early entry: reception from 8:00, then wait on the West rooftop until the 10:30 opening · morning entry from 11:00 and afternoon entry from about 12:30 wait in Promenade Park (afternoon entry is through the West side only) · same-day afternoon wristbands from 12:30 near the big screen (position approximate)";
 // Each facility entry is [type, x, y, location, optional connecting floors, optional short name for its map label].
 const venueLevels = {
   '1F': {
@@ -77,7 +81,13 @@ const venueLevels = {
       ['elevator', 822, 536, 'Conference Tower · Lobby', ['B1', '2F', '6F', '7F', '8F']],
       // C109
       ['changing', 732, 497, "C109 women's changing room · Conference Tower 1F · cosplay registration here until 15:30 (¥500 a day) · 10:30–17:30, Day 3 until 17:00", null, 'Changing'],
-      ['aid', 732, 530, 'First aid room · Conference Tower 1F, beside the C109 changing room (position approximate)'],
+      ['aid', 732, 530, 'C109 first aid room · Conference Tower 1F, beside the changing room (position approximate)'],
+      ['aid', 439, 456, 'C109 first aid room · East 1 Hall organiser office, Galleria side'],
+      ['hq', 345, 456, 'C109 East Area HQ · East 2 Hall, Galleria side · information, lost and found Days 1–2 8:00–16:00, Day 3 8:00–15:00, valuables handed in here · official shop', null, 'HQ'],
+      ['hq', 158, 476, 'C109 information · East 7 by the Link Space · lost and found Days 1–2 8:00–16:00, Day 3 8:00–15:00', null, 'Info'],
+      ['hq', 748, 350, 'C109 West Area HQ · West Atrium · information, lost and found Days 1–2 8:00–16:00, Day 3 8:00–15:00 · official shop (the Organizer\'s HQ is upstairs on 2F)', null, 'HQ'],
+      ['hq', 843, 117, 'C109 information · South 2 Hall · lost and found Days 1–2 8:00–16:00, Day 3 8:00–15:00', null, 'Info'],
+      ['hq', 845, 194, 'C109 South Area HQ · South 1 Hall, entrance end', null, 'HQ'],
       ['cosplay', 192, 446, 'C109 cosplay area · East 8, inside and outside the hall · Days 1–2 10:30–16:30, Day 3 10:30–16:00', null, 'Cosplay'],
       ['cosplay', 4, 648, 'C109 cosplay area · "antenna site" outside East 7 · Days 1–3 13:00–16:00 (position approximate)', null, 'Cosplay'],
       ['cosplay', 672, 556, 'C109 cosplay area · garden outside the Conference Tower 1F (its north side) · Days 1–2 10:30–16:30, Day 3 10:30–16:00 (position approximate)', null, 'Cosplay'],
@@ -127,6 +137,10 @@ const venueLevels = {
       ['accessible', 864, 185, 'South Concourse'],
       ['locker', 878, 212, 'South Concourse'],
       ['elevator', 875, 168, 'South Halls · Parking end', ['1F', '4F', '5F']],
+      // C109
+      ['hq', 752, 352, "C109 Organizer's HQ · West Atrium 2F (position approximate)", null, 'HQ'],
+      ['aid', 815, 196, 'C109 first aid room · South 1 Hall 2F (position approximate)'],
+      ['queue', 800, 485, WEST_SOUTH_RECEPTION, null, 'W–S reception'],
     ],
   },
   '3F': {
@@ -173,6 +187,7 @@ const venueLevels = {
       ['escalator', 861, 96, 'South upper halls · Parking end', ['3F', '5F']],
       ['food', 868, 198, 'South Hall 3 food court'],
       ['cosplay', 835, 340, 'C109 cosplay area · West rooftop exhibition area · Days 1–2 12:00–16:30, Day 3 12:00–16:00', null, 'Cosplay'],
+      ['queue', 840, 282, 'C109 early-entry waiting area (West–South tickets) · West rooftop exhibition area, after reception until the 10:30 opening', null, 'Waiting'],
     ],
   },
   '5F': {
@@ -221,7 +236,9 @@ const venueLevels = {
   // mapped in OpenStreetMap and stays approximate.
   'OUT': {
     name: 'Outdoor entrances',
-    rooms: [venueRoom(-60, 20, 1200, 1090, '', 'ground')],
+    rooms: [venueRoom(-260, 20, 1400, 1090, '', 'ground')],
+    // the home view and the zoom fades are set on this box; the ground reaches further west to the East parking lot
+    view: [-60, 20, 1200, 1090],
     facilities: [
       ['entry', 750, 475, 'Main entrance · 2F Entrance Plaza', ['2F'], 'Main · 2F'],
       ['entry', 750, 497, 'Conference Tower entrance', ['1F'], 'Tower'],
@@ -237,11 +254,13 @@ const venueLevels = {
       ['bus', 971, 644, 'Bus · Tokyo Big Sight Station'],
       ['bus', 603, 645, 'Bus · Tokyo Big Sight East Halls'],
       ['bus', 718, 993, 'Bus · Kokusai-tenjijo Station'],
-      ['taxi', 755, 567, 'Taxi stand · Central Terminal (1F, under the Entrance Plaza) · C109 asks visitors not to come by taxi'],
-      ['taxi', 622, 1016, 'Taxi stand · Kokusai-tenjijo Station · C109 asks visitors not to come by taxi'],
+      ['taxi', 755, 567, 'Taxi stand · Central Terminal (1F, under the Entrance Plaza) · C109: please avoid coming by taxi; if you must, get off where the staff direct you, and do not call a taxi to go home'],
+      ['taxi', 622, 1016, 'Taxi stand · Kokusai-tenjijo Station · C109: please avoid coming by taxi; if you must, get off where the staff direct you, and do not call a taxi to go home'],
       // C109
       ['changing', 1098, 742, 'C109 changing rooms · TFT West wing 2F: women Hall 1000, men Hall 500 · from 8:00 for early changing-room tickets (A 8:00–9:30, B 9:30–11:00), then the garden cosplay area; on the way home everyone can use them until 17:30, Day 3 until 17:00', null, 'Changing'],
       ['cloak', 1098, 800, 'C109 paid cloakroom · TFT West wing 2F · 8:30–16:30, Day 3 until 16:00 · ¥500 an item', null, 'Cloak'],
+      ['queue', -130, 750, 'C109 East-area reception and waiting area · East parking lot (temporary outdoor lot past East 7) · early entry: reception from 8:00, in at 10:30; morning entry: in from 11:00 · from 12:00, East-area tickets enter through the West–South area (position approximate)', null, 'East reception'],
+      ['queue', 800, 485, WEST_SOUTH_RECEPTION, null, 'W–S reception'],
       ['cosplay', 192, 446, 'C109 cosplay area · East 8, inside and outside the hall · Days 1–2 10:30–16:30, Day 3 10:30–16:00', null, 'Cosplay'],
       ['cosplay', 4, 648, 'C109 cosplay area · "antenna site" outside East 7 · Days 1–3 13:00–16:00 (position approximate)', null, 'Cosplay'],
       ['cosplay', 672, 556, 'C109 cosplay area · garden outside the Conference Tower 1F (its north side) · Days 1–2 10:30–16:30, Day 3 10:30–16:00 (position approximate)', null, 'Cosplay'],
@@ -329,6 +348,30 @@ const venueRoutes = {
         { floor: '1F', inside: true, via: 'Escalator down to 1F', step: 'West Atrium, between West 1 and West 2',
           points: [[748, 390], [746, 372]] },
       ],
+    },
+    // C109-day routes (C109 catalog notes, p18–19): where to queue, not the everyday way in. "only" lists the
+    // stations a route starts from; "direct" replaces the station's own legs.
+    c109ws: {
+      name: 'C109 West–South reception',
+      note: 'C109 day: the reception for early entry with a West–South ticket, morning entry and afternoon entry. Morning and afternoon entry wait in Promenade Park first. Follow the staff from the station; they may change the way.',
+      legs: [
+        { floor: '2F', step: "C109 West–South reception, beside Tully's by the Event Plaza (position approximate)", points: [[756, 462], [790, 478], [800, 485]] },
+      ],
+    },
+    c109east: {
+      name: 'C109 East-area reception',
+      only: ['rinkai'],
+      note: 'C109 day: early and morning entry with an East-area ticket only; from 12:00 those enter through the West–South area. Comiket draws this way from Kokusai-tenjijo Station. Follow the staff; the last stretch into the parking lot is approximate.',
+      direct: {
+        rinkai: [
+          { floor: '1F', step: 'Leave the station to the right and walk north up the East Promenade',
+            points: [[699, 1048], [699, 1040], [713, 1040], [722, 1031], [734, 1031], [772, 1032], [770, 934]] },
+          { floor: '1F', step: 'Turn left past Ariake Park Building, then right, north to the road along the East halls',
+            points: [[770, 934], [711, 934], [681, 939], [643, 940], [593, 923], [548, 919], [543, 849], [541, 784], [537, 690], [541, 645]] },
+          { floor: '1F', step: 'Walk west along the East halls to the East parking lot past East 7; the reception is at its far end',
+            points: [[541, 645], [490, 644], [108, 649], [44, 652], [10, 658], [-17, 674], [-36, 694], [-48, 718], [-90, 745], [-130, 750]] },
+        ],
+      },
     },
     s12: {
       name: 'South 1–2',

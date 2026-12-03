@@ -213,7 +213,7 @@ body.detail-open #venue-tools{display:none}
    <section id="venue-steps" aria-label="Walking route" hidden>
     <button id="venue-steps-close" type="button" aria-label="Clear the walking route">×</button>
     <strong id="venue-steps-name" aria-live="polite"></strong><p id="venue-steps-meta"></p><ol id="venue-steps-list"></ol>
-    <p id="venue-steps-note">This is the everyday way in. On C109 days entry is by time slot (early 10:30, morning 11:00, afternoon 12:30) through waiting lines, and routes can change: follow the staff.</p>
+    <p id="venue-steps-note"></p>
    </section>
    <div id="venue-controls">
     <select id="venue-floor" aria-label="Venue floor"></select>
@@ -228,9 +228,9 @@ body.detail-open #venue-tools{display:none}
  <div id="list"></div>
  <div id="circles"></div>
 </div>
-<script src="venue.js?v=10"></script>
-<script src="site.js?v=4"></script>
-<script src="isometric.js?v=46"></script>
+<script src="venue.js?v=11"></script>
+<script src="site.js?v=5"></script>
+<script src="isometric.js?v=47"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {
@@ -361,7 +361,10 @@ routeSelect.append(new Option('Walk to a hall…', ''));
 for (const [fromKey, from] of Object.entries(venueRoutes.from)) {
   const group = document.createElement('optgroup');
   group.label = `From ${from.name}`;
-  for (const [toKey, to] of Object.entries(venueRoutes.to)) group.append(new Option(`${to.name} · from ${from.name.split(' (')[0]}`, `${fromKey}:${toKey}`));
+  for (const [toKey, to] of Object.entries(venueRoutes.to)) {
+    if (to.only && !to.only.includes(fromKey)) continue;
+    group.append(new Option(`${to.name} · from ${from.name.split(' (')[0]}`, `${fromKey}:${toKey}`));
+  }
   routeSelect.append(group);
 }
 function showRoute(route) {
@@ -370,6 +373,7 @@ function showRoute(route) {
   if (!route) { routeSelect.value = ''; return; }
   $('#venue-steps-name').textContent = `${route.from} → ${route.to}`;
   $('#venue-steps-meta').textContent = `About ${route.minutes} min · ${route.metres} m on foot`;
+  $('#venue-steps-note').textContent = route.note || 'This is the everyday way in. On C109 days entry is by time slot (early 10:30, morning 11:00, afternoon 12:30) through waiting lines from the C109 receptions, and routes can change: follow the staff.';
   $('#venue-steps-list').replaceChildren(...route.steps.map(({ floor, text }) => {
     const item = document.createElement('li'), button = document.createElement('button');
     button.type = 'button';

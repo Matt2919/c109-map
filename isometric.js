@@ -203,10 +203,13 @@ if (typeof venueSite !== 'undefined') {
     const shapes = [...level.rooms.map((room) => room.points), ...(floor === '1F' ? [...floorConnections, ...wingRects] : [])];
     for (const [kind, x, y, name] of data.pois) {
       if (!venueFacilityTypes[kind]) continue;
-      if (level.facilities.some((f) => f[0] === kind && Math.hypot(f[1] - x, f[2] - y) < 25)) indoorMerge.duplicate++;
-      else if (!shapes.some((P) => insidePoly([x, y], P))) indoorMerge.outside++;
+      // "level 1" on the Entrance and Event Plazas is the 2F deck (Tully's there is on 2F in Comiket's C109 maps)
+      const deck = floor === '1F' && venueLevels['2F'].rooms.some((room) => room.kind === 'court' && insidePoly([x, y], room.points));
+      const target = deck ? venueLevels['2F'] : level;
+      if (target.facilities.some((f) => f[0] === kind && Math.hypot(f[1] - x, f[2] - y) < 25)) indoorMerge.duplicate++;
+      else if (!deck && !shapes.some((P) => insidePoly([x, y], P))) indoorMerge.outside++;
       else {
-        level.facilities.push([kind, x, y, name || venueFacilityTypes[kind][0]]);
+        target.facilities.push([kind, x, y, name || venueFacilityTypes[kind][0]]);
         indoorMerge.kept++;
       }
     }
@@ -241,10 +244,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   });
   const connectors = floorConnections.map((shape) => shape.map(projectFloor));
   const roofPoints = roofs.flatMap((roof) => roof.points);
-  const floors = Object.fromEntries(Object.entries(venueLevels).map(([level, { rooms, facilities }]) => {
+  const floors = Object.fromEntries(Object.entries(venueLevels).map(([level, { rooms, facilities, view }]) => {
     const surfaces = rooms.map(({ points, ...room }) => ({ ...room, points: points.map(projectFloor) }));
     const context = level === '1F' ? [...roofPoints, ...connectors.flat()] : level === '2F' ? roofPoints : [];
-    const bounds = boundsOf([...context, ...surfaces.flatMap((room) => room.points)]);
+    // a level can fix its home view (and so its zoom fades) to a box smaller than everything drawn on it
+    const bounds = view ? boundsOf(rectangle(view).map(projectFloor)) : boundsOf([...context, ...surfaces.flatMap((room) => room.points)]);
     const markers = facilities.map(([type, x, y], index) => ({ type, index, point: projectFloor([x, y]) }));
     const deck = surfaces.map(room => room.points);
     if (level === '1F') deck.push(...connectors, ...roofs.map(roof => roof.points));
@@ -2156,13 +2160,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   const GRID_PER_METRE = 1.0736; // the OpenStreetMap fit's scale (tools/osm_site.mjs)
   function buildRoute(fromKey, toKey) {
     const from = venueRoutes.from[fromKey], to = venueRoutes.to[toKey];
-    if (!from || !to) return null;
-    const legs = [...from.legs, ...to.legs];
+    if (!from || !to || (to.only && !to.only.includes(fromKey))) return null;
+    const legs = to.direct ? to.direct[fromKey] : [...from.legs, ...to.legs];
     let length = 0;
     for (const leg of legs) for (let i = 1; i < leg.points.length; i++) length += Math.hypot(leg.points[i][0] - leg.points[i - 1][0], leg.points[i][1] - leg.points[i - 1][1]);
     const metres = Math.round(length / GRID_PER_METRE / 10) * 10;
     return {
-      legs, from: from.name, to: to.name, toKey, metres, minutes: Math.max(1, Math.round(metres / 75)),
+      legs, from: from.name, to: to.name, toKey, note: to.note, metres, minutes: Math.max(1, Math.round(metres / 75)),
       steps: legs.map((leg) => ({ floor: leg.floor, text: leg.via ? `${leg.via}. ${leg.step}` : leg.step })),
       bounds: boundsOf(legs.flatMap((leg) => leg.points.map(projectFloor))),
     };

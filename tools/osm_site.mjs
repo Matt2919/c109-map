@@ -10,7 +10,7 @@
 import { writeFileSync } from 'node:fs';
 
 const BBOX = '35.6235,139.7825,35.6355,139.8005';
-const EXTENT = [-60, 20, 1140, 1110]; // schematic grid: x0, y0, x1, y1 (east edge takes in the TFT West wing)
+const EXTENT = [-260, 20, 1140, 1110]; // schematic grid: x0, y0, x1, y1 (out to the C109 East parking lot in the west and the TFT West wing in the east)
 const QUERY = `[out:json][timeout:120];(
 way["building"](${BBOX});relation["building"](${BBOX});way["highway"](${BBOX});way["railway"](${BBOX});
 node["railway"~"station|stop"](${BBOX});node["public_transport"="station"](${BBOX});node["highway"="bus_stop"](${BBOX});
