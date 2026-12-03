@@ -970,7 +970,8 @@ function marksHTML(r) {
 }
 function cardHTML(r, crossDay) {
   const dNum = r.day || st.day, k = r.key, dense = st.gw < 105;
-  const sp = cutSpriteStyle(r, st.gw * (devicePixelRatio || 1) > 140);
+  const showCut = st.tab !== 'map' || r.lid === st.lid;
+  const sp = showCut && cutSpriteStyle(r, st.gw * (devicePixelRatio || 1) > 140);
   const sel = r.s === st.picked && (!crossDay || dNum === st.day) ? ' sel' : '';
   const loc = dense ? r.s : (crossDay ? `D${dNum} ${hallName(r.lid)} ${r.s}` : `${hallName(r.lid)} ${r.s}`);
   const dayAttr = crossDay ? ` data-day="${dNum}" data-lid="${esc(r.lid)}"` : (st.tab === 'list' ? ` data-day="${dNum}" data-lid="${esc(r.lid)}"` : '');
@@ -1047,7 +1048,9 @@ function mountPaged(container, items, crossDay, grouped, isGrid, which) {
     flushGrid();
     if (secBuf) wrap.insertAdjacentHTML('beforeend', secBuf + '</div></div>');
   };
+  const sidebarHall = which === 'list' ? st.lid : null;
   const observer = isGrid && new IntersectionObserver(entries => {
+    if (sidebarHall && sidebarHall !== st.lid) { observer.disconnect(); return; }
     for (const {target, isIntersecting} of entries) {
       if (!isIntersecting) continue;
       target.style.cssText = target.dataset.style;
