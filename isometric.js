@@ -762,11 +762,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       ctx.save();
       ctx.globalAlpha = alpha;
       const placed = f.decks.map((points) => slab(points, f.dy, Math.max(5, floorUnit() * 0.45), '#1d2f8c', '#13206e', '#9db2f2', '#6f86d6'));
-      if (f.k === 1) stackLabel(`${f.neighbor} below`, placed.flat(), 1, '#dce9ff');
+      if (f.k === 1 && far < 0.3) stackLabel(`${f.neighbor} below`, placed.flat(), 1, '#dce9ff');
       else farLabel(f.neighbor, placed.flat(), '#c4d3ff');
       ctx.restore();
     }
-    if (floorElevation[level] >= floorElevation['6F']) drawTowerPyramids(level === '6F' ? 1 : stackInfo.get('6F')?.alpha ?? 0);
+    if (floorElevation[level] >= floorElevation['6F']) drawTowerPyramids(1, false);
   }
   // Elevators become glass shafts with a cab at every floor they serve; escalators and stairs become inclined boxes
   // with treads, side trusses and handrails, ending on a landing pad on the destination floor. Sizes follow the
@@ -776,30 +776,50 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const iso = (x, y, u, v, z) => [x + w * (u + yOffset * v), y + w * (xSlope * u + ySlope * v) - z];
     const quad = (points, fill, edge) => polygon(points, fill, edge);
     for (const { type, x, y, connects } of transportLinks) {
-      const served = (connects || []).map((name) => stackInfo.get(name)).filter((info) => info && info.alpha > 0.05);
+      const served = (connects || []).map((name) => stackInfo.get(name)).filter((info) => info && info.alpha > 0.01);
       if (!served.length) continue;
-      const alpha = Math.max(...served.map((info) => info.alpha));
-      ctx.save();
-      ctx.globalAlpha = alpha;
       if (type === 'elevator') {
-        const levels = [0, ...served.map((info) => -info.dy)];
-        const top = Math.max(...levels), bottom = Math.min(...levels);
-        const face = (u0, v0, u1, v1, fill) =>
-          quad([iso(x, y, u0, v0, bottom), iso(x, y, u1, v1, bottom), iso(x, y, u1, v1, top), iso(x, y, u0, v0, top)], fill, '#e6f6ff');
-        face(-1, -1, 1, -1, '#7fc4e655');
-        face(-1, -1, -1, 1, '#7fc4e655');
-        for (const z of levels) {
+        // Levels from lowest to highest; each shaft segment fades with the end farther from the current floor.
+        const levels = [{ z: 0, alpha: 1 }, ...served.map((info) => ({ z: -info.dy, alpha: info.alpha }))].sort((a, b) => a.z - b.z);
+        const segments = levels.slice(1).map((next, i) => {
+          const prev = levels[i];
+          return { from: prev.z, to: next.z, alpha: Math.abs(next.z) >= Math.abs(prev.z) ? next.alpha : prev.alpha };
+        });
+        const face = (u0, v0, u1, v1, fill, seg) =>
+          quad([iso(x, y, u0, v0, seg.from), iso(x, y, u1, v1, seg.from), iso(x, y, u1, v1, seg.to), iso(x, y, u0, v0, seg.to)], fill, '#e6f6ff');
+        for (const seg of segments) {
+          ctx.save();
+          ctx.globalAlpha = seg.alpha;
+          face(-1, -1, 1, -1, '#7fc4e655', seg);
+          face(-1, -1, -1, 1, '#7fc4e655', seg);
+          ctx.restore();
+        }
+        for (const { z, alpha } of levels) {
+          ctx.save();
+          ctx.globalAlpha = alpha;
           // landing pad and cab at each floor served
           quad([iso(x, y, -1.6, -1.6, z), iso(x, y, 1.6, -1.6, z), iso(x, y, 1.6, 1.6, z), iso(x, y, -1.6, 1.6, z)], '#24366f', '#bfe3ff');
           quad([iso(x, y, -0.7, 0.7, z), iso(x, y, 0.7, 0.7, z), iso(x, y, 0.7, 0.7, z + w * 2.2), iso(x, y, -0.7, 0.7, z + w * 2.2)], '#f4fbff', '#33508f');
           quad([iso(x, y, 0.7, 0.7, z), iso(x, y, 0.7, -0.7, z), iso(x, y, 0.7, -0.7, z + w * 2.2), iso(x, y, 0.7, 0.7, z + w * 2.2)], '#9bc2e2', '#33508f');
           quad([iso(x, y, -0.7, -0.7, z + w * 2.2), iso(x, y, 0.7, -0.7, z + w * 2.2), iso(x, y, 0.7, 0.7, z + w * 2.2), iso(x, y, -0.7, 0.7, z + w * 2.2)], '#e4f4ff', '#33508f');
+          ctx.restore();
         }
-        face(-1, 1, 1, 1, '#a8dcf733');
-        face(1, -1, 1, 1, '#a8dcf733');
-        quad([iso(x, y, -1, -1, top), iso(x, y, 1, -1, top), iso(x, y, 1, 1, top), iso(x, y, -1, 1, top)], '#d6f2ff99', '#ffffff');
+        for (const seg of segments) {
+          ctx.save();
+          ctx.globalAlpha = seg.alpha;
+          face(-1, 1, 1, 1, '#a8dcf733', seg);
+          face(1, -1, 1, 1, '#a8dcf733', seg);
+          ctx.restore();
+        }
+        const roof = levels[levels.length - 1];
+        ctx.save();
+        ctx.globalAlpha = roof.alpha;
+        quad([iso(x, y, -1, -1, roof.z), iso(x, y, 1, -1, roof.z), iso(x, y, 1, 1, roof.z), iso(x, y, -1, 1, roof.z)], '#d6f2ff99', '#ffffff');
+        ctx.restore();
       } else {
         for (const info of served) {
+          ctx.save();
+          ctx.globalAlpha = info.alpha;
           const ex = x + Math.abs(info.dy) * 0.45, ey = y + info.dy;
           const dx = ex - x, dy = ey - y, length = Math.hypot(dx, dy) || 1;
           // The ramp's width runs along the map's depth axis.
@@ -829,13 +849,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
             ctx.stroke();
           }
           quad([iso(ex, ey, -1.6, -1.6, 0), iso(ex, ey, 1.6, -1.6, 0), iso(ex, ey, 1.6, 1.6, 0), iso(ex, ey, -1.6, 1.6, 0)], '#24366f', '#ffe27a');
+          ctx.restore();
         }
       }
-      ctx.restore();
     }
   }
   // The Conference Tower: four inverted glass-and-titanium pyramids carry the 6F plate over the 2F entrance plaza.
-  function drawTowerPyramids(alpha) {
+  function drawTowerPyramids(alpha, withBody = true) {
     if (alpha <= 0.02) return;
     const unit = floorUnit(), at = ([x, y], e) => {
       const [sx, sy] = screen(projectFloor([x, y]));
@@ -852,14 +872,23 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }).sort((a, b) => a.depth - b.depth);
     ctx.save();
     ctx.globalAlpha = alpha;
+    // The tower body above the pyramids, up to the 8F roof, so they never end in empty air.
+    const roofHigh = floorElevation['8F'] + 0.4;
+    const body = (e) => [[tx, ty], [tx + tw, ty], [tx + tw, ty + th], [tx, ty + th]].map((p) => at(p, e));
+    const [b0, b1, b2, b3] = body(high), [r0, r1, r2, r3] = body(roofHigh);
+    if (withBody) {
+      polygon([b3, b2, r2, r3], '#a9c8e888', '#e8f4ff');
+      polygon([b2, b1, r1, r2], '#7ea8d488', '#e8f4ff');
+      polygon([r0, r1, r2, r3], '#dcecfa99', '#ffffff');
+    }
     for (const { top, base } of frusta) {
       const center = top.concat(base).reduce((sum, p) => [sum[0] + p[0] / 8, sum[1] + p[1] / 8], [0, 0]);
-      for (let i = 0; i < 4; i++) {
+      // Back faces first, so the front faces always paint over them.
+      const faces = [0, 1, 2, 3].map((i) => {
         const j = (i + 1) % 4, face = [top[i], top[j], base[j], base[i]];
-        const mid = face.reduce((sum, p) => [sum[0] + p[0] / 4, sum[1] + p[1] / 4], [0, 0]);
-        if (mid[1] < center[1] - 2 && Math.abs(mid[0] - center[0]) < 3) continue;
-        polygon(face, i % 2 ? '#8fb6dc' : '#bcd3ea', '#eaf4ff');
-      }
+        return { i, face, mid: face.reduce((sum, p) => sum + p[1] / 4, 0) };
+      }).sort((a, b) => a.mid - b.mid);
+      for (const { i, face } of faces) polygon(face, i % 2 ? '#8fb6dc' : '#bcd3ea', '#eaf4ff');
     }
     ctx.restore();
   }
@@ -878,11 +907,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       // A shadow on the floor underneath, then the raised slab with a bright rim, so it reads as hovering above.
       if (f.k === 1) for (const points of f.decks) polygon(points.map(([x, y]) => [x, y + floorUnit() * 0.05]), '#0a1450a0');
       const placed = f.decks.map((points) => slab(points, f.dy, Math.max(6, floorUnit() * 0.45), '#9fd0ff8c', '#6aa3e8a0', '#f2f9ff', '#dff0ff'));
-      if (f.k === 1) stackLabel(`${f.neighbor} above`, placed.flat(), -1, '#ffffff');
+      if (f.k === 1 && far < 0.3) stackLabel(`${f.neighbor} above`, placed.flat(), -1, '#ffffff');
       else farLabel(f.neighbor, placed.flat(), '#ffffff');
       ctx.restore();
     }
-    if (floorElevation[level] < floorElevation['6F']) drawTowerPyramids(stackInfo.get('6F')?.alpha ?? 0);
+    if (floorElevation[level] < floorElevation['6F']) drawTowerPyramids(Math.max(near, far));
   }
 
   function drawVenueRooms() {
@@ -973,6 +1002,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }).filter(({ x, y }) => x >= 12 && x <= width - 12 && y >= 18 && y <= height - 8);
     // Keep the selected marker, then favor the sites closest to the camera.
     markers.sort((a, b) => Number(b.index === facilityIndex) - Number(a.index === facilityIndex) || a.distance - b.distance);
+    // Every on-screen stair, escalator and elevator keeps its link, whether or not its label survives decluttering.
+    for (const { type, x, y, index } of markers) {
+      if (type === 'stairs' || type === 'escalator' || type === 'elevator') {
+        transportLinks.push({ type, x, y, connects: venueLevels[level].facilities[index][4] });
+      }
+    }
     const baseUnit = Math.max(2.7, Math.min(7, scale * 12));
     for (const { type, x, y, index } of markers) {
       const current = index === facilityIndex;
@@ -985,10 +1020,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const half = Math.max(13, transport ? unit * 3.6 : 0);
       const bottom = y + (transport ? unit * 1.25 : 0);
       if (top < 0 || markerHits.some(m => Math.abs(x - m.x) < half + m.half && top < m.bottom + 3 && bottom > m.top - 3)) continue;
-      if (transport) {
-        drawTransport(type, x, y, unit);
-        transportLinks.push({ type, x, y, connects: venueLevels[level].facilities[index][4] });
-      }
+      if (transport) drawTransport(type, x, y, unit);
       ctx.fillStyle = current ? '#f0ff90' : color;
       ctx.strokeStyle = '#d7e6ff';
       ctx.lineWidth = 1;
