@@ -687,7 +687,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   }
   const ground = ([x, y]) => screen(projectFloor([x, y]));
   function drawTree([x, y]) {
-    const [sx, sy] = ground([x, y]), u = Math.max(3, floorUnit() * 0.16);
+    const [sx, sy] = ground([x, y]), u = Math.max(1.5, metreUp(8) / 3.4);
     ctx.beginPath();
     ctx.moveTo(sx, sy);
     ctx.lineTo(sx, sy - u * 1.3);
@@ -703,7 +703,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   }
   // "Saw, Sawing": the giant saw by Claes Oldenburg and Coosje van Bruggen near the Conference Tower.
   function drawSaw([x, y]) {
-    const [sx, sy] = ground([x, y]), u = Math.max(4, floorUnit() * 0.2);
+    const [sx, sy] = ground([x, y]), u = Math.max(2, metreUp(15.5) / 3.7);
     const blade = [[0, 0], [2.4, -3.6], [2.9, -3.3], [0.5, 0.3]].map(([a, b]) => [sx + a * u, sy + b * u]);
     polygon(blade, '#c9d4e8', '#f4f8ff');
     for (let i = 0; i < 6; i++) {
@@ -712,59 +712,108 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }
     polygon([[2.9, -3.3], [3.5, -3.7], [3.9, -3.1], [3.3, -2.8]].map(([a, b]) => [sx + a * u, sy + b * u]), '#b8452f', '#ffb8a8');
   }
-  // The Yurikamome guideway beside the station: an elevated deck on pillars with a train (approximate position).
-  function drawGuideway() {
-    const unit = floorUnit(), lift = unit * 1.15, a = [560, 664], b = [900, 664];
-    const deck = [[a[0], a[1] - 4], [b[0], b[1] - 4], [b[0], b[1] + 4], [a[0], a[1] + 4]].map(ground);
-    for (let x = a[0]; x <= b[0]; x += 55) {
-      const [px, py] = ground([x, a[1] + 3]);
-      ctx.beginPath();
-      ctx.moveTo(px, py);
-      ctx.lineTo(px, py - lift);
-      ctx.strokeStyle = '#6b7fb8';
-      ctx.lineWidth = Math.max(2, unit * 0.06);
-      ctx.stroke();
-    }
-    slab(deck, -lift, Math.max(3, unit * 0.08), '#8da0d2', '#4a5c99', '#d7e2ff', '#6a7fc0');
-    const car = (x1, x2) => {
-      const h = Math.max(6, unit * 0.2), p = (x, y, z) => { const [sx, sy] = ground([x, y]); return [sx, sy - lift - z]; };
-      polygon([p(x1, 668, 0), p(x2, 668, 0), p(x2, 668, h), p(x1, 668, h)], '#f2f6ff', '#c3d0ee');
-      polygon([p(x1, 668, h * 0.45), p(x2, 668, h * 0.45), p(x2, 668, h * 0.62), p(x1, 668, h * 0.62)], '#2f6fd0');
-      polygon([p(x1, 660, h), p(x2, 660, h), p(x2, 668, h), p(x1, 668, h)], '#dfe7f8', '#c3d0ee');
+  // The site seen from outside, at real heights (metres) on the real surroundings from OpenStreetMap (site.js): the
+  // bay, parks, roads, walkways and raised decks, the Yurikamome guideway and stations, neighbouring buildings and
+  // street trees. The halls themselves are the schematic halls; their heights are approximate.
+  const metreUp = (m) => m * 4.6 * scale; // screen pixels per metre, upright
+  const layerMetres = { 1: 7, 2: 10, 3: 13, 4: 15 };
+  let siteCache = null;
+  function sitePaths() {
+    if (siteCache || typeof venueSite === 'undefined') return siteCache;
+    const P = (pts) => pts.map(projectFloor);
+    const ring = (pts, path = new Path2D()) => {
+      const q = P(pts);
+      path.moveTo(...q[0]);
+      for (const p of q.slice(1)) path.lineTo(...p);
+      path.closePath();
+      return path;
     };
-    car(700, 745);
-    car(748, 793);
-    if (scale >= fitScale(venueBounds) * 0.9) mapText('Yurikamome (approx.)', ground([640, 664]).map((v, i) => (i ? v - lift - unit * 0.3 : v)), '#e6f1ff', 10);
-  }
-  // The site seen from outside: ground, raised decks, the halls at their real relative heights, glass roofs, the
-  // Conference Tower, and gates at every way in. All heights are in floor units, so they stay locked to the map.
-  function drawOutdoor() {
-    drawVenueRooms();
-    const unit = floorUnit(), deckUp = floorElevation['2F'] * unit, wall = Math.max(3, unit * 0.12);
-    const mean = (points) => points.reduce((sum, p) => sum + p[1], 0) / points.length;
-    for (const room of floors.OUT.surfaces) {
-      if (room.kind !== 'deck') continue;
-      const top = room.points.map(screen);
-      for (const [x, y] of top) {
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x, y - deckUp);
-        ctx.strokeStyle = '#4f6aa8';
-        ctx.lineWidth = Math.max(1.5, unit * 0.06);
-        ctx.stroke();
-      }
-      slab(top, -deckUp, wall, '#a9bedb', '#506bab', '#e8f0ff', '#8199d0');
+    const lineTo = (pts, path) => {
+      const q = P(pts);
+      path.moveTo(...q[0]);
+      for (const p of q.slice(1)) path.lineTo(...p);
+    };
+    const water = new Path2D(), parks = new Path2D(), plazas = new Path2D(), walks = new Path2D(), steps = new Path2D(), depot = new Path2D(), tunnel = new Path2D();
+    const roads = [1, 2, 3, 4, 5].map(() => new Path2D());
+    for (const w of venueSite.water) ring(w, water);
+    for (const p of venueSite.parks) ring(p, parks);
+    const raised = []; // [metres, kind, points]
+    for (const [layer, pts] of venueSite.plazas) layer > 0 ? raised.push([layerMetres[layer] || 7, 'plaza', pts]) : ring(pts, plazas);
+    for (const [cls, layer, pts] of venueSite.roads) layer > 0 ? raised.push([layerMetres[layer] || 7, 'road' + cls, pts]) : layer === 0 && lineTo(pts, roads[cls - 1]);
+    for (const [layer, isSteps, pts] of venueSite.walks) {
+      if (layer > 0) raised.push([layerMetres[layer] || 7, 'walk', pts]);
+      else if (layer === 0) lineTo(pts, isSteps ? steps : walks);
     }
-    // concourse links between the halls, raised to 2F level
-    for (const link of connectors.slice(1)) slab(link.map(screen), -deckUp * 0.8, wall, '#7f9bc4', '#3c4f8f', '#b9cdee', '#6479b8');
-    const heights = { e123: 1.5, e456: 1.5, e7: 1.5, e8: 1.0, w12: 3.7, s12: 3.7 };
-    // Everything is drawn back to front by its position on the map, so nearer buildings cover farther ones.
+    for (const [kind, layer, pts] of venueSite.rails) {
+      if (kind === 't') lineTo(pts, tunnel);
+      else if (layer > 0) raised.push([layerMetres[layer] || 12, kind === 'y' ? 'yurikamome' : 'depot-raised', pts]);
+      else lineTo(pts, depot);
+    }
+    siteCache = {
+      water, parks, plazas, walks, steps, depot, tunnel, roads, raised,
+      buildings: venueSite.buildings.map(([h, pts, name]) => ({ h, pts: P(pts), name })),
+      trees: venueSite.trees,
+      art: venueSite.points.filter((p) => p[0] === 'art'),
+      stationEntrances: venueSite.points.filter((p) => p[0] === 'station-entrance'),
+    };
+    return siteCache;
+  }
+  const ROAD_WIDTH = [27, 37, 53, 75, 107]; // projected units: service, minor, tertiary, primary/secondary, trunk/motorway
+  function withGround(draw) {
+    const [ox, oy] = screen([0, 0]);
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.scale(scale, scale);
+    draw();
+    ctx.restore();
+  }
+  function drawOutdoor() {
+    const site = sitePaths();
+    drawVenueRooms(); // the ground
+    if (!site) return;
+    withGround(() => {
+      ctx.fillStyle = '#2a63b8';
+      ctx.fill(site.water);
+      ctx.fillStyle = '#2f7a5a';
+      ctx.fill(site.parks);
+      ctx.fillStyle = '#6f86b8';
+      ctx.fill(site.plazas);
+      ctx.lineCap = ctx.lineJoin = 'round';
+      for (let c = 0; c < 5; c++) {
+        ctx.strokeStyle = '#1a2a6a';
+        ctx.lineWidth = ROAD_WIDTH[c] + 10;
+        ctx.stroke(site.roads[c]);
+      }
+      for (let c = 0; c < 5; c++) {
+        ctx.strokeStyle = c >= 3 ? '#56607e' : '#4b5675';
+        ctx.lineWidth = ROAD_WIDTH[c];
+        ctx.stroke(site.roads[c]);
+      }
+      ctx.strokeStyle = '#a9b8dc';
+      ctx.lineWidth = 14;
+      ctx.stroke(site.walks);
+      ctx.setLineDash([6, 6]);
+      ctx.strokeStyle = '#d4ddf5';
+      ctx.stroke(site.steps);
+      ctx.setLineDash([30, 22]);
+      ctx.strokeStyle = '#ffffff55';
+      ctx.lineWidth = 10;
+      ctx.stroke(site.tunnel);
+      ctx.setLineDash([]);
+      ctx.strokeStyle = '#7a86a8';
+      ctx.lineWidth = 6;
+      ctx.stroke(site.depot);
+    });
+    const mean = (points) => points.reduce((sum, p) => sum + p[1], 0) / points.length;
+    const fadeIn = smooth((scale / fitScale(floors.OUT.bounds) - 0.9) / 0.4);
+    // Everything that stands up is drawn back to front by its position on the map.
     const items = [];
+    const hallMetres = { e123: 22, e456: 22, e7: 22, e8: 15, w12: 35, s12: 30 };
     for (const roof of roofs) {
       items.push({
         y: mean(roof.points.map(screen)),
         draw: () => {
-          const h = (heights[roof.key] ?? 1.5) * unit;
+          const h = metreUp(hallMetres[roof.key] ?? 22);
           drawEdges(roof.points, h, '#1c2d78', '#3c55b0', true);
           drawWindowBand(roof, h);
           drawDoors(roof, h);
@@ -772,42 +821,181 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
           drawRoofDetails(roof, h);
           drawHallName(roof, '#f8faff', h);
           if (roof.key === 'w12' && roof.atriumFloor) {
-            // glass lid over the two-tier West Atrium
-            const lid = roof.atriumFloor.map(screen).map(([x, y]) => [x, y - h - unit * 0.15]);
-            const apex = lid.reduce((sum, p) => [sum[0] + p[0] / lid.length, sum[1] + p[1] / lid.length - unit * 0.35], [0, 0]);
+            const lid = roof.atriumFloor.map(screen).map(([x, y]) => [x, y - h - metreUp(1)]);
+            const apex = lid.reduce((sum, p) => [sum[0] + p[0] / lid.length, sum[1] + p[1] / lid.length - metreUp(4)], [0, 0]);
             for (let i = 0; i < lid.length; i++) polygon([lid[i], lid[(i + 1) % lid.length], apex], '#bfe6ff55', '#e3f4ff');
           }
         },
       });
     }
-    items.push({ y: mean([projectFloor([744, 440])].map(screen)), draw: () => drawTowerPyramids(1, true, true) });
-    // the Galleria: a 600 m two-tier street under a glass roof
+    items.push({ y: mean([projectFloor([744, 440])].map(screen)), draw: drawTowerOutdoor });
     items.push({
       y: mean(connectors[0].map(screen)),
       draw: () => {
-        const galleria = connectors[0].map(screen), roofLift = unit * 1.6;
+        // the Galleria: a 600 m two-tier street under a glass roof
+        const galleria = connectors[0].map(screen), roofLift = metreUp(20);
         drawEdges(connectors[0], roofLift, '#9fd0ff2a', '#dff0ff', true);
         polygon(galleria.map(([x, y]) => [x, y - roofLift]), '#bfe6ff3d', '#f2f9ff');
-        const xs = galleria.map((p) => p[0]), left = Math.min(...xs), right = Math.max(...xs);
-        ctx.beginPath();
-        for (let x = left; x < right; x += Math.max(10, unit * 0.5)) {
-          const col = galleria.filter(([px]) => Math.abs(px - x) < 14);
-          if (!col.length) continue;
-          ctx.moveTo(x, Math.min(...col.map((p) => p[1])) - roofLift);
-          ctx.lineTo(x, Math.max(...col.map((p) => p[1])) - roofLift);
+        if (fadeIn > 0.01) {
+          ctx.save();
+          ctx.globalAlpha *= fadeIn;
+          mapText('East Galleria', screen(projectFloor([333, 481])).map((v, i) => (i ? v - roofLift : v)), '#e6f5ff', 10);
+          ctx.restore();
         }
-        ctx.strokeStyle = '#e6f5ff66';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        if (scale >= fitScale(venueBounds) * 0.9) mapText('East Galleria (glass roof)', screen(projectFloor([333, 481])).map((v, i) => (i ? v - roofLift : v)), '#e6f5ff', 10);
       },
     });
-    const trees = [[600, 655], [632, 655], [664, 655], [696, 655], [728, 656], [800, 656], [832, 654], [868, 650], [520, 650], [552, 650],
-      [496, 600], [872, 470], [886, 420], [872, 300], [866, 250], [884, 160]];
-    for (const tree of trees) items.push({ y: ground(tree)[1], draw: () => drawTree(tree) });
-    items.push({ y: ground([655, 600])[1], draw: () => drawSaw([655, 600]) });
-    items.push({ y: ground([730, 664])[1], draw: drawGuideway });
-    for (const item of items.sort((a, b) => a.y - b.y)) item.draw();
+    for (const [m, kind, pts] of site.raised) items.push({ y: mean(pts.map(ground)), draw: () => drawRaised(m, kind, pts) });
+    for (const b of site.buildings) {
+      items.push({
+        y: mean(b.pts.map(screen)),
+        draw: () => {
+          const h = metreUp(b.h);
+          drawEdges(b.pts, h, '#3a4f8f', '#5f74b8', true);
+          polygon(b.pts.map(screen).map(([x, y]) => [x, y - h]), '#8796c4', '#c3cdec');
+          if (b.name && fadeIn > 0.01) {
+            const c = b.pts.map(screen).reduce((sum, p) => [sum[0] + p[0] / b.pts.length, sum[1] + p[1] / b.pts.length], [0, 0]);
+            ctx.save();
+            ctx.globalAlpha *= fadeIn;
+            mapText(b.name, [c[0], c[1] - h - 6], '#eef2ff', 9);
+            ctx.restore();
+          }
+        },
+      });
+    }
+    for (const t of site.trees) items.push({ y: ground(t)[1], draw: () => drawTree(t) });
+    for (const [, x, y, , name] of site.art) {
+      if (name === 'Saw, Sawing') items.push({ y: ground([x, y])[1], draw: () => drawSaw([x, y]) });
+      else items.push({ y: ground([x, y])[1], draw: () => drawMeetingBall([x, y], name.includes('赤') ? '#d8443a' : '#3fae5a') });
+    }
+    for (const [, x, y] of site.stationEntrances) items.push({ y: ground([x, y])[1], draw: () => drawKiosk([x, y]) });
+    const visible = items.filter((item) => item.y > -200 && item.y < height + 400);
+    for (const item of visible.sort((a, b) => a.y - b.y)) item.draw();
+    // labels for places the drawing alone does not name
+    if (fadeIn > 0.01) {
+      ctx.save();
+      ctx.globalAlpha *= fadeIn;
+      mapText('Tokyo Bay', ground([980, 250]), '#cfe4ff', 12);
+      mapText('Rinkai Line (underground)', ground([300, 1062]).map((v, i) => (i ? v - 8 : v)), '#e3ebff', 10);
+      ctx.restore();
+    }
+    // OpenStreetMap credit (ODbL)
+    ctx.save();
+    ctx.font = '600 10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#dfe7ffcc';
+    ctx.fillText('Surroundings © OpenStreetMap contributors', width / 2, 16);
+    ctx.restore();
+  }
+  // A raised deck, bridge or the Yurikamome guideway, on pillars, at its height in metres.
+  function drawRaised(m, kind, pts) {
+    const lift = metreUp(m);
+    const guideway = kind === 'yurikamome' || kind === 'depot-raised';
+    if (guideway || kind === 'walk') {
+      // pillars every ~40 m along the line
+      ctx.strokeStyle = guideway ? '#7d8fc8' : '#8ea0d0';
+      ctx.lineWidth = Math.max(1.5, scale * (guideway ? 9 : 6));
+      ctx.beginPath();
+      let carry = 0;
+      for (let i = 1; i < pts.length; i++) {
+        const [x1, y1] = pts[i - 1], [x2, y2] = pts[i], len = Math.hypot(x2 - x1, y2 - y1);
+        for (let d = carry; d < len; d += 42) {
+          const [sx, sy] = ground([x1 + ((x2 - x1) * d) / len, y1 + ((y2 - y1) * d) / len]);
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx, sy - lift);
+        }
+        carry = (carry - len) % 42;
+        if (carry < 0) carry += 42;
+      }
+      ctx.stroke();
+    }
+    const [ox, oy] = screen([0, 0]);
+    ctx.save();
+    ctx.lineCap = ctx.lineJoin = 'round';
+    const width = guideway ? 48 : kind === 'plaza' ? 0 : kind.startsWith('road') ? ROAD_WIDTH[Number(kind.slice(4)) - 1] : 22;
+    const path = new Path2D(), q = pts.map(projectFloor);
+    path.moveTo(...q[0]);
+    for (const p of q.slice(1)) path.lineTo(...p);
+    if (kind === 'plaza') path.closePath();
+    // the deck's side, then its surface
+    ctx.translate(ox, oy - lift + metreUp(1.2));
+    ctx.scale(scale, scale);
+    if (kind === 'plaza') {
+      ctx.fillStyle = '#3c4f8f';
+      ctx.fill(path);
+    } else {
+      ctx.strokeStyle = '#3c4f8f';
+      ctx.lineWidth = width + 8;
+      ctx.stroke(path);
+    }
+    ctx.restore();
+    ctx.save();
+    ctx.translate(ox, oy - lift);
+    ctx.scale(scale, scale);
+    ctx.lineCap = ctx.lineJoin = 'round';
+    if (kind === 'plaza') {
+      ctx.fillStyle = '#a9bedb';
+      ctx.fill(path);
+    } else {
+      ctx.strokeStyle = guideway ? '#c9d3ee' : kind.startsWith('road') ? '#6a7596' : '#b8c8e8';
+      ctx.lineWidth = width;
+      ctx.stroke(path);
+      if (guideway) {
+        ctx.strokeStyle = '#8e9cc6';
+        ctx.lineWidth = 6;
+        ctx.stroke(path);
+      }
+    }
+    ctx.restore();
+  }
+  // Glass kiosks over the stairs down to the underground Rinkai Line station.
+  function drawKiosk([x, y]) {
+    const [sx, sy] = ground([x, y]), u = metreUp(3);
+    polygon([[sx - u, sy], [sx + u, sy], [sx + u, sy - u], [sx - u, sy - u]], '#9fd9ee99', '#e6f6ff');
+    polygon([[sx - u, sy - u], [sx + u, sy - u], [sx + u * 1.4, sy - u * 1.3], [sx - u * 0.6, sy - u * 1.3]], '#d9eefa', '#ffffff');
+  }
+  // The red and green "meeting balls" (待ち合わせコーナー) at the Galleria end and the Entrance Hall.
+  function drawMeetingBall([x, y], color) {
+    const [sx, sy] = ground([x, y]), r = Math.max(2.5, metreUp(2.2));
+    ctx.beginPath();
+    ctx.arc(sx, sy - r, r, 0, 2 * Math.PI);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = '#ffffffaa';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  // The Conference Tower outside: four legs to the plaza level, four inverted pyramids, then the 58 m top block.
+  function drawTowerOutdoor() {
+    const at = ([x, y], m) => {
+      const [sx, sy] = ground([x, y]);
+      return [sx, sy - metreUp(m)];
+    };
+    const [tx, ty, tw, th] = [665, 385, 158, 111];
+    const cells = [];
+    for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) cells.push([tx + (i * tw) / 2, ty + (j * th) / 2, tw / 2, th / 2]);
+    const frusta = cells.map(([x, y, w, h]) => {
+      const [cx, cy] = [x + w / 2, y + h / 2], [bw, bh] = [w * 0.2, h * 0.2];
+      const sq = (rx, ry) => [[cx - rx, cy - ry], [cx + rx, cy - ry], [cx + rx, cy + ry], [cx - rx, cy + ry]];
+      return { top: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map((p) => at(p, 44)), base: sq(bw, bh).map((p) => at(p, 14)), ground: sq(bw, bh).map((p) => at(p, 0)), depth: ground([cx, cy])[1] };
+    }).sort((a, b) => a.depth - b.depth);
+    for (const { base, ground: g } of frusta) {
+      for (let i = 0; i < 4; i++) {
+        const j = (i + 1) % 4;
+        polygon([base[i], base[j], g[j], g[i]], i % 2 ? '#7f93b8' : '#a5b8d6', '#dfe9fb');
+      }
+    }
+    for (const { top, base } of frusta) {
+      const faces = [0, 1, 2, 3].map((i) => {
+        const j = (i + 1) % 4, face = [top[i], top[j], base[j], base[i]];
+        return { i, face, mid: face.reduce((sum, p) => sum + p[1] / 4, 0) };
+      }).sort((a, b) => a.mid - b.mid);
+      for (const { i, face } of faces) polygon(face, i % 2 ? '#8fb6dc' : '#bcd3ea', '#eaf4ff');
+    }
+    const box = (m) => [[tx, ty], [tx + tw, ty], [tx + tw, ty + th], [tx, ty + th]].map((p) => at(p, m));
+    const [, b1, b2, b3] = box(44), [r0, r1, r2, r3] = box(58);
+    polygon([b3, b2, r2, r3], '#a9c8e8', '#e8f4ff');
+    polygon([b2, b1, r1, r2], '#7ea8d4', '#e8f4ff');
+    polygon([r0, r1, r2, r3], '#dcecfa', '#ffffff');
   }
   // A gate: two posts, a lintel and a canopy, over glass doors.
   function drawGate(x, y, unit) {
@@ -1341,7 +1529,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const transport = type === 'stairs' || type === 'escalator' || type === 'elevator';
       const [, icon, color] = venueFacilityTypes[type];
       const w = icon.length === 3 ? 26 : 22;
-      const outdoorBig = level === 'OUT' && (type === 'entry' || type === 'station');
+      const outdoorBig = level === 'OUT' && type === 'entry';
       if (transport) {
         transportLinks.push({ type, x, y, connects: venueLevels[level].facilities[index][4] });
         frameFacilities.models.push({ type, x, y, unit });
