@@ -184,7 +184,7 @@ const concourseLabels = [
 ];
 
 // The camera uses projected venue coordinates. Booth interactions invert the active hall placement.
-function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
+function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallView) {
   const ctx = canvas.getContext('2d');
   const xSlope = 0.24,
     ySlope = 0.49,
@@ -197,15 +197,19 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
     if (wing.turn === 2) [u, v] = [1 - u, 1 - v];
     return [x + u * w, y + v * h];
   }
-  const roofs = firstFloor.map((wing) => ({
-    ...wing,
-    points: (wing.outline || unitRectangle).map((p) => projectFloor(locateWing(wing, p))),
-    atriumFloor: wing.atrium?.map((p) => projectFloor(locateWing(wing, p))),
-    labelAt: projectFloor(locateWing(wing, [0.5, wing.atrium ? 0.27 : 0.48])),
-  }));
-  const connectors = floorConnections.map((shape) => shape.map(projectFloor));
   const boundsOf = (points) =>
     [0, 1].map((i) => [Math.min(...points.map((p) => p[i])), Math.max(...points.map((p) => p[i]))]);
+  const roofs = firstFloor.map((wing) => {
+    const points = (wing.outline || unitRectangle).map((p) => projectFloor(locateWing(wing, p)));
+    return {
+      ...wing,
+      points,
+      bounds: boundsOf(points),
+      atriumFloor: wing.atrium?.map((p) => projectFloor(locateWing(wing, p))),
+      labelAt: projectFloor(locateWing(wing, [0.5, wing.atrium ? 0.27 : 0.48])),
+    };
+  });
+  const connectors = floorConnections.map((shape) => shape.map(projectFloor));
   const roofPoints = roofs.flatMap((roof) => roof.points);
   const floors = Object.fromEntries(Object.entries(venueLevels).map(([level, { rooms, facilities }]) => {
     const surfaces = rooms.map(({ points, ...room }) => ({ ...room, points: points.map(projectFloor) }));
@@ -227,6 +231,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
     return projectVenue(venue.x, venue.y);
   };
   let hall,
+    activeWing = null,
+    focusedWing = null,
     cells = [],
     bySpace = new Map(),
     labels = [],
@@ -253,10 +259,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let movement = null,
     travelDeadline = 0,
-    revealAt = null,
     approaching = null,
-    stagedHall = null,
-    startReveal = false;
+    stagedHall = null;
+  let opacity = 0, fadeFrom = 0, fadeTo = 0, fadeAt = 0;
   const travelTime = 280,
     revealTime = 180;
   const cutZoom = 5;
@@ -320,19 +325,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
       if (progress < 1) schedule();
       else finishTravel();
     }
-    if (startReveal && !movement) {
-      // Warm the render layer before starting the fade on a displayed frame.
-      if (!hallLayer) hallLayer = rasterizeHall();
-      revealAt = performance.now();
-      startReveal = false;
-    }
-    const opacity = startReveal
-      ? 0
-      : revealAt === null
-        ? 1
-        : Math.max(0, Math.min(1, (now - revealAt) / revealTime));
-    if (opacity < 1) schedule();
-    else revealAt = null;
+    const targetOpacity = level === '1F' && focusedWing === activeWing && !movement ? revealAmount(activeWing) : 0;
+    updateOpacity(now, targetOpacity);
     const d = Math.min(devicePixelRatio || 1, 3, Math.sqrt(12_000_000 / (width * height)));
     if (canvas.width !== Math.round(width * d) || canvas.height !== Math.round(height * d)) {
       canvas.width = Math.round(width * d);
@@ -382,10 +376,15 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
       return;
     }
     drawVenue(opacity);
+    if (opacity === 0) {
+      pins.length = 0;
+      drawFacilities();
+      return;
+    }
     ctx.save();
     ctx.globalAlpha = opacity;
     drawHallFloor();
-    const animated = movement || cameraIdleTimer || opacity < 1;
+    const animated = movement || cameraIdleTimer || opacity !== fadeTo;
     if (animated && scale * d <= 2) {
       if (!hallLayer) hallLayer = rasterizeHall();
       const [layerX, layerY] = screen([bounds[0][0], bounds[1][0]]);
@@ -416,13 +415,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
     ctx.restore();
     const cutScale = scale * hallUnit * d;
     const wideCuts = cutScale < cutZoom && overview;
-    drawOverviewCuts(wideCuts);
+    drawOverviewCuts(wideCuts, targetOpacity > 0);
     ctx.save();
     ctx.translate(ox, oy);
     ctx.transform(scale, xSlope * scale, yOffset * scale, ySlope * scale, 0, 0);
     ctx.transform(placement.a, placement.b, placement.c, placement.d, placement.e, placement.f);
     if (opacity > 0 && tableCuts.length && (!wideCuts || (!overviewLayer && overviewImage)))
-      drawCuts(cutScale >= 12, !wideCuts && !animated && !approaching);
+      drawCuts(cutScale >= 12, targetOpacity > 0 && !wideCuts && !animated && !approaching);
 
     ctx.restore();
     drawWalls();
@@ -504,7 +503,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
     return layer;
   }
 
-  function drawOverviewCuts(wide) {
+  function drawOverviewCuts(wide, allowLoad) {
     if (!overview || !tableCuts.length) return;
     if (overviewLayer) {
       if (!wide) return;
@@ -519,7 +518,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
       );
       return;
     }
-    if (approaching || overviewJob) return;
+    if (!allowLoad || approaching || overviewJob) return;
     const { file } = overview;
     if (!overviewImages.has(file)) {
       const image = new Image();
@@ -789,8 +788,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
     stopTravel();
     applyStagedHall();
     approaching = null;
-    startReveal = false;
-    revealAt = null;
+    setFocusedWing(null);
+    clearOpacity();
     pins.length = markerHits.length = 0;
     facilityIndex = null;
     onFloor(level);
@@ -1103,7 +1102,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
   function applyHall(id, geometry, area, all, visible, options) {
     measureViewport();
     if (hall !== id) {
-      const firstView = !hall;
+      const firstView = !hall, previousWing = activeWing;
       hall = id;
       cells = [];
       bySpace = new Map();
@@ -1192,12 +1191,14 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
             project(a, b),
           );
       bounds = boundsOf(perimeter);
+      if (previousWing !== wing) clearOpacity();
       if (level === '1F') {
         if (firstView) fit(venueBounds);
-        else if (approaching !== wing.key) fit(bounds, true);
-        startReveal = !firstView && !reducedMotion.matches;
+        else if (focusedWing && focusedWing !== wing) {
+          setFocusedWing(wing);
+          fit(bounds, true);
+        }
       }
-      revealAt = null;
       approaching = null;
     }
     hallLayer = null;
@@ -1252,6 +1253,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
     if (!width || !height) return;
     x ??= width / 2;
     y ??= height / 2;
+    const target = level === '1F' && factor > 1 ? roofAt(x, y) : null;
     stopTravel();
     const old = scale;
     settleCameraSoon();
@@ -1262,10 +1264,47 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
       center[0] + (x - width / 2) * (1 / old - 1 / scale),
       center[1] + (y - height / 2) * (1 / old - 1 / scale),
     ];
+    if (target && target !== focusedWing && revealAmount(target) > 0) enterWing(target, false);
+    else if (focusedWing && scale < old && revealAmount(focusedWing) === 0) closeHall();
     schedule();
   }
   function fitScale(target) {
     return 0.9 * Math.min(width / (target[0][1] - target[0][0]), height / (target[1][1] - target[1][0]));
+  }
+  function revealAmount(wing) {
+    const venueFit = fitScale(venueBounds), hallFit = fitScale(wing.bounds);
+    const start = Math.max(venueFit * 1.18, hallFit * 0.52);
+    const end = Math.max(venueFit * 1.52, hallFit * 0.89);
+    const amount = Math.max(0, Math.min(1, (scale - start) / (end - start)));
+    return reducedMotion.matches ? Number(amount > 0) : amount * amount * (3 - 2 * amount);
+  }
+  function updateOpacity(now, target) {
+    const progress = reducedMotion.matches ? 1 : Math.min(1, (now - fadeAt) / revealTime);
+    const ease = progress * progress * (3 - 2 * progress);
+    opacity = progress === 1 ? fadeTo : fadeFrom + (fadeTo - fadeFrom) * ease;
+    if (target !== fadeTo) {
+      fadeFrom = opacity;
+      fadeTo = target;
+      fadeAt = now;
+      if (reducedMotion.matches) opacity = fadeTo;
+    }
+    if (opacity !== fadeTo) schedule();
+  }
+  function clearOpacity() {
+    opacity = fadeFrom = fadeTo = 0;
+  }
+  function setFocusedWing(wing) {
+    if (focusedWing === wing) return;
+    focusedWing = wing;
+    onHallView(wing?.key || '');
+  }
+  function closeHall() {
+    approaching = null;
+    setFocusedWing(null);
+  }
+  function resetView() {
+    if (level === '1F') closeHall();
+    fit();
   }
   function atOverview() {
     return scale <= fitScale(venueBounds) * 1.15;
@@ -1291,8 +1330,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
     const c = bySpace.get(s);
     if (c && focus) {
       stopTravel();
-      revealAt = null;
-      startReveal = false;
+      setFocusedWing(activeWing);
       scale = Math.max(scale, 3 / hallUnit);
       center = point(c);
       center[1] += (height * 0.14) / scale;
@@ -1300,24 +1338,32 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
     schedule();
     return c ? { sx: screen(point(c))[0], w: width } : null;
   }
-  function enterWing(roof) {
+  function enterWing(roof, fly = true) {
     if (!roof || !activeWing) return;
     setFloor('1F');
     focusFacility(null, false);
     stagedHall = null;
-    if (roof.key === activeWing.key) {
-      onHall(roof.key);
-      approaching = null;
-      if (atOverview() && !reducedMotion.matches) {
-        startReveal = true;
-        revealAt = null;
-      }
-      fit(bounds, true);
-      return;
-    }
-    approaching = roof.key;
-    fit(boundsOf(roof.points), true);
+    setFocusedWing(roof);
+    approaching = roof === activeWing ? null : roof.key;
+    if (fly) fit(roof === activeWing ? bounds : roof.bounds, true);
     onHall(roof.key);
+  }
+
+  function roofAt(x, y, openingOnly = false) {
+    for (const roof of roofs) {
+      if (roof.closed || (openingOnly && roof === activeWing && focusedWing === roof && opacity >= 0.5)) continue;
+      const vertices = roof.points.map(screen);
+      const inside = (tapY) => {
+        let hit = false;
+        for (let i = 0, j = vertices.length - 1; i < vertices.length; j = i++) {
+          const [ax, ay] = vertices[i], [bx, by] = vertices[j];
+          if (ay > tapY !== by > tapY && x < ((bx - ax) * (tapY - ay)) / (by - ay) + ax) hit = !hit;
+        }
+        return hit;
+      };
+      if (inside(y) || ((roof !== activeWing || opacity < 1) && inside(y + roofHeight()))) return roof;
+    }
+    return null;
   }
 
   function tap(x, y) {
@@ -1332,27 +1378,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
     }
     if (facilityIndex !== null) focusFacility(null, false);
     if (level !== '1F' || !activeWing) return;
-    if (!pin)
-      for (const roof of roofs) {
-        if (roof.closed) continue;
-        const active = roof.key === activeWing.key;
-        if (active && !approaching && !atOverview()) continue;
-        const inside = (points, tapY) => {
-          const vertices = points.map(screen);
-          let hit = false;
-          for (let i = 0, j = vertices.length - 1; i < vertices.length; j = i++) {
-            const [ax, ay] = vertices[i],
-              [bx, by] = vertices[j];
-            if (ay > tapY !== by > tapY && x < ((bx - ax) * (tapY - ay)) / (by - ay) + ax) hit = !hit;
-          }
-          return hit;
-        };
-        const hit = (tapY) => inside(roof.points, tapY);
-        if (hit(y) || (!active && hit(y + roofHeight()))) {
-          enterWing(roof);
-          return;
-        }
-      }
+    const roof = !pin && roofAt(x, y, true);
+    if (roof) {
+      enterWing(roof);
+      return;
+    }
+    if (!opacity || focusedWing !== activeWing) return;
     const [venueX, venueY] = worldAt(x, y);
     const { x: a, y: b } = inversePlacement.transformPoint({ x: venueX, y: venueY });
     let cell;
@@ -1422,7 +1453,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
       center[1] += (y * 55) / scale;
       schedule();
     } else if (['+', '=', '-'].includes(e.key)) zoomBy(e.key === '-' ? 1 / 1.5 : 1.5);
-    else if (e.key === 'Home') fit();
+    else if (e.key === 'Home') resetView();
     else if (/^[1-4]$/.test(e.key) && activeWing)
       enterWing(roofs.filter((roof) => !roof.closed)[Number(e.key) - 1]);
     else return;
@@ -1436,6 +1467,6 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
     focusHall: (key) => enterWing(roofs.find((roof) => roof.key === key && !roof.closed)),
     select,
     zoomBy,
-    zoomReset: () => fit(),
+    zoomReset: resetView,
   };
 }
