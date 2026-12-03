@@ -171,7 +171,7 @@ span.acct{color:var(--mut)}
 <div id="main">
  <div id="mapv"><iframe id="map" title="Interactive hall map" src="map.html?v=14"></iframe>
   <canvas id="axon" hidden tabindex="0" aria-label="Isometric booth map. Press 1 for East 1–3, 2 for East 7, 3 for West 1–2, 4 for South 1–2, or Home for the venue. Use arrows to pan and plus or minus to zoom."></canvas>
-  <div id="map-style" role="group" aria-label="Map view"><button data-view="plan" aria-pressed="true">Plan</button><button data-view="iso" aria-pressed="false">Isometric</button><button id="table-cuts" hidden aria-pressed="false" title="Show circle cuts on the tables at close zoom">Cuts</button></div>
+  <div id="map-style" role="group" aria-label="Map view"><button data-view="plan" aria-pressed="true">Plan</button><button data-view="iso" aria-pressed="false">Isometric</button><button id="table-cuts" hidden aria-pressed="false" title="Show circle cuts on the tables">Cuts</button></div>
   <button id="sidetab" title="Show/hide circles sidebar">›</button>
   <div id="boxbar"></div>
   <div id="zoom"><button aria-label="Zoom in" onclick="activeCamera().zoomBy(1.5)">+</button><button aria-label="Zoom out" onclick="activeCamera().zoomBy(1/1.5)">−</button><button onclick="activeCamera().zoomReset()" title="Fit">⤢</button></div>
@@ -180,7 +180,7 @@ span.acct{color:var(--mut)}
  <div id="list"></div>
  <div id="circles"></div>
 </div>
-<script src="isometric.js?v=11"></script>
+<script src="isometric.js?v=12"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {
@@ -237,7 +237,6 @@ $('#table-cuts').onclick = () => {
   saveLS('c109_table_cuts_v1', tableCuts);
   $('#table-cuts').setAttribute('aria-pressed', tableCuts);
   drawMap(false);
-  if (tableCuts) isoMap.zoomForCuts();
 };
 applyView();
 $('#en').textContent = st.en ? 'EN' : 'JA';
@@ -869,6 +868,7 @@ function drawMap(updateList = true) {
       genre: space => atBooth(st.lid, space)?.g,
       english: st.en,
       cut: tableCuts && ((space, sharp) => cutSprite(st.day, space, true, sharp)),
+      overview: tableCuts && catalog?.overviews?.[st.lid],
     });
   } else {
     drawPlan(w, p, hallAll, rows);
@@ -1835,7 +1835,7 @@ async function load() {
   $('#hdr').inert = true;
   try {
     const [manifest, pins, fix, assign] = await Promise.all([
-      jsonFile('catalog/index.json', true), jsonFile('data/pinmaps.json'),
+      jsonFile('catalog/index.json?v=2', true), jsonFile('data/pinmaps.json'),
       jsonFile('data/pin_fix.json'), jsonFile('data/assignments.json').catch(() => ({})),
     ]);
     const d2 = pins['d2-s12'];
