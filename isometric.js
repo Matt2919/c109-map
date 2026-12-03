@@ -346,7 +346,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       else finishTravel();
     }
     const targetOpacity = level === '1F' && focusedWing === activeWing ? revealAmount(activeWing) : 0;
-    updateOpacity(now, targetOpacity);
+    updateOpacity(now, targetOpacity, level === '1F' && focusedWing === activeWing);
     const d =Math.min(devicePixelRatio || 1, 3, Math.sqrt(12_000_000 / (width * height)));
     if (canvas.width !== Math.round(width * d) || canvas.height !== Math.round(height * d)) {
       canvas.width = Math.round(width * d);
@@ -455,6 +455,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     ctx.restore();
     drawWalls();
     drawLandmarks();
+    drawActiveRoof();
     for (const booth of visited) {
       const [x, y] = screen(point(booth));
       ctx.fillStyle = '#112e54';
@@ -734,6 +735,21 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     face('#a0573a', [[3, 2, 0], [3, -2, 0], [3, -2, 2.4], [3, 2, 2.4]]);
     face('#f0d9c9', [[-3, -2, 2.4], [3, -2, 2.4], [3, 2, 2.4], [-3, 2, 2.4]]);
   }
+  function drawRoof(roof, rise = roofHeight()) {
+    const elevated = roof.points.map(screen).map(([x, y]) => [x, y - rise]);
+    drawEdges(roof.points, rise, '#192a71', undefined, true);
+    polygon(elevated, roof.color, approaching === roof.key ? '#e5fa70' : '#aac2e7');
+    drawHallName(roof, '#f8faff', rise);
+  }
+  function drawActiveRoof() {
+    if (opacity >= 1 || !activeWing) return;
+    const roof = roofs.find((r) => r.key === activeWing.key);
+    if (!roof) return;
+    ctx.save();
+    ctx.globalAlpha = 1 - opacity;
+    drawRoof(roof);
+    ctx.restore();
+  }
   function drawVenue(opacity) {
     const rise = roofHeight();
     drawVenueRooms();
@@ -746,16 +762,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       );
     }
     for (const roof of roofs) {
-      const active = roof.key === activeWing.key;
-      if (active && opacity === 1) continue;
-      ctx.save();
-      if (active) ctx.globalAlpha = 1 - opacity;
-      const base = roof.points.map(screen);
-      const elevated = base.map(([x, y]) => [x, y - rise]);
-      drawEdges(roof.points, rise, '#192a71', undefined, true);
-      polygon(elevated, roof.color, approaching === roof.key ? '#e5fa70' : '#aac2e7');
-      drawHallName(roof, '#f8faff', rise);
-      ctx.restore();
+      // The open hall's roof is drawn over its interior after everything else (drawActiveRoof), so the two cross-fade.
+      if (opacity > 0 && activeWing && roof.key === activeWing.key) continue;
+      drawRoof(roof, rise);
     }
     if (scale >= fitScale(venueBounds) * 1.25) {
       for (const [x, y, text] of concourseLabels) {
@@ -1663,7 +1672,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const fit = fitScale(floors[level].bounds);
     const max = level === '1F' ? 28 / hallUnit : fit * 10;
     const goal = Math.max(fit * 0.55, Math.min(max, from * factor));
-    if (target && target !== focusedWing && !movement && revealAmount(target, goal) > 0) enterWing(target, false);
+    if (target && target !== focusedWing && !movement && revealAmount(target, goal) > 0.02) enterWing(target, false);
     const closing = !target && focusedWing && goal < from && revealAmount(focusedWing, goal) === 0;
     if (smooth && !reducedMotion.matches) zoomGoal = { scale: goal, x, y, closing };
     else {
@@ -1682,13 +1691,14 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const amount = Math.max(0, Math.min(1, (at - start) / (end - start)));
     return reducedMotion.matches ? Number(amount > 0) : amount * amount * (3 - 2 * amount);
   }
-  function updateOpacity(now, target) {
-    // Slew toward the target at a fixed rate: the target already follows the eased zoom, so nothing restarts or pops.
+  // While the open hall is the one in focus it fades by zoom alone, exactly like the floors above: a smoothstep of the
+  // (already eased) scale with no timer of its own. Only a change of hall slews, so it never pops.
+  function updateOpacity(now, target, byZoom) {
     const gap = now - fadeAt;
     const step = reducedMotion.matches ? 1 : (!fadeAt || gap > 100 ? 16 : gap) / revealTime;
     fadeAt = now;
     fadeTo = target;
-    opacity += Math.max(-step, Math.min(step, target - opacity));
+    opacity = byZoom ? target : opacity + Math.max(-step, Math.min(step, target - opacity));
     if (opacity !== target) schedule();
   }
   function clearOpacity() {
