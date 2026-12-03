@@ -656,10 +656,26 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
     const labels = [];
     for (const { points, label } of surfaces) {
       if (!label) continue;
-      const [x, y] = screen(points.reduce(([x, y], p) => [x + p[0] / points.length, y + p[1] / points.length], [0, 0]));
-      if (labels.some(([a, b, text]) => Math.abs(y - b) < 15 && Math.abs(x - a) < (text.length + label.length) * 3)) continue;
-      mapText(label, [x, y - rise], '#f7faff', 11);
-      labels.push([x, y, label]);
+      const [x, baseY] = screen(points.reduce(([x, y], p) => [x + p[0] / points.length, y + p[1] / points.length], [0, 0]));
+      if (x < 0 || x > width || baseY < 0 || baseY > height) continue;
+      const anchor = baseY - rise;
+      ctx.font = '700 11px system-ui, sans-serif';
+      const half = ctx.measureText(label).width / 2 + 3;
+      const cx = Math.max(half, Math.min(width - half, x));
+      const y = [0, -16, 16, -32, 32].map(offset => anchor + offset).find(candidate =>
+        candidate >= 13 && candidate <= height - 4 && !labels.some(other =>
+          Math.abs(candidate - other.y) < 14 && Math.abs(cx - other.x) < half + other.half));
+      if (y === undefined) continue;
+      if (y !== anchor) {
+        ctx.strokeStyle = '#95addd';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, anchor);
+        ctx.lineTo(cx, y - (y > anchor ? 10 : -3));
+        ctx.stroke();
+      }
+      mapText(label, [cx, y], '#f7faff', 11);
+      labels.push({ x: cx, y, half });
     }
   }
 
