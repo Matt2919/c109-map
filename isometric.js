@@ -1752,8 +1752,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         continue;
       }
       const rise = room.kind === 'plaza' ? Math.max(2, floorUnit() * 0.03) : full;
-      drawEdges(room.points, rise, '#253867', undefined, true);
-      polygon(room.points.map(screen).map(([x, y]) => [x, y - rise]), palette[room.kind], '#b3c7e9');
+      // on 2F the Entrance and Event Plazas are the same outdoor deck as the walkway from the station
+      const deck = level === '2F' && room.kind === 'court';
+      drawEdges(room.points, rise, deck ? DECK.side : '#253867', undefined, true);
+      polygon(room.points.map(screen).map(([x, y]) => [x, y - rise]), deck ? DECK.top : palette[room.kind], deck ? DECK.edge : '#b3c7e9');
     }
     const rise = full;
     const labels = [];
@@ -1840,7 +1842,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       return { type, index, x, y, distance: Math.hypot(x - width / 2, y - height / 2) };
     }).filter(({ x, y }) => x >= 12 && x <= width - 12 && y >= 18 && y <= height - 8);
     // Keep the selected marker, then favor the sites closest to the camera.
-    markers.sort((a, b) => Number(b.index === facilityIndex) - Number(a.index === facilityIndex) || a.distance - b.distance);
+    // ...and the main entrance before other chips, since every walking route passes through it
+    const main = (m) => Number(venueLevels[level].facilities[m.index][5]?.startsWith('Main') === true);
+    markers.sort((a, b) => Number(b.index === facilityIndex) - Number(a.index === facilityIndex) || main(b) - main(a) || a.distance - b.distance);
     const baseUnit = transportUnit();
     for (const { type, x, y, index } of markers) {
       const current = index === facilityIndex;
@@ -1858,7 +1862,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       } else if (outdoorBig) frameFacilities.models.push({ type, x, y, unit: unit * 1.3 });
       const rise = transport ? unit * (type === 'elevator' ? 4.5 : 2.8) : outdoorBig ? unit * 7 : 0;
       const top = y - 16 - rise;
-      const half = Math.max(13, transport ? unit * 3.6 : 0);
+      const half = Math.max(13, w / 2 + 2, transport ? unit * 3.6 : 0);
       const bottom = y + (transport ? unit * 1.25 : 0);
       if (top < 0 || markerHits.some(m => Math.abs(x - m.x) < half + m.half && top < m.bottom + 3 && bottom > m.top - 3)) {
         // hidden by decluttering: fades out instead of vanishing
