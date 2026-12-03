@@ -768,38 +768,70 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }
     if (floorElevation[level] >= floorElevation['6F']) drawTowerPyramids(level === '6F' ? 1 : stackInfo.get('6F')?.alpha ?? 0);
   }
-  // A shaft or ramp from each drawn stair, escalator and elevator up or down to the floors it serves.
+  // Elevators become glass shafts with a cab at every floor they serve; escalators and stairs become inclined boxes
+  // with treads, side trusses and handrails, ending on a landing pad on the destination floor. Sizes follow the
+  // floor spacing, so they stay locked to the map.
   function drawStackLinks() {
+    const unit = floorUnit(), w = Math.max(2.6, unit * 0.05);
+    const iso = (x, y, u, v, z) => [x + w * (u + yOffset * v), y + w * (xSlope * u + ySlope * v) - z];
+    const quad = (points, fill, edge) => polygon(points, fill, edge);
     for (const { type, x, y, connects } of transportLinks) {
-      for (const name of connects || []) {
-        const info = stackInfo.get(name);
-        if (!info || info.alpha <= 0.05) continue;
-        const ex = type === 'elevator' ? x : x + Math.abs(info.dy) * 0.45, ey = y + info.dy;
-        ctx.save();
-        ctx.globalAlpha = info.alpha;
-        ctx.lineCap = 'round';
-        const band = (width, color, dash) => {
-          ctx.beginPath();
-          ctx.setLineDash(dash);
-          ctx.moveTo(x, y);
-          ctx.lineTo(ex, ey);
-          ctx.lineWidth = width;
-          ctx.strokeStyle = color;
-          ctx.stroke();
-        };
-        band(type === 'elevator' ? 7 : 6, '#1b2a6b', []);
-        band(type === 'elevator' ? 4.5 : 4, type === 'elevator' ? '#bff3ff' : '#ffe27a', type === 'elevator' ? [] : [5, 4]);
-        ctx.setLineDash([]);
-        ctx.beginPath();
-        ctx.arc(ex, ey, 4.5, 0, 2 * Math.PI);
-        ctx.fillStyle = '#1b2a6b';
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(ex, ey, 2.8, 0, 2 * Math.PI);
-        ctx.fillStyle = type === 'elevator' ? '#bff3ff' : '#ffe27a';
-        ctx.fill();
-        ctx.restore();
+      const served = (connects || []).map((name) => stackInfo.get(name)).filter((info) => info && info.alpha > 0.05);
+      if (!served.length) continue;
+      const alpha = Math.max(...served.map((info) => info.alpha));
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      if (type === 'elevator') {
+        const levels = [0, ...served.map((info) => -info.dy)];
+        const top = Math.max(...levels), bottom = Math.min(...levels);
+        const face = (u0, v0, u1, v1, fill) =>
+          quad([iso(x, y, u0, v0, bottom), iso(x, y, u1, v1, bottom), iso(x, y, u1, v1, top), iso(x, y, u0, v0, top)], fill, '#e6f6ff');
+        face(-1, -1, 1, -1, '#7fc4e655');
+        face(-1, -1, -1, 1, '#7fc4e655');
+        for (const z of levels) {
+          // landing pad and cab at each floor served
+          quad([iso(x, y, -1.6, -1.6, z), iso(x, y, 1.6, -1.6, z), iso(x, y, 1.6, 1.6, z), iso(x, y, -1.6, 1.6, z)], '#24366f', '#bfe3ff');
+          quad([iso(x, y, -0.7, 0.7, z), iso(x, y, 0.7, 0.7, z), iso(x, y, 0.7, 0.7, z + w * 2.2), iso(x, y, -0.7, 0.7, z + w * 2.2)], '#f4fbff', '#33508f');
+          quad([iso(x, y, 0.7, 0.7, z), iso(x, y, 0.7, -0.7, z), iso(x, y, 0.7, -0.7, z + w * 2.2), iso(x, y, 0.7, 0.7, z + w * 2.2)], '#9bc2e2', '#33508f');
+          quad([iso(x, y, -0.7, -0.7, z + w * 2.2), iso(x, y, 0.7, -0.7, z + w * 2.2), iso(x, y, 0.7, 0.7, z + w * 2.2), iso(x, y, -0.7, 0.7, z + w * 2.2)], '#e4f4ff', '#33508f');
+        }
+        face(-1, 1, 1, 1, '#a8dcf733');
+        face(1, -1, 1, 1, '#a8dcf733');
+        quad([iso(x, y, -1, -1, top), iso(x, y, 1, -1, top), iso(x, y, 1, 1, top), iso(x, y, -1, 1, top)], '#d6f2ff99', '#ffffff');
+      } else {
+        for (const info of served) {
+          const ex = x + Math.abs(info.dy) * 0.45, ey = y + info.dy;
+          const dx = ex - x, dy = ey - y, length = Math.hypot(dx, dy) || 1;
+          // The ramp's width runs along the map's depth axis.
+          const o = [w * 1.25 * yOffset, w * 1.25 * ySlope];
+          const at = (t, side, lift = 0) => [x + dx * t + o[0] * side, y + dy * t + o[1] * side - lift];
+          const thickness = Math.max(2.5, w * 0.9);
+          // truss side facing the viewer, then the tread surface
+          quad([at(0, 1), at(1, 1), [...at(1, 1)].map((v, i) => (i ? v + thickness : v)), [...at(0, 1)].map((v, i) => (i ? v + thickness : v))], '#2b3a78', '#5f74c4');
+          quad([at(0, 1), at(1, 1), at(1, -1), at(0, -1)], type === 'stairs' ? '#b8c6f0' : '#4f5f9a', '#e0e8ff');
+          const steps = Math.max(5, Math.round(length / (type === 'stairs' ? 7 : 4)));
+          for (let i = 1; i < steps; i++) {
+            const t = i / steps;
+            ctx.beginPath();
+            ctx.moveTo(...at(t, 1));
+            ctx.lineTo(...at(t, -1));
+            ctx.strokeStyle = type === 'stairs' ? (i % 2 ? '#6f82c8' : '#e8eeff') : '#a9b6e8';
+            ctx.lineWidth = type === 'stairs' ? Math.max(1.4, w * 0.5) : 1;
+            ctx.stroke();
+          }
+          // handrails
+          for (const side of [-1, 1]) {
+            ctx.beginPath();
+            ctx.moveTo(...at(0, side, w * 1.1));
+            ctx.lineTo(...at(1, side, w * 1.1));
+            ctx.strokeStyle = type === 'stairs' ? '#ffe9a6' : '#ffe27a';
+            ctx.lineWidth = Math.max(1.2, w * 0.35);
+            ctx.stroke();
+          }
+          quad([iso(ex, ey, -1.6, -1.6, 0), iso(ex, ey, 1.6, -1.6, 0), iso(ex, ey, 1.6, 1.6, 0), iso(ex, ey, -1.6, 1.6, 0)], '#24366f', '#ffe27a');
+        }
       }
+      ctx.restore();
     }
   }
   // The Conference Tower: four inverted glass-and-titanium pyramids carry the 6F plate over the 2F entrance plaza.
