@@ -452,6 +452,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (level === 'OUT') {
       layoutFacilities();
       drawOutdoor();
+      drawRoute();
       drawFacilityChips();
       return;
     }
@@ -469,6 +470,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     drawIndoor();
     if (opacity === 0) {
       pins.length = 0;
+      drawRoute();
       drawFacilityChips();
       drawFloorsAbove();
       drawStackLinks();
@@ -578,6 +580,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       }
     }
     ctx.restore();
+    drawRoute();
     drawFacilityChips();
     drawFloorsAbove();
     drawStackLinks();
@@ -778,6 +781,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   // bay, parks, roads, walkways and raised decks, the Yurikamome guideway and stations, neighbouring buildings and
   // street trees. The halls themselves are the schematic halls; their heights are approximate.
   const metreUp = (m) => m * 4.6 * scale; // screen pixels per metre, upright
+  const hallMetres = { e123: 22, e456: 22, e7: 22, e8: 15, w12: 35, s12: 30 };
+  // the Conference Tower's footprint as OpenStreetMap maps it (about 100 m square), not the larger 6F plan plate
+  const TOWER_RECT = [713, 424, 106, 104];
+  const TOWER_RECT_POINTS = [[713, 424], [819, 424], [819, 528], [713, 528]];
   const layerMetres = { 1: 7, 2: 10, 3: 13, 4: 15 };
   let siteCache = null;
   function sitePaths() {
@@ -815,6 +822,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       } else if (layer === 0) lineTo(pts, isSteps ? steps : walks);
       else lineTo(pts, underWalks);
     }
+    // the venue's own 2F decks outside: the Entrance Plaza (under the Conference Tower) and the Event Plaza
+    for (const room of venueLevels['2F'].rooms) if (room.kind === 'court') raised.push([layerMetres[1], 'plaza', room.points]);
     for (const [kind, layer, pts] of venueSite.rails) {
       if (kind === 't') lineTo(pts, tunnel);
       else if (layer > 0) {
@@ -823,10 +832,34 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       }
       else lineTo(pts, depot);
     }
+    const buildings = venueSite.buildings.map(([h, pts, name]) => ({ h, pts: P(pts), name }));
+    // Shadows, built once: the shift for a height is the same in projected units at every zoom.
+    const shadows = { buildings: new Path2D(), venue: new Path2D(), decks: new Path2D(), lines: new Map() };
+    for (const b of buildings) addPrismShadow(shadows.buildings, b.pts, 0, b.h);
+    for (const [x, y] of venueSite.trees) {
+      const [px, py] = projectFloor([x, y]), [sx, sy] = shadowShift(4);
+      shadows.buildings.moveTo(px + sx + 13, py + sy);
+      shadows.buildings.ellipse(px + sx, py + sy, 13, 8, 0, 0, 2 * Math.PI);
+    }
+    for (const roof of roofs) addPrismShadow(shadows.venue, roof.points, 0, hallMetres[roof.key] ?? 22);
+    addPrismShadow(shadows.venue, P(TOWER_RECT_POINTS), 10, 58);
+    for (const [m, kind, pts] of raised) {
+      const [sx, sy] = shadowShift(m), q = P(pts).map(([x, y]) => [x + sx, y + sy]);
+      if (kind === 'plaza') {
+        addShadowRing(shadows.decks, q);
+        continue;
+      }
+      const w = raisedWidth(kind);
+      if (!shadows.lines.has(w)) shadows.lines.set(w, new Path2D());
+      const path = shadows.lines.get(w);
+      path.moveTo(...q[0]);
+      for (const p of q.slice(1)) path.lineTo(...p);
+    }
     siteCache = {
       water, parks, plazas, walks, steps, depot, tunnel, roads, raised, deckWalks, deckPlazas, guideway, underRoads, underWalks,
       indoor: venueSite.indoor || {},
-      buildings: venueSite.buildings.map(([h, pts, name]) => ({ h, pts: P(pts), name })),
+      buildings,
+      shadows,
       trees: venueSite.trees,
       art: venueSite.points.filter((p) => p[0] === 'art'),
       stationEntrances: venueSite.points.filter((p) => p[0] === 'station-entrance'),
@@ -834,6 +867,46 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     return siteCache;
   }
   const ROAD_WIDTH = [27, 37, 53, 75, 107]; // projected units: service, minor, tertiary, primary/secondary, trunk/motorway
+  const raisedWidth = (kind) => (kind === 'yurikamome' || kind === 'depot-raised' ? 48 : kind.startsWith('road') ? ROAD_WIDTH[Number(kind.slice(4)) - 1] : 26);
+  // Shadows fall down and to the right of whatever stands up: per metre of height, this many metres across.
+  const SUN = [1.1, 0.18];
+  const shadowShift = (m) => [SUN[0] * m * 4.6, SUN[1] * m * 4.6];
+  const SHADOW = 'rgba(5, 10, 46, 0.42)';
+  // Every ring goes in with the same winding, so one nonzero fill paints overlapping shadows only once.
+  function addShadowRing(path, ring) {
+    let area = 0;
+    for (let i = 0; i < ring.length; i++) {
+      const [ax, ay] = ring[i], [bx, by] = ring[(i + 1) % ring.length];
+      area += ax * by - bx * ay;
+    }
+    if (Math.abs(area) < 1e-6) return;
+    const q = area < 0 ? [...ring].reverse() : ring;
+    path.moveTo(...q[0]);
+    for (const p of q.slice(1)) path.lineTo(...p);
+    path.closePath();
+  }
+  // The shadow of an upright prism standing from m0 to m1 metres: both ends' outlines and the band between them.
+  function addPrismShadow(path, ring, m0, m1) {
+    const [ax, ay] = shadowShift(m0), [bx, by] = shadowShift(m1);
+    const low = ring.map(([x, y]) => [x + ax, y + ay]), high = ring.map(([x, y]) => [x + bx, y + by]);
+    addShadowRing(path, low);
+    addShadowRing(path, high);
+    for (let i = 0; i < ring.length; i++) {
+      const j = (i + 1) % ring.length;
+      addShadowRing(path, [low[i], low[j], high[j], high[i]]);
+    }
+  }
+  function fillShadows(shadows, parts) {
+    ctx.fillStyle = SHADOW;
+    for (const part of parts) ctx.fill(shadows[part]);
+    if (!parts.includes('decks')) return;
+    ctx.strokeStyle = SHADOW;
+    ctx.lineCap = ctx.lineJoin = 'round';
+    for (const [w, path] of shadows.lines) {
+      ctx.lineWidth = w;
+      ctx.stroke(path);
+    }
+  }
   function withGround(draw, dy = 0) {
     const [ox, oy] = screen([0, 0]);
     ctx.save();
@@ -847,24 +920,26 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     ctx.fill(site.water);
     ctx.fillStyle = '#2f7a5a';
     ctx.fill(site.parks);
-    ctx.fillStyle = '#6f86b8';
+    ctx.fillStyle = '#3c5aa3';
     ctx.fill(site.plazas);
     ctx.lineCap = ctx.lineJoin = 'round';
+    // roads: dark asphalt with a faint kerb, so they read as roads and not as walkways
     for (let c = 0; c < 5; c++) {
-      ctx.strokeStyle = '#1a2a6a';
-      ctx.lineWidth = ROAD_WIDTH[c] + 10;
+      ctx.strokeStyle = '#5a6fae';
+      ctx.lineWidth = ROAD_WIDTH[c] + 6;
       ctx.stroke(site.roads[c]);
     }
     for (let c = 0; c < 5; c++) {
-      ctx.strokeStyle = c >= 3 ? '#56607e' : '#4b5675';
+      ctx.strokeStyle = c >= 3 ? '#2c3463' : '#313a6b';
       ctx.lineWidth = ROAD_WIDTH[c];
       ctx.stroke(site.roads[c]);
     }
-    ctx.strokeStyle = '#a9b8dc';
-    ctx.lineWidth = 14;
+    // street-level footpaths: thin and quiet; the raised decks and the route are what stand out
+    ctx.strokeStyle = '#7286c0';
+    ctx.lineWidth = 8;
     ctx.stroke(site.walks);
     ctx.setLineDash([6, 6]);
-    ctx.strokeStyle = '#d4ddf5';
+    ctx.strokeStyle = '#9eb0e0';
     ctx.stroke(site.steps);
     ctx.setLineDash([30, 22]);
     ctx.strokeStyle = '#ffffff55';
@@ -899,9 +974,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (wide <= 0.01) return;
     ctx.save();
     ctx.globalAlpha = wide * (level === '1F' ? 0.95 : 0.6);
+    withGround(() => fillShadows(site.shadows, ['buildings']), dy);
     const mean = (pts) => pts.reduce((sum, p) => sum + p[1], 0) / pts.length;
     const things = [
-      ...site.buildings.map((b) => ({ y: mean(b.pts.map(screen)), draw: () => slab(b.pts.map(screen), dy - metreUp(b.h), metreUp(b.h), '#8796c4', '#3a4f8f', '#c3cdec', '#5f74b8') })),
+      ...site.buildings.map((b) => ({ y: mean(b.pts.map(screen)), draw: () => slab(b.pts.map(screen), dy - metreUp(b.h), metreUp(b.h), NEIGHBOUR.top, NEIGHBOUR.left, NEIGHBOUR.edge, NEIGHBOUR.right) })),
       ...site.trees.map((t) => ({ y: ground(t)[1], draw: () => drawTree(t, dy) })),
     ].filter((item) => item.y + dy > -100 && item.y + dy < height + 200);
     for (const item of things.sort((a, b) => a.y - b.y)) item.draw();
@@ -915,19 +991,22 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (level === '2F') {
       withGround(() => {
         ctx.lineCap = ctx.lineJoin = 'round';
-        ctx.fillStyle = '#7f95c7';
+        ctx.fillStyle = DECK.top;
         ctx.fill(site.deckPlazas);
-        ctx.strokeStyle = '#2b3d86';
+        ctx.strokeStyle = DECK.side;
         ctx.lineWidth = 34;
         ctx.stroke(site.deckWalks);
-        ctx.strokeStyle = '#a9bbe6';
-        ctx.lineWidth = 24;
+        ctx.strokeStyle = DECK.top;
+        ctx.lineWidth = 26;
         ctx.stroke(site.deckWalks);
-        ctx.strokeStyle = '#26356f';
+        ctx.strokeStyle = GUIDEWAY.side;
         ctx.lineWidth = 56;
         ctx.stroke(site.guideway);
-        ctx.strokeStyle = '#c9d3ee';
+        ctx.strokeStyle = GUIDEWAY.top;
         ctx.lineWidth = 46;
+        ctx.stroke(site.guideway);
+        ctx.strokeStyle = GUIDEWAY.rail;
+        ctx.lineWidth = 5;
         ctx.stroke(site.guideway);
       });
       const labels = smooth((scale / fitScale(floors[level].bounds) - 1) / 0.4);
@@ -1000,12 +1079,16 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const site = sitePaths();
     drawVenueRooms(); // the ground
     if (!site) return;
-    withGround(() => drawSiteGround(site));
+    withGround(() => {
+      drawSiteGround(site);
+      fillShadows(site.shadows, ['buildings', 'venue', 'decks']);
+    });
     const mean = (points) => points.reduce((sum, p) => sum + p[1], 0) / points.length;
     const fadeIn = smooth((scale / fitScale(floors.OUT.bounds) - 0.9) / 0.4);
+    // neighbours' names wait until you are closer than the venue's own labels
+    const nameFade = smooth((scale / fitScale(floors.OUT.bounds) - 1.6) / 0.5);
     // Everything that stands up is drawn back to front by its position on the map.
     const items = [];
-    const hallMetres = { e123: 22, e456: 22, e7: 22, e8: 15, w12: 35, s12: 30 };
     for (const roof of roofs) {
       items.push({
         y: mean(roof.points.map(screen)),
@@ -1026,7 +1109,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       });
     }
     // the tower sorts by its front corner, so the entrances beneath it draw first
-    items.push({ y: Math.max(...[[713, 424], [819, 424], [819, 528], [713, 528]].map((p) => ground(p)[1])), draw: drawTowerOutdoor });
+    items.push({ y: Math.max(...TOWER_RECT_POINTS.map((p) => ground(p)[1])), draw: drawTowerOutdoor });
     for (const model of frameFacilities.models) items.push({ y: model.y, draw: () => drawFacilityModel(model) });
     items.push({
       y: mean(connectors[0].map(screen)),
@@ -1049,13 +1132,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         y: mean(b.pts.map(screen)),
         draw: () => {
           const h = metreUp(b.h);
-          drawEdges(b.pts, h, '#3a4f8f', '#5f74b8', true);
-          polygon(b.pts.map(screen).map(([x, y]) => [x, y - h]), '#8796c4', '#c3cdec');
-          if (b.name && fadeIn > 0.01) {
+          drawEdges(b.pts, h, NEIGHBOUR.left, NEIGHBOUR.right, true);
+          polygon(b.pts.map(screen).map(([x, y]) => [x, y - h]), NEIGHBOUR.top, NEIGHBOUR.edge);
+          if (b.name && nameFade > 0.01) {
             const c = b.pts.map(screen).reduce((sum, p) => [sum[0] + p[0] / b.pts.length, sum[1] + p[1] / b.pts.length], [0, 0]);
             ctx.save();
-            ctx.globalAlpha *= fadeIn;
-            mapText(b.name, [c[0], c[1] - h - 6], '#eef2ff', 9);
+            ctx.globalAlpha *= nameFade * 0.85;
+            mapText(b.name, [c[0], c[1] - h - 6], '#c3cbe4', 9);
             ctx.restore();
           }
         },
@@ -1091,13 +1174,20 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }
     ctx.restore();
   }
+  // Three systems that must not look alike: pedestrian decks (warm stone), the Yurikamome guideway (grey concrete
+  // with rails) and raised roads (asphalt).
+  const DECK = { top: '#e6d3a3', side: '#8a7550', edge: '#fff1cc', pillar: '#a8956b' };
+  const GUIDEWAY = { top: '#aeb6c8', side: '#4b5574', rail: '#6f7894', pillar: '#7b86a6' };
+  const RAISED_ROAD = { top: '#353e6e', side: '#1f2752', pillar: '#566199' };
+  // Neighbouring buildings stay quiet so the venue stands out.
+  const NEIGHBOUR = { top: '#6f799e', left: '#394265', right: '#4b5578', edge: '#8f98b8' };
   // A raised deck, bridge or the Yurikamome guideway, on pillars, at its height in metres.
   function drawRaised(m, kind, pts) {
     const lift = metreUp(m);
     const guideway = kind === 'yurikamome' || kind === 'depot-raised';
     if (guideway || kind === 'walk') {
       // pillars every ~40 m along the line
-      ctx.strokeStyle = guideway ? '#7d8fc8' : '#8ea0d0';
+      ctx.strokeStyle = guideway ? GUIDEWAY.pillar : DECK.pillar;
       ctx.lineWidth = Math.max(1.5, scale * (guideway ? 9 : 6));
       ctx.beginPath();
       let carry = 0;
@@ -1116,7 +1206,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const [ox, oy] = screen([0, 0]);
     ctx.save();
     ctx.lineCap = ctx.lineJoin = 'round';
-    const width = guideway ? 48 : kind === 'plaza' ? 0 : kind.startsWith('road') ? ROAD_WIDTH[Number(kind.slice(4)) - 1] : 22;
+    const width = kind === 'plaza' ? 0 : raisedWidth(kind);
+    const look = guideway ? GUIDEWAY : kind.startsWith('road') ? RAISED_ROAD : DECK;
     const path = new Path2D(), q = pts.map(projectFloor);
     path.moveTo(...q[0]);
     for (const p of q.slice(1)) path.lineTo(...p);
@@ -1125,10 +1216,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     ctx.translate(ox, oy - lift + metreUp(1.2));
     ctx.scale(scale, scale);
     if (kind === 'plaza') {
-      ctx.fillStyle = '#3c4f8f';
+      ctx.fillStyle = look.side;
       ctx.fill(path);
     } else {
-      ctx.strokeStyle = '#3c4f8f';
+      ctx.strokeStyle = look.side;
       ctx.lineWidth = width + 8;
       ctx.stroke(path);
     }
@@ -1138,16 +1229,26 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     ctx.scale(scale, scale);
     ctx.lineCap = ctx.lineJoin = 'round';
     if (kind === 'plaza') {
-      ctx.fillStyle = '#a9bedb';
+      ctx.fillStyle = look.top;
       ctx.fill(path);
+      ctx.strokeStyle = look.edge;
+      ctx.lineWidth = 3;
+      ctx.stroke(path);
     } else {
-      ctx.strokeStyle = guideway ? '#c9d3ee' : kind.startsWith('road') ? '#6a7596' : '#b8c8e8';
+      ctx.strokeStyle = look.top;
       ctx.lineWidth = width;
       ctx.stroke(path);
       if (guideway) {
-        ctx.strokeStyle = '#8e9cc6';
-        ctx.lineWidth = 6;
-        ctx.stroke(path);
+        // the two running tracks
+        ctx.strokeStyle = look.rail;
+        ctx.lineWidth = 5;
+        ctx.setLineDash([]);
+        for (const side of [-1, 1]) {
+          ctx.save();
+          ctx.translate(side * 9, side * 2);
+          ctx.stroke(path);
+          ctx.restore();
+        }
       }
     }
     ctx.restore();
@@ -1175,8 +1276,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const [sx, sy] = ground([x, y]);
       return [sx, sy - metreUp(m)];
     };
-    // the tower's footprint as OpenStreetMap maps it (about 100 m square), not the larger 6F plan plate
-    const [tx, ty, tw, th] = [713, 424, 106, 104];
+    const [tx, ty, tw, th] = TOWER_RECT;
     const cells = [];
     for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) cells.push([tx + (i * tw) / 2, ty + (j * th) / 2, tw / 2, th / 2]);
     const frusta = cells.map(([x, y, w, h]) => {
@@ -1326,6 +1426,18 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   function drawVenue(opacity) {
     const rise = roofHeight();
     drawVenueRooms();
+    // the hall boxes' shadows on the ground (their height here is the map's, not metres)
+    const shade = new Path2D(), [sx, sy] = [SUN[0] * rise, SUN[1] * rise];
+    for (const roof of roofs) {
+      const ring = roof.points.map(screen), high = ring.map(([x, y]) => [x + sx, y + sy]);
+      addShadowRing(shade, high);
+      for (let i = 0; i < ring.length; i++) {
+        const j = (i + 1) % ring.length;
+        addShadowRing(shade, [ring[i], ring[j], high[j], high[i]]);
+      }
+    }
+    ctx.fillStyle = SHADOW;
+    ctx.fill(shade);
     for (const link of connectors) {
       polygon(link.map(screen), '#28396f');
       polygon(
@@ -1734,8 +1846,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const current = index === facilityIndex;
       const unit = current ? Math.max(5, baseUnit * 1.25) : baseUnit;
       const transport = type === 'stairs' || type === 'escalator' || type === 'elevator';
-      const [, icon, color] = venueFacilityTypes[type];
-      const w = icon.length === 3 ? 26 : 22;
+      const [, symbol, color] = venueFacilityTypes[type];
+      // an entrance says where it leads ("East 7–8", "Main Gate"); other chips show their symbol
+      const icon = venueLevels[level].facilities[index][5] || symbol;
+      ctx.font = '700 9px system-ui, sans-serif';
+      const w = icon === symbol ? (icon.length === 3 ? 26 : 22) : Math.ceil(ctx.measureText(icon).width) + 10;
       const outdoorBig = level === 'OUT' && type === 'entry';
       if (transport) {
         transportLinks.push({ type, x, y, connects: venueLevels[level].facilities[index][4] });
@@ -1794,7 +1909,144 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   function drawFacilities() {
     layoutFacilities();
     for (const model of frameFacilities.models) drawFacilityModel(model);
+    drawRoute();
     drawFacilityChips();
+  }
+  // A walking route (venueRoutes in venue.js): a station's legs, then a hall's legs. Each leg lies on its floor: in a
+  // floor view the legs on that floor are bold and the others faint at their own floor's height; outside, street legs
+  // are on the ground, deck and 2F legs at deck height, and legs inside a building are dashed.
+  let route = null;
+  const routeMetres = { '1F': 0, '2F': 7 };
+  const GRID_PER_METRE = 1.0736; // the OpenStreetMap fit's scale (tools/osm_site.mjs)
+  function buildRoute(fromKey, toKey) {
+    const from = venueRoutes.from[fromKey], to = venueRoutes.to[toKey];
+    if (!from || !to) return null;
+    const legs = [...from.legs, ...to.legs];
+    let length = 0;
+    for (const leg of legs) for (let i = 1; i < leg.points.length; i++) length += Math.hypot(leg.points[i][0] - leg.points[i - 1][0], leg.points[i][1] - leg.points[i - 1][1]);
+    const metres = Math.round(length / GRID_PER_METRE / 10) * 10;
+    return {
+      legs, from: from.name, to: to.name, toKey, metres, minutes: Math.max(1, Math.round(metres / 75)),
+      steps: legs.map((leg) => ({ floor: leg.floor, text: leg.via ? `${leg.via}. ${leg.step}` : leg.step })),
+      bounds: boundsOf(legs.flatMap((leg) => leg.points.map(projectFloor))),
+    };
+  }
+  function routeScreen(leg) {
+    const lift = level === 'OUT' ? metreUp(routeMetres[leg.floor] ?? 0) : (floorElevation[leg.floor] - floorElevation[level]) * floorUnit();
+    return leg.points.map((p) => {
+      const [x, y] = ground(p);
+      return [x, y - lift];
+    });
+  }
+  function strokeLine(points, color, widthPx, dash = []) {
+    ctx.beginPath();
+    ctx.moveTo(...points[0]);
+    for (const p of points.slice(1)) ctx.lineTo(...p);
+    ctx.setLineDash(dash);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = widthPx;
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  // chevrons every so often along a screen polyline, pointing the way
+  function drawChevrons(points, color) {
+    let carry = 18;
+    ctx.beginPath();
+    for (let i = 1; i < points.length; i++) {
+      const [x1, y1] = points[i - 1], [x2, y2] = points[i], len = Math.hypot(x2 - x1, y2 - y1);
+      if (!len) continue;
+      const ux = (x2 - x1) / len, uy = (y2 - y1) / len;
+      for (let d = carry; d < len; d += 44) {
+        const cx = x1 + ux * d, cy = y1 + uy * d;
+        ctx.moveTo(cx - ux * 3.5 - uy * 3.5, cy - uy * 3.5 + ux * 3.5);
+        ctx.lineTo(cx + ux * 2, cy + uy * 2);
+        ctx.lineTo(cx - ux * 3.5 + uy * 3.5, cy - uy * 3.5 - ux * 3.5);
+      }
+      carry = (carry - len) % 44;
+      if (carry < 0) carry += 44;
+    }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  function routeTag(text, [x, y], fill, ink) {
+    ctx.font = '700 10px system-ui, sans-serif';
+    const w = ctx.measureText(text).width + 12;
+    if (x < -w || x > width + w || y < -20 || y > height + 20) return;
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = '#3a2600';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(x - w / 2, y - 9, w, 17, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = ink;
+    ctx.fillText(text, x, y + 3.5);
+  }
+  function drawRoute() {
+    if (!route) return;
+    ctx.save();
+    ctx.lineCap = ctx.lineJoin = 'round';
+    const placed = route.legs.map((leg) => ({ leg, pts: routeScreen(leg), here: level === 'OUT' || leg.floor === level }));
+    // faint legs on other floors first, then the bold legs on this floor (or every leg, outside)
+    for (const { leg, pts, here } of [...placed.filter((p) => !p.here), ...placed.filter((p) => p.here)]) {
+      ctx.globalAlpha = here ? 1 : 0.45;
+      const dashed = !here || (level === 'OUT' && leg.inside);
+      strokeLine(pts, '#3a2600', 9);
+      strokeLine(pts, '#ffd23f', 5, dashed ? [9, 6] : []);
+      if (here) drawChevrons(pts, '#5a3d00');
+    }
+    ctx.globalAlpha = 1;
+    // where the route changes floor: a dashed riser and a tag saying how
+    for (let i = 1; i < placed.length; i++) {
+      const a = placed[i - 1].pts.at(-1), b = placed[i].pts[0];
+      if (placed[i].leg.floor !== placed[i - 1].leg.floor) {
+        strokeLine([a, b], '#ffd23f', 3, [4, 4]);
+        if (placed[i].leg.via && (placed[i].here || placed[i - 1].here)) routeTag(placed[i].leg.via, [(a[0] + b[0]) / 2 + 4, (a[1] + b[1]) / 2], '#fff3c4', '#3a2600');
+      }
+    }
+    const start = placed[0].pts[0], end = placed.at(-1).pts.at(-1);
+    ctx.beginPath();
+    ctx.arc(...start, 6, 0, 2 * Math.PI);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#3a2600';
+    ctx.stroke();
+    routeTag(route.from, [start[0], start[1] + 18], '#ffffff', '#1b2853');
+    ctx.beginPath();
+    ctx.moveTo(...end);
+    ctx.lineTo(end[0], end[1] - 22);
+    ctx.strokeStyle = '#3a2600';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    routeTag(route.to, [end[0], end[1] - 30], '#ffd23f', '#3a2600');
+    ctx.restore();
+  }
+  function setRoute(fromKey, toKey) {
+    route = fromKey && toKey ? buildRoute(fromKey, toKey) : null;
+    if (!route) {
+      schedule();
+      return null;
+    }
+    measureViewport();
+    const [[x0, x1], [y0, y1]] = route.bounds, padX = (x1 - x0) * 0.12 + 40, padY = (y1 - y0) * 0.12 + 60;
+    const target = [[x0 - padX, x1 + padX], [y0 - padY, y1 + padY]];
+    if (level !== 'OUT') {
+      // show the whole route from outside, cross-fading from the floor view
+      const image = document.createElement('canvas');
+      image.width = canvas.width;
+      image.height = canvas.height;
+      image.getContext('2d').drawImage(canvas, 0, 0);
+      const before = { center: [...center], scale };
+      setFloor('OUT');
+      center = before.center;
+      scale = before.scale;
+      crossfade = { image, center: [...center], scale, start: performance.now() };
+    }
+    fit(target, true);
+    return route;
   }
   function setFloor(next) {
     if (!Object.hasOwn(floors, next) || next === level) return;
@@ -2592,6 +2844,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   return {
     setData,
     setFloor: changeFloor,
+    setRoute,
     focusFacility,
     focusHall: (key) => enterWing(roofs.find((roof) => roof.key === key && !roof.closed)),
     select,

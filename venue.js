@@ -28,7 +28,7 @@ const venueRoom = (x, y, w, h, label, kind = 'hall') => ({
 const venueWalk = (points, label) => ({ points, label, kind: 'walk' });
 const towerPlate = (label) => venueRoom(665, 385, 158, 111, label, 'room');
 
-// Each facility entry is [type, x, y, location, optional connecting floors].
+// Each facility entry is [type, x, y, location, optional connecting floors, optional short name for its map label].
 const venueLevels = {
   '1F': {
     name: 'Exhibition halls',
@@ -40,7 +40,7 @@ const venueLevels = {
       venueRoom(599, 469, 58, 28, 'Restaurant Avenue', 'walk'),
     ],
     facilities: [
-      ['entry', 163, 484, 'East 7–8 Link Space', ['OUT']],
+      ['entry', 163, 484, 'East 7–8 Link Space', ['OUT'], 'East 7–8'],
       ['wc', 154, 471, 'East 7–8 Link Space'],
       ['accessible', 177, 472, 'East 7–8 Link Space'],
       ['locker', 172, 496, 'East 7–8 Link Space'],
@@ -68,7 +68,7 @@ const venueLevels = {
       ['elevator', 851, 113, 'South Halls · Parking end', ['2F', '4F', '5F']],
       ['escalator', 837, 174, 'South Halls · South 1 end', ['2F']],
       ['food', 625, 480, 'North Concourse Restaurant Avenue'],
-      ['entry', 763, 539, 'Conference Tower entrance', ['OUT']],
+      ['entry', 763, 539, 'Conference Tower entrance', ['OUT'], 'Tower'],
       ['wc', 779, 525, 'Conference Tower · Reception Hall'],
       ['elevator', 822, 536, 'Conference Tower · Lobby', ['B1', '2F', '6F', '7F', '8F']],
     ],
@@ -100,7 +100,7 @@ const venueLevels = {
       ['locker', 654, 448, 'North Concourse'],
       ['wc', 692, 420, 'Entrance Hall'],
       ['info', 738, 437, 'Entrance Hall information counter'],
-      ['entry', 756, 460, 'Main Gate', ['OUT']],
+      ['entry', 756, 460, 'Main Gate', ['OUT'], 'Main Gate'],
       ['stairs', 311, 492, 'East Galleria · West half', ['1F']],
       ['stairs', 520, 470, 'East Galleria · Entrance end', ['1F']],
       ['stairs', 720, 453, 'Entrance Plaza stairs', ['1F']],
@@ -108,7 +108,7 @@ const venueLevels = {
       ['escalator', 749, 395, 'South Concourse · West Atrium', ['1F', '4F']],
       ['food', 786, 422, 'South Concourse restaurants'],
       ['elevator', 863, 331, 'South Connecting Passage', ['1F']],
-      ['entry', 825, 210, 'South 1–2 entrance', ['OUT']],
+      ['entry', 825, 210, 'South 1–2 entrance', ['OUT'], 'South'],
       ['info', 849, 199, 'South Concourse information'],
       ['accessible', 864, 185, 'South Concourse'],
       ['locker', 878, 212, 'South Concourse'],
@@ -204,12 +204,12 @@ const venueLevels = {
     name: 'Outdoor entrances',
     rooms: [venueRoom(-60, 20, 1120, 1090, '', 'ground')],
     facilities: [
-      ['entry', 750, 475, 'Main entrance · 2F Entrance Plaza', ['2F']],
-      ['entry', 750, 497, 'Conference Tower entrance', ['1F']],
-      ['entry', 764, 390, 'West Exhibition Halls entrance', ['1F']],
-      ['entry', 843, 231, 'South Exhibition Halls entrance', ['1F']],
-      ['entry', 500, 476, 'East Exhibition Halls entrance · Galleria', ['1F', '2F']],
-      ['entry', 140, 466, 'East 7–8 Link Space entrance (approximate)', ['1F']],
+      ['entry', 750, 475, 'Main entrance · 2F Entrance Plaza', ['2F'], 'Main · 2F'],
+      ['entry', 750, 497, 'Conference Tower entrance', ['1F'], 'Tower'],
+      ['entry', 764, 390, 'West Exhibition Halls entrance', ['1F'], 'West'],
+      ['entry', 843, 231, 'South Exhibition Halls entrance', ['1F'], 'South'],
+      ['entry', 500, 476, 'East Exhibition Halls entrance · Galleria', ['1F', '2F'], 'East 1–6'],
+      ['entry', 140, 466, 'East 7–8 Link Space entrance (approximate)', ['1F'], 'East 7–8'],
       ['station', 958, 663, 'Yurikamome · Tokyo Big Sight Station (elevated, walkway to the 2F Entrance Plaza)'],
       ['station', 519, 987, 'Yurikamome · Ariake Station'],
       ['station', 653, 1062, 'Rinkai Line · Kokusai-tenjijo Station (underground)'],
@@ -231,5 +231,87 @@ const venueLevels = {
       ['parking', 742, 515, 'Conference Tower underground parking'],
       ['elevator', 808, 495, 'Conference Tower parking connection', ['1F', '2F']],
     ],
+  },
+};
+
+// Walking routes from the two stations to each hall block, on the same grid. A route is the station's legs (to the Main
+// Gate on the 2F Entrance Plaza) followed by the hall's legs (from the Main Gate). Each leg is on one floor; 1F legs
+// outside are at street level, 2F legs outside are on the raised deck. "via" says how you reach the leg, "inside" marks
+// legs inside a building. The outdoor legs follow the walkways in OpenStreetMap (site.js) and the arrows on the venue's
+// own facility guide; the indoor legs follow the concourses above. The East 7-8 Link Space end is approximate.
+const venueRoutes = {
+  from: {
+    yurikamome: {
+      name: 'Tokyo Big Sight Sta. (Yurikamome)',
+      legs: [
+        { floor: '2F', step: 'Walk the raised deck from the station to the Entrance Plaza',
+          points: [[903, 660], [888, 641], [873, 633], [817, 578], [813, 560], [810, 537], [782, 500], [756, 462]] },
+      ],
+    },
+    rinkai: {
+      name: 'Kokusai-tenjijo Sta. (Rinkai Line)',
+      legs: [
+        { floor: '1F', step: 'Walk north along the promenade',
+          points: [[699, 1046], [713, 1040], [722, 1031], [734, 1031], [732, 843], [749, 825], [748, 779], [758, 769], [757, 726]] },
+        { floor: '2F', via: 'Up onto the deck', step: 'Cross the main road on the deck to the Entrance Plaza',
+          points: [[757, 726], [757, 600], [760, 560], [765, 537], [760, 500], [756, 462]] },
+      ],
+    },
+  },
+  to: {
+    e123: {
+      name: 'East 1–3',
+      legs: [
+        { floor: '2F', inside: true, step: 'Through the Main Gate and Entrance Hall, then the North Concourse to the East Galleria',
+          points: [[756, 460], [740, 440], [700, 438], [664, 440], [630, 443], [600, 458], [575, 478], [548, 488], [522, 474]] },
+        { floor: '1F', inside: true, via: 'Stairs down to 1F', step: 'Galleria 1F to East 1',
+          points: [[520, 470], [492, 476], [470, 470], [470, 445]] },
+      ],
+    },
+    e456: {
+      name: 'East 4–6',
+      legs: [
+        { floor: '2F', inside: true, step: 'Through the Main Gate and Entrance Hall, then the North Concourse to the East Galleria',
+          points: [[756, 460], [740, 440], [700, 438], [664, 440], [630, 443], [600, 458], [575, 478], [548, 488], [522, 474]] },
+        { floor: '1F', inside: true, via: 'Stairs down to 1F', step: 'Galleria 1F to East 4',
+          points: [[520, 470], [492, 482], [440, 488], [430, 518]] },
+      ],
+    },
+    e7: {
+      name: 'East 7',
+      legs: [
+        { floor: '2F', inside: true, step: 'Through the Main Gate and Entrance Hall, along the North Concourse and the whole East Galleria',
+          points: [[756, 460], [740, 440], [700, 438], [664, 440], [630, 443], [600, 458], [575, 478], [548, 488], [520, 482], [400, 482], [311, 488]] },
+        { floor: '1F', inside: true, via: 'Stairs down to 1F', step: 'Galleria 1F to the Link Space, then East 7 (approximate)',
+          points: [[311, 492], [240, 486], [190, 484], [163, 484], [130, 515]] },
+      ],
+    },
+    e8: {
+      name: 'East 8',
+      legs: [
+        { floor: '2F', inside: true, step: 'Through the Main Gate and Entrance Hall, along the North Concourse and the whole East Galleria',
+          points: [[756, 460], [740, 440], [700, 438], [664, 440], [630, 443], [600, 458], [575, 478], [548, 488], [520, 482], [400, 482], [311, 488]] },
+        { floor: '1F', inside: true, via: 'Stairs down to 1F', step: 'Galleria 1F to the Link Space, then East 8 (approximate)',
+          points: [[311, 492], [240, 486], [190, 484], [172, 476], [165, 440]] },
+      ],
+    },
+    w12: {
+      name: 'West 1–2',
+      legs: [
+        { floor: '2F', inside: true, step: 'Through the Main Gate into the Entrance Hall and the South Concourse',
+          points: [[756, 460], [745, 440], [735, 420], [749, 398]] },
+        { floor: '1F', inside: true, via: 'Escalator down to 1F', step: 'West Atrium, between West 1 and West 2',
+          points: [[748, 390], [746, 372]] },
+      ],
+    },
+    s12: {
+      name: 'South 1–2',
+      legs: [
+        { floor: '2F', step: 'Across the Entrance Plaza and Event Plaza, then the South Connecting Passage',
+          points: [[756, 462], [796, 452], [812, 440], [835, 440], [855, 400], [866, 330], [868, 230], [845, 206], [830, 205]] },
+        { floor: '1F', inside: true, via: 'Escalator down to 1F', step: 'South 1–2',
+          points: [[837, 178], [820, 150]] },
+      ],
+    },
   },
 };
