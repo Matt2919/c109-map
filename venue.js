@@ -17,6 +17,8 @@ const venueFacilityTypes = {
   bus: ['Bus stops', 'BUS', '#2d7d46'],
   taxi: ['Taxi stands', 'TAXI', '#9a7a1c'],
   ferry: ['Water bus', 'WB', '#2a6f9e'],
+  shop: ['Shops', 'SH', '#7a5aa8'],
+  atm: ['ATMs', '¥', '#3b7a57'],
   parking: ['Parking', 'P', '#387094'],
 };
 
