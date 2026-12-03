@@ -254,6 +254,7 @@ function createIsometricMap(canvas, onPick, onHall) {
     inflight = 0;
   let hallLayer = null,
     overviewLayer = null,
+    overviewImage = null,
     overview = null,
     overviewJob = null,
     cameraIdleTimer = 0;
@@ -396,14 +397,15 @@ function createIsometricMap(canvas, onPick, onHall) {
       ctx.fillRect(active.x, active.y, active.w, active.h);
     }
     ctx.restore();
-    drawOverviewCuts();
+    const cutScale = scale * hallUnit * d;
+    const wideCuts = cutScale < cutZoom && overview;
+    drawOverviewCuts(wideCuts);
     ctx.save();
     ctx.translate(ox, oy);
     ctx.transform(scale, xSlope * scale, yOffset * scale, ySlope * scale, 0, 0);
     ctx.transform(placement.a, placement.b, placement.c, placement.d, placement.e, placement.f);
-    const cutScale = scale * hallUnit * d;
-    if (opacity > 0 && (cutScale >= cutZoom || !overview) && tableCuts.length)
-      drawCuts(cutScale >= 12, !animated && !approaching);
+    if (opacity > 0 && tableCuts.length && (!wideCuts || (!overviewLayer && overviewImage)))
+      drawCuts(cutScale >= 12, !wideCuts && !animated && !approaching);
 
     ctx.restore();
     drawWalls();
@@ -464,12 +466,12 @@ function createIsometricMap(canvas, onPick, onHall) {
     }
     ctx.restore();
   }
-  function makeHallLayer() {
+  function makeHallLayer(maxDensity = 2, maxEdge = 2350) {
     const layer = document.createElement('canvas');
     const [[left, right], [top, bottom]] = bounds;
     const layerWidth = right - left,
       layerHeight = bottom - top + 4 * hallUnit;
-    const density = Math.min(2, 2350 / Math.max(layerWidth, layerHeight));
+    const density = Math.min(maxDensity, maxEdge / Math.max(layerWidth, layerHeight));
     layer.width = Math.ceil(layerWidth * density);
     layer.height = Math.ceil(layerHeight * density);
     const target = layer.getContext('2d');
@@ -484,9 +486,11 @@ function createIsometricMap(canvas, onPick, onHall) {
     return layer;
   }
 
-  function drawOverviewCuts() {
+  function drawOverviewCuts(wide) {
     if (!overview || !tableCuts.length) return;
     if (overviewLayer) {
+      if (!wide) return;
+      ctx.imageSmoothingQuality = 'high';
       const [x, y] = screen([bounds[0][0], bounds[1][0]]);
       ctx.drawImage(
         overviewLayer,
@@ -498,7 +502,7 @@ function createIsometricMap(canvas, onPick, onHall) {
       return;
     }
     if (approaching || overviewJob) return;
-    const { file, cols, rows } = overview;
+    const { file } = overview;
     if (!overviewImages.has(file)) {
       const image = new Image();
       image.src = file;
@@ -509,7 +513,7 @@ function createIsometricMap(canvas, onPick, onHall) {
           .then(() => image)
           .catch(() => null),
       );
-      if (overviewImages.size > 3) overviewImages.delete(overviewImages.keys().next().value);
+      if (overviewImages.size > 2) overviewImages.delete(overviewImages.keys().next().value);
     }
     const job = {};
     overviewJob = job;
@@ -521,7 +525,8 @@ function createIsometricMap(canvas, onPick, onHall) {
         schedule();
         return;
       }
-      const { layer, target } = makeHallLayer();
+      overviewImage = image;
+      const { layer, target } = makeHallLayer(4, 3200);
       target.transform(1, xSlope, yOffset, ySlope, 0, 0);
       target.transform(placement.a, placement.b, placement.c, placement.d, placement.e, placement.f);
       let i = 0;
@@ -531,12 +536,7 @@ function createIsometricMap(canvas, onPick, onHall) {
         for (; i < end; i++) {
           const { cell } = tableCuts[i];
           if (cell.preview == null) continue;
-          paintCut(
-            target,
-            image,
-            { cols, rows, col: cell.preview % cols, row: Math.floor(cell.preview / cols) },
-            cell,
-          );
+          paintCut(target, image, previewSprite(cell.preview), cell);
         }
         if (i < tableCuts.length) setTimeout(step, 0);
         else {
@@ -549,10 +549,12 @@ function createIsometricMap(canvas, onPick, onHall) {
   }
 
   function drawHallGeometry(target) {
-    target.fillStyle = '#273a86';
-    target.fill(tableFaces.end);
-    target.fillStyle = '#142365';
-    target.fill(tableFaces.front);
+    if (!tableCuts.length) {
+      target.fillStyle = '#273a86';
+      target.fill(tableFaces.end);
+      target.fillStyle = '#142365';
+      target.fill(tableFaces.front);
+    }
     target.transform(1, xSlope, yOffset, ySlope, 0, 0);
     target.transform(placement.a, placement.b, placement.c, placement.d, placement.e, placement.f);
     target.fillStyle = '#697abc';
@@ -700,9 +702,8 @@ function createIsometricMap(canvas, onPick, onHall) {
     for (const { cut } of nearby) {
       let sprite = sharp && cut.large ? cut.large : cut.sprite;
       const { file } = sprite;
-      if (!wanted.has(file) && wanted.size >= tileLimit) continue;
-      wanted.add(file);
-      if (canLoad && !cutImages.has(file) && inflight < 8) {
+      if (wanted.size < tileLimit) wanted.add(file);
+      if (canLoad && wanted.has(file) && !cutImages.has(file) && inflight < 8) {
         const image = new Image();
         const tile = { image, ready: false, pending: true };
         cutImages.set(file, tile);
@@ -725,13 +726,19 @@ function createIsometricMap(canvas, onPick, onHall) {
         sprite = cut.sprite;
         tile = cutImages.get(sprite.file);
       }
-      if (!tile?.ready) continue;
-      paintCut(ctx, tile.image, sprite, cut.cell);
+      if (tile?.ready) paintCut(ctx, tile.image, sprite, cut.cell);
+      else if (overviewImage && cut.cell.preview != null)
+        paintCut(ctx, overviewImage, previewSprite(cut.cell.preview), cut.cell);
     }
     for (const [file, tile] of cutImages) {
       if (cutImages.size <= tileLimit + 20) break;
       if (!tile.pending && !wanted.has(file)) cutImages.delete(file);
     }
+  }
+
+  function previewSprite(slot) {
+    const { cols, rows } = overview;
+    return { cols, rows, col: slot % cols, row: Math.floor(slot / cols) };
   }
 
   function paintCut(target, image, { cols, rows, col, row }, { x, y, w, h }) {
@@ -1006,7 +1013,7 @@ function createIsometricMap(canvas, onPick, onHall) {
       approaching = null;
     }
     hallLayer = null;
-    overviewLayer = overviewJob = null;
+    overviewLayer = overviewImage = overviewJob = null;
     overview = options.overview;
     matches = new Set(visible.map((r) => r.s));
     filtered = options.filtered;
