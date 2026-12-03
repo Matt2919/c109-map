@@ -1034,12 +1034,17 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     ctx.save();
     ctx.globalAlpha = wide * (level === '1F' ? 0.95 : 0.6);
     withGround(() => fillShadows(site.shadows, ['neighbours', 'trees']), dy);
-    const mean = (pts) => pts.reduce((sum, p) => sum + p[1], 0) / pts.length;
-    const things = [
-      ...site.buildings.map((b) => ({ y: mean(b.pts.map(screen)), draw: () => slab(b.pts.map(screen), dy - metreUp(b.h), metreUp(b.h), NEIGHBOUR.top, NEIGHBOUR.left, NEIGHBOUR.edge, NEIGHBOUR.right) })),
-      ...site.trees.map((t) => ({ y: ground(t)[1], draw: () => drawTree(t, dy) })),
-    ].filter((item) => item.y + dy > -100 && item.y + dy < height + 200);
-    for (const item of things.sort((a, b) => a.y - b.y)) item.draw();
+    // the same models, in the same front-to-back order, as the outside view (the venue's own halls, tower and
+    // decks are drawn by the floor view itself)
+    outFrame = { ...outFrame, fadeIn: 0, neighbours: 1 };
+    const [ox, oy] = screen([0, 0]);
+    ctx.translate(0, dy);
+    for (const item of outdoorScene()) {
+      if (item.kind !== 'building' && item.kind !== 'street') continue;
+      const [x0, y0, x1, y1] = item.box;
+      if (ox + x1 * scale < -40 || ox + x0 * scale > width + 40 || oy + y1 * scale + dy < -40 || oy + y0 * scale + dy > height + 40) continue;
+      item.draw();
+    }
     ctx.restore();
   }
   // What a floor view shows of the real site at its own level: on 2F the raised decks, plazas and the Yurikamome
@@ -1157,23 +1162,18 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         drawWindowBand(roof, h);
         drawDoors(roof, h);
         polygon(roof.points.map(screen).map(([x, y]) => [x, y - h]), roof.color, '#aac2e7');
-        drawRoofDetails(roof, h);
+        drawRoofTop(roof, h);
         drawHallName(roof, '#f8faff', h);
-        if (roof.key === 'w12' && roof.atriumFloor) {
-          const lid = roof.atriumFloor.map(screen).map(([x, y]) => [x, y - h - metreUp(1)]);
-          const apex = lid.reduce((sum, p) => [sum[0] + p[0] / lid.length, sum[1] + p[1] / lid.length - metreUp(4)], [0, 0]);
-          for (let i = 0; i < lid.length; i++) polygon([lid[i], lid[(i + 1) % lid.length], apex], '#bfe6ff55', '#e3f4ff');
-        }
-      });
+      }, { kind: 'hall' });
     }
-    add(P(TOWER_RECT_POINTS), 58, drawTowerOutdoor);
+    add(P(TOWER_RECT_POINTS), 58, drawTowerOutdoor, { kind: 'tower' });
     // the gates: the main entrance stands on the 2F deck, the others at street level
     venueLevels.OUT.facilities.forEach(([type, x, y, , links], index) => {
       if (type !== 'entry') return;
       add(square([x, y], 4), (links?.length === 1 && links[0] === '2F' ? layerMetres[1] : 0) + 6, () => {
         const model = outFrame.models.get(index);
         if (model) drawFacilityModel(model);
-      });
+      }, { kind: 'gate' });
     });
     add(connectors[0], 20, () => {
       // the Galleria: a 600 m two-tier street under a glass roof
@@ -1186,10 +1186,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         mapText('East Galleria', screen(projectFloor([333, 481])).map((v, i) => (i ? v - roofLift : v)), '#e6f5ff', 10);
         ctx.restore();
       }
-    });
+    }, { kind: 'galleria' });
     for (const [m, kind, pts, label] of site.raised) {
       if (kind === 'plaza' || kind === 'court') {
-        add(P(pts), m + 1.2, () => drawRaised(m, kind, pts, 0, label), { flat: true });
+        add(P(pts), m + 1.2, () => drawRaised(m, kind, pts, 0, label), { flat: true, kind: 'raised' });
         continue;
       }
       // pieces of at most 22 grid units (about 20 m); each piece's surface (and rails) reaches a little into its
@@ -1202,7 +1202,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         for (let k = 0; k < n; k++) {
           const a = [x1 + ((x2 - x1) * k) / n, y1 + ((y2 - y1) * k) / n], b = [x1 + ((x2 - x1) * (k + 1)) / n, y1 + ((y2 - y1) * (k + 1)) / n];
           const from = along + (len * k) / n, top = sliceLine(pts, Math.max(0, from - reach), Math.min(total, from + len / n + reach));
-          add(P([a, b]), m + 1.2, () => drawRaised(m, kind, [a, b], from, '', top), { closed: false, thick: raisedWidth(kind) / 2 + 4 });
+          add(P([a, b]), m + 1.2, () => drawRaised(m, kind, [a, b], from, '', top), { closed: false, thick: raisedWidth(kind) / 2 + 4, kind: 'raised' });
         }
         along += len;
       }
@@ -1221,14 +1221,14 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
           mapText(b.name, [c[0], c[1] - metreUp(h) - 6], '#c3cbe4', 9);
         }
         ctx.restore();
-      }, { neighbour: !b.own });
+      }, { neighbour: !b.own, kind: 'building' });
     }
-    for (const t of site.trees) add(square(t, 2), 8, () => drawTree(t));
+    for (const t of site.trees) add(square(t, 2), 8, () => drawTree(t), { kind: 'street' });
     for (const [, x, y, , name] of site.art) {
-      if (name === 'Saw, Sawing') add(square([x, y], 3), 16, () => drawSaw([x, y]));
-      else add(square([x, y], 2), 5, () => drawMeetingBall([x, y], name.includes('赤') ? '#d8443a' : '#3fae5a'));
+      if (name === 'Saw, Sawing') add(square([x, y], 3), 16, () => drawSaw([x, y]), { kind: 'street' });
+      else add(square([x, y], 2), 5, () => drawMeetingBall([x, y], name.includes('赤') ? '#d8443a' : '#3fae5a'), { kind: 'street' });
     }
-    for (const [, x, y] of site.stationEntrances) add(square([x, y], 2), 4, () => drawKiosk([x, y]));
+    for (const [, x, y] of site.stationEntrances) add(square([x, y], 2), 4, () => drawKiosk([x, y]), { kind: 'street' });
     // screen-space boxes in projected units (x right, y down; heights go up by 4.6 per metre)
     for (const item of items) {
       const xs = item.poly.map((p) => p[0]), ys = item.poly.map((p) => p[1]);
@@ -1604,12 +1604,26 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (phase === 'back' || (phase === 'all' && topAlpha < 1)) drawEdges(roof.points, rise, fill, edge, 'back');
     if (phase === 'back') return;
     drawEdges(roof.points, rise, fill, edge, true);
+    ctx.save();
+    ctx.globalAlpha *= topAlpha;
+    drawWindowBand(roof, rise);
+    ctx.restore();
     drawDoors(roof, rise);
     ctx.save();
     ctx.globalAlpha *= topAlpha;
     polygon(roof.points.map(screen).map(([x, y]) => [x, y - rise]), roof.color, approaching === roof.key ? '#e5fa70' : '#aac2e7');
+    drawRoofTop(roof, rise);
     drawHallName(roof, '#f8faff', rise);
     ctx.restore();
+  }
+  // What stands on a hall's roof, the same outside and in the floor views: plant boxes, the West halls' rooftop
+  // area and the glass lid over the West Atrium.
+  function drawRoofTop(roof, h) {
+    drawRoofDetails(roof, h);
+    if (roof.key !== 'w12' || !roof.atriumFloor) return;
+    const lid = roof.atriumFloor.map(screen).map(([x, y]) => [x, y - h - metreUp(1)]);
+    const apex = lid.reduce((sum, p) => [sum[0] + p[0] / lid.length, sum[1] + p[1] / lid.length - metreUp(4)], [0, 0]);
+    for (let i = 0; i < lid.length; i++) polygon([lid[i], lid[(i + 1) % lid.length], apex], '#bfe6ff55', '#e3f4ff');
   }
   function drawDepthItem(item) {
     if (item.model) {
