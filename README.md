@@ -27,4 +27,14 @@ Use the floor selector or the stack beside the map to explore B1 through 8F. The
 
 The schematic uses approximate facility positions from the [Tokyo Big Sight visitor floor guide](https://www.bigsight.jp/english/visitor/floormap/) and [exhibition floor plans](https://www.bigsight.jp/english/organizer/facilities/pdf/Facility_all_df.pdf).
 
+### C109 on the venue map
+
+Hall use, cosplay areas, changing rooms, cloakrooms, hours and transport notes follow Comiket's own C109 pages. These change with every Comiket, so check them again for the next one:
+
+- [C109 overview](https://www.comiket.co.jp/info-a/C109/C109Info.html) (updated 9 Nov 2026): circles in East 1–3 and 7, West 1–2 and South 1–2; company booths in West 3–4 and South 3–4; East 4–6 closed for Tokyo Big Sight's renovation; hours; no parking; please don't come by taxi; direct buses and the water bus.
+- [C109 entry](https://www.comiket.co.jp/info-a/C109/C109EntryTicket2.html) (9 Nov 2026): early entry 10:30, morning 11:00, afternoon 12:30.
+- [Cosplay support page](https://www.comiket.co.jp/info-p/) (19 Nov 2026) and its C109 cosplay area map: East 8 inside and outside, the "antenna site" outside East 7, the West rooftop exhibition area and the garden by the Conference Tower; changing rooms on Conference Tower 1F (women) and 6F (men) and TFT West wing 2F; paid cloakrooms on Conference Tower 7F and TFT West wing 2F; the East Promenade and Yagura Bridge route from Kokusai-tenjijo Station.
+
+The antenna site, the garden, and the rooms on the Conference Tower's 6F and 7F are placed from those maps by eye and are marked approximate. Waiting lines and entrance use on the day are not drawn: they are in the C109 catalog notes PDF, which this map has not been checked against.
+
 The **OUT** view shows the site from outside: the bay, roads, walkways and raised decks, the Yurikamome guideway and stations, neighbouring buildings and street trees. That surrounding data is © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, available under the Open Database License, and is in `site.js` (regenerate it with `node tools/osm_site.mjs`). It is placed on the hall plan with one fitted transform, so positions are accurate to about 10–25 m (the four fitted halls agree within about 15 m; the Conference Tower, checked separately, within about 23 m). Hall heights are estimates, and buildings without a mapped height are drawn 10 m tall.

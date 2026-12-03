@@ -20,6 +20,10 @@ const venueFacilityTypes = {
   shop: ['Shops', 'SH', '#7a5aa8'],
   atm: ['ATMs', '¥', '#3b7a57'],
   parking: ['Parking', 'P', '#387094'],
+  // C109 only (official C109 pages, see the README): cosplay areas, changing rooms and the paid cloakrooms
+  cosplay: ['C109 cosplay areas', 'COS', '#a8407c'],
+  changing: ['C109 changing rooms', 'CHG', '#a8407c'],
+  cloak: ['C109 paid cloakrooms', 'CLK', '#6f5a9e'],
 };
 
 const venueRoom = (x, y, w, h, label, kind = 'hall') => ({
@@ -71,6 +75,12 @@ const venueLevels = {
       ['entry', 763, 539, 'Conference Tower entrance', ['OUT'], 'Tower'],
       ['wc', 779, 525, 'Conference Tower · Reception Hall'],
       ['elevator', 822, 536, 'Conference Tower · Lobby', ['B1', '2F', '6F', '7F', '8F']],
+      // C109
+      ['changing', 732, 497, "C109 women's changing room · Conference Tower 1F · cosplay registration here until 15:30 (¥500 a day) · 10:30–17:30, Day 3 until 17:00", null, 'Changing'],
+      ['aid', 732, 530, 'First aid room · Conference Tower 1F, beside the C109 changing room (position approximate)'],
+      ['cosplay', 192, 446, 'C109 cosplay area · East 8, inside and outside the hall · Days 1–2 10:30–16:30, Day 3 10:30–16:00', null, 'Cosplay'],
+      ['cosplay', 4, 648, 'C109 cosplay area · "antenna site" outside East 7 · Days 1–3 13:00–16:00 (position approximate)', null, 'Cosplay'],
+      ['cosplay', 672, 556, 'C109 cosplay area · garden outside the Conference Tower 1F (its north side) · Days 1–2 10:30–16:30, Day 3 10:30–16:00 (position approximate)', null, 'Cosplay'],
     ],
   },
   '2F': {
@@ -81,9 +91,10 @@ const venueLevels = {
       venueRoom(647, 411, 133, 49, 'Entrance Hall', 'walk'),
       // the deck in front of and under the Conference Tower, over the Central Terminal; its south part follows the
       // edge of the deck walkways in OpenStreetMap
-      { points: [[745, 459], [819, 459], [819, 503], [856, 502], [855, 508], [861, 514], [867, 514], [867, 547], [865, 550], [859, 552],
+      { points: [[745, 459], [780, 459], [780, 424], [819, 424], [819, 503], [856, 502], [855, 508], [861, 514], [867, 514], [867, 547], [865, 550], [859, 552],
         [818, 551], [818, 578], [819, 588], [818, 602], [715, 601], [716, 528], [745, 528]], label: 'Entrance Plaza', kind: 'court' },
-      venueRoom(795, 417, 58, 38, 'Event Plaza', 'court'),
+      // the covered deck east of the tower, as OpenStreetMap maps it
+      { points: [[819, 447], [866, 448], [867, 502], [856, 502], [819, 503]], label: 'Event Plaza', kind: 'court' },
       venueWalk([[682, 414], [712, 414], [740, 392], [747, 337], [771, 339], [765, 402], [787, 421], [773, 439], [735, 420], [713, 440], [682, 437]], 'South Concourse'),
       venueWalk([[801, 441], [825, 444], [854, 384], [865, 316], [866, 203], [842, 194], [842, 166], [885, 170], [890, 319], [877, 392], [845, 462]], 'South Connecting Passage'),
       venueRoom(784, 185, 64, 39, 'South 1–2 entrance', 'walk'),
@@ -138,12 +149,14 @@ const venueLevels = {
   '4F': {
     name: 'West and South upper halls',
     rooms: [
-      venueRoom(655, 260, 76, 155, 'West Hall 3'),
-      venueRoom(731, 260, 131, 75, 'West Hall 4'),
-      venueWalk([[731, 335], [862, 335], [862, 418], [731, 418], [731, 393], [782, 393], [782, 351], [731, 351]], 'Rooftop Exhibition Area'),
+      // West Halls 3 and 4 and the rooftop area as OpenStreetMap maps them; C109 puts its company booths in West 3-4
+      // and South 3-4
+      { points: [[678, 311], [721, 311], [722, 410], [679, 410]], label: 'West 3 · C109 company booths', kind: 'hall' },
+      { points: [[677, 254], [814, 254], [815, 310], [678, 311]], label: 'West 4 · C109 company booths', kind: 'hall' },
+      venueWalk([[815, 310], [793, 332], [793, 380], [787, 380], [787, 390], [798, 390], [815, 405], [865, 405], [864, 254], [814, 254]], 'Rooftop Exhibition Area'),
       venueWalk([[830, 342], [843, 298], [843, 252], [807, 227], [782, 222], [779, 204], [812, 202], [866, 244], [869, 305], [854, 350]], 'West–South link'),
-      venueRoom(782, 135, 74, 70, 'South Hall 3'),
-      venueRoom(782, 60, 74, 75, 'South Hall 4'),
+      venueRoom(782, 135, 74, 70, 'South 3 · C109 company booths'),
+      venueRoom(782, 60, 74, 75, 'South 4 · C109 company booths'),
       venueRoom(856, 56, 24, 151, 'South Concourse', 'walk'),
       venueRoom(782, 42, 98, 18, '', 'walk'),
     ],
@@ -159,13 +172,14 @@ const venueLevels = {
       ['wc', 873, 65, 'South Hall 4 · Parking end'],
       ['escalator', 861, 96, 'South upper halls · Parking end', ['3F', '5F']],
       ['food', 868, 198, 'South Hall 3 food court'],
+      ['cosplay', 835, 340, 'C109 cosplay area · West rooftop exhibition area · Days 1–2 12:00–16:30, Day 3 12:00–16:00', null, 'Cosplay'],
     ],
   },
   '5F': {
     name: 'South parking access',
     rooms: [venueRoom(782, 32, 98, 30, 'South Parking', 'room'), venueRoom(856, 62, 24, 148, 'South 3–4 access', 'walk')],
     facilities: [
-      ['parking', 809, 45, 'South Halls parking access'],
+      ['parking', 809, 45, 'South Halls parking access · no parking for C109 visitors (come by public transport)'],
       ['accessible', 868, 69, 'South Halls parking access'],
       ['elevator', 868, 107, 'South elevator connection', ['2F', '4F']],
     ],
@@ -178,6 +192,7 @@ const venueLevels = {
       ['escalator', 730, 466, 'Conference Tower · 6F lobby', ['7F']],
       ['wc', 781, 456, 'Conference rooms 609–610'],
       ['accessible', 802, 469, 'Conference Tower · 6F lobby'],
+      ['changing', 760, 420, "C109 men's changing room · Conference Tower 6F · 10:30–17:30, Day 3 until 17:00 (room position approximate)", null, 'Changing'],
     ],
   },
   '7F': {
@@ -188,6 +203,7 @@ const venueLevels = {
       ['escalator', 722, 468, 'Conference Tower · 7F lobby', ['6F', '8F']],
       ['wc', 751, 479, 'International Conference Hall lobby'],
       ['accessible', 807, 465, 'Conference Room 703 lobby'],
+      ['cloak', 745, 474, 'C109 paid cloakroom · Conference Tower 7F · 10:30–16:30, Day 3 until 16:00 · ¥500 an item, +¥300 over 120 cm (position approximate)', null, 'Cloak'],
     ],
   },
   '8F': {
@@ -205,7 +221,7 @@ const venueLevels = {
   // mapped in OpenStreetMap and stays approximate.
   'OUT': {
     name: 'Outdoor entrances',
-    rooms: [venueRoom(-60, 20, 1120, 1090, '', 'ground')],
+    rooms: [venueRoom(-60, 20, 1200, 1090, '', 'ground')],
     facilities: [
       ['entry', 750, 475, 'Main entrance · 2F Entrance Plaza', ['2F'], 'Main · 2F'],
       ['entry', 750, 497, 'Conference Tower entrance', ['1F'], 'Tower'],
@@ -213,25 +229,31 @@ const venueLevels = {
       ['entry', 843, 231, 'South Exhibition Halls entrance', ['1F'], 'South'],
       ['entry', 500, 476, 'East Exhibition Halls entrance · Galleria', ['1F', '2F'], 'East 1–6'],
       ['entry', 140, 466, 'East 7–8 Link Space entrance (approximate)', ['1F'], 'East 7–8'],
-      ['station', 958, 663, 'Yurikamome · Tokyo Big Sight Station (elevated, walkway to the 2F Entrance Plaza)'],
+      ['station', 958, 663, 'Yurikamome · Tokyo Big Sight Station (U-11, formerly Kokusai-tenjijo-seimon) · elevated, 3 min walk on the deck to the 2F Entrance Plaza'],
       ['station', 519, 987, 'Yurikamome · Ariake Station'],
-      ['station', 653, 1062, 'Rinkai Line · Kokusai-tenjijo Station (underground)'],
-      ['ferry', 917, 516, 'Water bus · Ariake Passenger Terminal'],
-      ['bus', 840, 578, 'Bus · Tokyo Big Sight'],
+      ['station', 653, 1062, 'Rinkai Line · Kokusai-tenjijo Station (R03, underground) · about 7 min walk up the East Promenade'],
+      ['ferry', 917, 516, 'Water bus · Tokyo Big Sight stop (Ariake Passenger Terminal) · from Hinode Pier, about 20 min · 2 min walk'],
+      ['bus', 840, 578, 'Bus · Central Terminal (1F, under the Entrance Plaza) · C109: temporary direct Toei buses from Tokyo Station (Marunouchi South Exit) and JR Bus Kanto from the Yaesu side, about 30 min'],
       ['bus', 971, 644, 'Bus · Tokyo Big Sight Station'],
       ['bus', 603, 645, 'Bus · Tokyo Big Sight East Halls'],
       ['bus', 718, 993, 'Bus · Kokusai-tenjijo Station'],
-      ['taxi', 755, 567, 'Taxi stand · Entrance Plaza'],
-      ['taxi', 622, 1016, 'Taxi stand · Kokusai-tenjijo Station'],
+      ['taxi', 755, 567, 'Taxi stand · Central Terminal (1F, under the Entrance Plaza) · C109 asks visitors not to come by taxi'],
+      ['taxi', 622, 1016, 'Taxi stand · Kokusai-tenjijo Station · C109 asks visitors not to come by taxi'],
+      // C109
+      ['changing', 1098, 742, 'C109 changing rooms · TFT West wing 2F: women Hall 1000, men Hall 500 · from 8:00 for early changing-room tickets (A 8:00–9:30, B 9:30–11:00), then the garden cosplay area; on the way home everyone can use them until 17:30, Day 3 until 17:00', null, 'Changing'],
+      ['cloak', 1098, 800, 'C109 paid cloakroom · TFT West wing 2F · 8:30–16:30, Day 3 until 16:00 · ¥500 an item', null, 'Cloak'],
+      ['cosplay', 192, 446, 'C109 cosplay area · East 8, inside and outside the hall · Days 1–2 10:30–16:30, Day 3 10:30–16:00', null, 'Cosplay'],
+      ['cosplay', 4, 648, 'C109 cosplay area · "antenna site" outside East 7 · Days 1–3 13:00–16:00 (position approximate)', null, 'Cosplay'],
+      ['cosplay', 672, 556, 'C109 cosplay area · garden outside the Conference Tower 1F (its north side) · Days 1–2 10:30–16:30, Day 3 10:30–16:00 (position approximate)', null, 'Cosplay'],
     ],
   },
   'B1': {
     name: 'Underground parking',
     rooms: [venueRoom(272, 477, 208, 92, 'East Underground Parking', 'room'), venueRoom(685, 465, 148, 84, 'Conference Tower Parking', 'room')],
     facilities: [
-      ['parking', 354, 520, 'East Halls underground parking'],
+      ['parking', 354, 520, 'East Halls underground parking · no parking for C109 visitors (come by public transport)'],
       ['elevator', 448, 499, 'East Halls parking connection', ['1F']],
-      ['parking', 742, 515, 'Conference Tower underground parking'],
+      ['parking', 742, 515, 'Conference Tower underground parking · no parking for C109 visitors (come by public transport)'],
       ['elevator', 808, 495, 'Conference Tower parking connection', ['1F', '2F']],
     ],
   },
@@ -241,7 +263,8 @@ const venueLevels = {
 // Gate on the 2F Entrance Plaza) followed by the hall's legs (from the Main Gate). Each leg is on one floor; 1F legs
 // outside are at street level, 2F legs outside are on the raised deck. "via" says how you reach the leg, "inside" marks
 // legs inside a building. The outdoor legs follow the walkways in OpenStreetMap (site.js) and the arrows on the venue's
-// own facility guide; the indoor legs follow the concourses above. The East 7-8 Link Space end is approximate.
+// own facility guide and Comiket's C109 map of the way from Kokusai-tenjijo Station (East Promenade, Yagura Bridge);
+// the indoor legs follow the concourses above. The East 7-8 Link Space end is approximate.
 const venueRoutes = {
   from: {
     yurikamome: {
@@ -254,10 +277,10 @@ const venueRoutes = {
     rinkai: {
       name: 'Kokusai-tenjijo Sta. (Rinkai Line)',
       legs: [
-        { floor: '1F', step: 'Walk north along the promenade',
-          points: [[699, 1046], [713, 1040], [722, 1031], [734, 1031], [732, 843], [749, 825], [748, 779], [758, 769], [757, 726]] },
-        { floor: '2F', via: 'Up onto the deck', step: 'Cross the main road on the deck to the Entrance Plaza',
-          points: [[757, 726], [757, 600], [760, 560], [765, 537], [760, 500], [756, 462]] },
+        { floor: '1F', step: 'Leave the station to the right and walk north up the East Promenade (イーストプロムナード)',
+          points: [[699, 1048], [699, 1040], [713, 1040], [722, 1031], [734, 1031], [772, 1032], [770, 934], [769, 845], [767, 726]] },
+        { floor: '2F', via: 'Up onto the deck', step: 'Cross Yagura Bridge (やぐら橋) over the main road to the Entrance Plaza',
+          points: [[767, 726], [758, 690], [758, 600], [760, 560], [765, 537], [760, 500], [756, 462]] },
       ],
     },
   },
@@ -310,7 +333,7 @@ const venueRoutes = {
     s12: {
       name: 'South 1–2',
       legs: [
-        { floor: '2F', step: 'Across the Entrance Plaza and Event Plaza, then the South Connecting Passage',
+        { floor: '2F', step: 'Across the Entrance Plaza under the tower, past the Event Plaza, then the South Connecting Passage',
           points: [[756, 462], [796, 452], [812, 440], [835, 440], [855, 400], [866, 330], [868, 230], [845, 206], [830, 205]] },
         { floor: '1F', inside: true, via: 'Escalator down to 1F', step: 'South 1–2',
           points: [[837, 178], [820, 150]] },

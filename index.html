@@ -226,9 +226,9 @@ body.detail-open #venue-tools{display:none}
  <div id="list"></div>
  <div id="circles"></div>
 </div>
-<script src="venue.js?v=9"></script>
-<script src="site.js?v=3"></script>
-<script src="isometric.js?v=45"></script>
+<script src="venue.js?v=10"></script>
+<script src="site.js?v=4"></script>
+<script src="isometric.js?v=46"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {
@@ -433,7 +433,7 @@ if (!TAGS.items) TAGS.items = {};
 
 const msg = (t) => { $('#msg').textContent = t || ''; };
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const HALL = { e123: 'East 1–3', e7: 'East 7–8', w12: 'West 1–2', s12: 'South 1–2' };
+const HALL = { e123: 'East 1–3', e7: 'East 7', w12: 'West 1–2', s12: 'South 1–2' };
 const hallName = (lid) => HALL[lid.split('-')[1]] || lid;
 
 function planBoothPoint(lid, space, fallback) {

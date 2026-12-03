@@ -20,7 +20,7 @@ const firstFloor = [
       [0.84, 1, 'E1'],
     ],
   },
-  { key: 'e456', name: 'East 4–6', rect: [188, 505, 282, 94], color: '#39678c', closed: true },
+  { key: 'e456', name: 'East 4–6', rect: [188, 505, 282, 94], color: '#39678c', closed: true, note: 'Closed at C109 (renovation)' },
   {
     key: 'e7',
     name: 'East 7',
@@ -37,6 +37,7 @@ const firstFloor = [
     rect: [78, 385, 126, 72],
     color: '#4a647c',
     closed: true,
+    note: 'C109 cosplay area',
     outline: [
       [0.43, 0],
       [1, 0],
@@ -1120,9 +1121,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const named = floors[level].surfaces.filter((room) => room.label).map((room) => ({ label: room.label.toLowerCase(), at: middle(room.points) }));
       const fresh = (name, pts) => {
         const at = projectFloor(middle(pts));
-        return !named.some((room) => room.label === name.toLowerCase() || (room.label.includes(name.toLowerCase().split(' ')[0]) && Math.hypot(room.at[0] - at[0], room.at[1] - at[1]) < 150));
+        const n = name.toLowerCase();
+        return !named.some((room) => room.label === n || n.includes(room.label) || (room.label.includes(n.split(' ')[0]) && Math.hypot(room.at[0] - at[0], room.at[1] - at[1]) < 150));
       };
-      for (const [name, pts] of data.corridors) if (name && /^[\x00-\x7f]+$/.test(name) && fresh(name, pts)) mapText(name, ground(middle(pts)), '#eef3ff', 10);
+      // (one OpenStreetMap name has a typo: "Cooridor")
+      for (const [name, pts] of data.corridors) if (name && /^[\x00-\x7f]+$/.test(name) && fresh(name, pts)) mapText(name.replace('Cooridor', 'Corridor'), ground(middle(pts)), '#eef3ff', 10);
       if (level !== '1F') for (const [name, pts] of data.areas) if (name && fresh(name, pts)) mapText(name, ground(middle(pts)), '#f2f6ff', 11);
       ctx.restore();
     }
@@ -2066,8 +2069,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       return { type, index, x, y, distance: Math.hypot(x - width / 2, y - height / 2) };
     }).filter(({ x, y }) => x >= 12 && x <= width - 12 && y >= 18 && y <= height - 8);
     // Keep the selected marker, then favor the sites closest to the camera.
-    // ...and the main entrance before other chips, since every walking route passes through it
-    const main = (m) => Number(venueLevels[level].facilities[m.index][5]?.startsWith('Main') === true);
+    // ...then the main entrance, which every walking route passes through, and the C109 changing rooms
+    const main = (m) => { const f = venueLevels[level].facilities[m.index]; return f[5]?.startsWith('Main') ? 2 : f[0] === 'changing' ? 1 : 0; };
     markers.sort((a, b) => Number(b.index === facilityIndex) - Number(a.index === facilityIndex) || main(b) - main(a) || a.distance - b.distance);
     const baseUnit = transportUnit();
     for (const { type, x, y, index } of markers) {
@@ -2075,7 +2078,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const unit = current ? Math.max(5, baseUnit * 1.25) : baseUnit;
       const transport = type === 'stairs' || type === 'escalator' || type === 'elevator';
       const [, symbol, color] = venueFacilityTypes[type];
-      // an entrance says where it leads ("East 7–8", "Main Gate"); other chips show their symbol
+      // an entrance or C109 place says what it is ("East 7–8", "Main Gate", "Cosplay"); other chips show their symbol
       const icon = venueLevels[level].facilities[index][5] || symbol;
       ctx.font = '700 9px system-ui, sans-serif';
       const w = icon === symbol ? (icon.length === 3 ? 26 : 22) : Math.ceil(ctx.measureText(icon).width) + 10;
@@ -2314,6 +2317,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const roof = roofs.find((roof) => roof.key === wing.key);
     const [x, y] = screen(roof.labelAt);
     mapText(roof.name, [x, y - rise], color, 12);
+    // what C109 does with a hall that has no circles
+    if (roof.note) mapText(roof.note, [x, y - rise + 13], '#ffd9ec', 9);
   }
   function mapText(text, [x, y], color, size) {
     if (x < 0 || x > width || y < 0 || y > height) return;
