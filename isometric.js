@@ -730,8 +730,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }
   }
 
-  function roofHeight() {
-    return Math.max(6, floorUnit() * 0.35);
+  // A hall's height in the floor views: its real height, except that the West and South halls stop under the 4F
+  // halls that stand on them (the outside view shows those buildings whole).
+  const roofMetres = (roof) => (roof.key === 'w12' || roof.key === 's12' ? floorElevation['4F'] - 2 : hallMetres[roof.key] ?? 22);
+  function roofHeight(roof) {
+    return Math.max(4, metreUp(roof ? roofMetres(roof) : 18));
   }
 
   // A ribbon of glazing along every front wall, between 45% and 78% of its height.
@@ -744,7 +747,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   function drawRoofDetails(roof, h) {
     const top = roof.points.map(screen).map(([x, y]) => [x, y - h]);
     const [cx, cy] = top.reduce((sum, p) => [sum[0] + p[0] / top.length, sum[1] + p[1] / top.length], [0, 0]);
-    const unit = floorUnit();
+    const unit = metreUp(58); // sizes below were set against a 58 m reference
     if (roof.key === 'w12') {
       polygon(top.map(([x, y]) => [cx + (x - cx) * 0.72, cy + (y - cy) * 0.72]), '#e9cf9c55', '#f6e3bd');
       return;
@@ -1493,7 +1496,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     ctx.stroke();
   }
   // The Conference Tower outside (58 m): four legs, four inverted pyramids, and a thin roof over them.
-  function drawTowerOutdoor() {
+  // cap: the height in metres to draw up to (a floor view inside the tower shows only what is below it)
+  function drawTowerOutdoor(cap = 58) {
     const at = ([x, y], m) => {
       const [sx, sy] = ground([x, y]);
       return [sx, sy - metreUp(m)];
@@ -1501,10 +1505,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const [tx, ty, tw, th] = TOWER_RECT;
     const cells = [];
     for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) cells.push([tx + (i * tw) / 2, ty + (j * th) / 2, tw / 2, th / 2]);
+    const topM = Math.min(52, cap), grow = Math.max(0, Math.min(1, (topM - 10) / 42));
     const frusta = cells.map(([x, y, w, h]) => {
       const [cx, cy] = [x + w / 2, y + h / 2], [bw, bh] = [w * 0.2, h * 0.2];
       const sq = (rx, ry) => [[cx - rx, cy - ry], [cx + rx, cy - ry], [cx + rx, cy + ry], [cx - rx, cy + ry]];
-      return { top: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map((p) => at(p, 52)), base: sq(bw, bh).map((p) => at(p, 10)), ground: sq(bw, bh).map((p) => at(p, 0)), depth: ground([cx, cy])[1] };
+      // each pyramid widens from 40% of its quarter at 10 m to all of it at 52 m
+      return { top: sq(bw + (w / 2 - bw) * grow, bh + (h / 2 - bh) * grow).map((p) => at(p, topM)), base: sq(bw, bh).map((p) => at(p, 10)), ground: sq(bw, bh).map((p) => at(p, 0)), depth: ground([cx, cy])[1] };
     }).sort((a, b) => a.depth - b.depth);
     for (const { base, ground: g } of frusta) {
       for (let i = 0; i < 4; i++) {
@@ -1519,6 +1525,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       }).sort((a, b) => a.mid - b.mid);
       for (const { i, face } of faces) polygon(face, i % 2 ? '#8fb6dc' : '#bcd3ea', '#eaf4ff');
     }
+    if (cap < 58) return;
     const box = (m) => [[tx, ty], [tx + tw, ty], [tx + tw, ty + th], [tx, ty + th]].map((p) => at(p, m));
     const [, b1, b2, b3] = box(52), [r0, r1, r2, r3] = box(58);
     polygon([b3, b2, r2, r3], '#a9c8e8', '#e8f4ff');
@@ -1550,7 +1557,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
   // One wall for the open hall across its fade: the roof's footprint, rising from the roof height to the interior
   // wall height, so the box never disappears or swaps for a different one.
-  const hallWallRise = () => roofHeight() * (1 - opacity) + Math.min(18, 6 * scale * hallUnit) * opacity;
+  const hallWallRise = (roof) => roofHeight(roof) * (1 - opacity) + Math.min(18, 6 * scale * hallUnit) * opacity;
   // East 4-6 has no interior to open, so its top fades with zoom to show the stairs and walkways, keeping its walls.
   function closedTopAlpha(roof) {
     if (roof.key !== 'e456') return 1;
@@ -1575,7 +1582,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   // Doors on the walls where the entrances are (the same E1-E3, E7 and S1-S2 points the hall view labels). An entrance
   // that is not on a wall facing the viewer is skipped, and nothing is invented for halls without entrance data.
   function drawDoors(roof, rise) {
-    const edges = frontEdgeList(roof.points), unit = floorUnit();
+    const edges = frontEdgeList(roof.points), unit = metreUp(58); // door sizes were set against a 58 m reference
     for (const [u, v] of roof.entries || []) {
       const [px, py] = screen(projectFloor(locateWing(roof, [u, v])));
       let best = null;
@@ -1631,7 +1638,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       return;
     }
     const topAlpha = closedTopAlpha(item.roof);
-    drawRoofBox(item.roof, roofHeight(), {
+    drawRoofBox(item.roof, roofHeight(item.roof), {
       topAlpha,
       edge: topAlpha < 0.98 ? `rgba(176,194,245,${1 - topAlpha})` : undefined,
     });
@@ -1655,16 +1662,17 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (frameActive < 0) return;
     ctx.save();
     ctx.globalAlpha = 1;
-    drawRoofBox(frameItems[frameActive].roof, hallWallRise(), { topAlpha: 1 - opacity, phase: 'front', ...activeWallStyle() });
+    const open = frameItems[frameActive].roof;
+    drawRoofBox(open, hallWallRise(open), { topAlpha: 1 - opacity, phase: 'front', ...activeWallStyle() });
     for (let i = frameActive + 1; i < frameItems.length; i++) drawDepthItem(frameItems[i]);
     ctx.restore();
   }
   function drawVenue(opacity) {
-    const rise = roofHeight();
     drawVenueRooms();
-    // the hall boxes' shadows on the ground (their height here is the map's, not metres)
-    const shade = new Path2D(), [sx, sy] = [SUN[0] * rise, SUN[1] * rise];
+    // the hall boxes' shadows on the ground
+    const shade = new Path2D();
     for (const roof of roofs) {
+      const rise = roofHeight(roof), [sx, sy] = [SUN[0] * rise, SUN[1] * rise];
       const ring = roof.points.map(screen), high = ring.map(([x, y]) => [x + sx, y + sy]);
       addShadowRing(shade, high);
       for (let i = 0; i < ring.length; i++) {
@@ -1677,7 +1685,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     for (const link of connectors) {
       polygon(link.map(screen), '#28396f');
       polygon(
-        link.map(screen).map(([x, y]) => [x, y - rise * 0.27]),
+        link.map(screen).map(([x, y]) => [x, y - metreUp(5)]),
         '#7087b3',
         '#9db4d8',
       );
@@ -1686,7 +1694,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const end = frameActive >= 0 ? frameActive : frameItems.length;
     for (let i = 0; i < end; i++) drawDepthItem(frameItems[i]);
     if (frameActive >= 0) {
-      drawRoofBox(frameItems[frameActive].roof, hallWallRise(), { phase: 'back', ...activeWallStyle() });
+      drawRoofBox(frameItems[frameActive].roof, hallWallRise(frameItems[frameActive].roof), { phase: 'back', ...activeWallStyle() });
     }
     const concourseAlpha = smooth((scale / fitScale(venueBounds) - 1.2) / 0.3);
     if (concourseAlpha > 0.01) {
@@ -1701,10 +1709,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
 
   // Neighboring floors keep a fixed height above and below the current one, so they move with the map and never
   // slide against it while zooming. Floors below always show; floors above fade out as you zoom in on the current floor.
-  // Every floor sits at a fixed height in world units, so the stack moves with the map exactly. The exhibition level
-  // is taller than the others, and the Conference Tower has no 3F-5F.
-  const floorElevation = { OUT: 0, B1: -1, '1F': 0, '2F': 1.3, '3F': 2.1, '4F': 2.9, '5F': 3.7, '6F': 4.5, '7F': 5.3, '8F': 6.1 };
-  const floorUnit = () => (venueBounds[1][1] - venueBounds[1][0]) * 0.2 * scale;
+  // Every floor sits at its real height in metres, drawn at the same scale as the outside view, so the stack moves
+  // with the map exactly and the buildings keep their real proportions. The heights are estimates: 2F is the deck
+  // level (7 m); the West and South upper halls sit on the 1F halls; 6F-8F are inside the Conference Tower (58 m).
+  const floorElevation = { OUT: 0, B1: -7, '1F': 0, '2F': 7, '3F': 13, '4F': 20, '5F': 27, '6F': 33, '7F': 39, '8F': 46 };
+  const floorUnit = () => metreUp(1);
   function floorStack(direction) {
     if (level === 'OUT') return [];
     const index = venueFloorOrder.indexOf(level);
@@ -1814,11 +1823,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       if (alpha <= 0.01) continue;
       ctx.save();
       ctx.globalAlpha = alpha;
-      const placed = f.decks.map((points) => slab(points, f.dy, Math.max(5, floorUnit() * 0.45), '#1d2f8c', '#13206e', '#9db2f2', '#6f86d6'));
+      const placed = f.decks.map((points) => slab(points, f.dy, Math.max(3, metreUp(1.5)), '#1d2f8c', '#13206e', '#9db2f2', '#6f86d6'));
       floorLabel(f, placed.flat(), 1, `${f.neighbor} below`, '#dce9ff', '#c4d3ff');
       ctx.restore();
     }
-    if (floorElevation[level] >= floorElevation['6F']) drawTowerPyramids(1, false);
+    if (floorElevation[level] >= floorElevation['6F']) drawTowerPyramids(1, floorElevation[level] - 1);
   }
   // Elevators become glass shafts with a cab at every floor they serve; escalators and stairs become inclined boxes
   // with treads, side trusses and handrails, ending on a landing pad on the destination floor. Sizes follow the
@@ -1908,51 +1917,14 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }
   }
   // The Conference Tower: four inverted glass-and-titanium pyramids carry the 6F plate over the 2F entrance plaza.
-  function drawTowerPyramids(alpha, withBody = true, columns = false) {
+  // The Conference Tower in a floor view: the outside view's model, standing on the 1F plane. From a tower floor
+  // (6F-8F) only the part below that floor is drawn.
+  function drawTowerPyramids(alpha, cap = 58) {
     if (alpha <= 0.02) return;
-    const unit = floorUnit(), at = ([x, y], e) => {
-      const [sx, sy] = screen(projectFloor([x, y]));
-      return [sx, sy - (e - floorElevation[level]) * unit];
-    };
-    const [tx, ty, tw, th] = [665, 385, 158, 111], low = floorElevation['2F'], high = floorElevation['6F'];
-    const cells = [];
-    for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) cells.push([tx + (i * tw) / 2, ty + (j * th) / 2, tw / 2, th / 2]);
-    const frusta = cells.map(([x, y, w, h]) => {
-      const top = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map((p) => at(p, high));
-      const [cx, cy] = [x + w / 2, y + h / 2], [bw, bh] = [w * 0.2, h * 0.2];
-      const base = [[cx - bw, cy - bh], [cx + bw, cy - bh], [cx + bw, cy + bh], [cx - bw, cy + bh]].map((p) => at(p, low));
-      const ground = [[cx - bw, cy - bh], [cx + bw, cy - bh], [cx + bw, cy + bh], [cx - bw, cy + bh]].map((p) => at(p, 0));
-      return { top, base, ground, depth: top[0][1] + top[2][1] };
-    }).sort((a, b) => a.depth - b.depth);
     ctx.save();
     ctx.globalAlpha = alpha;
-    // The tower body above the pyramids, up to the 8F roof, so they never end in empty air.
-    const roofHigh = floorElevation['8F'] + 0.4;
-    const body = (e) => [[tx, ty], [tx + tw, ty], [tx + tw, ty + th], [tx, ty + th]].map((p) => at(p, e));
-    const [b0, b1, b2, b3] = body(high), [r0, r1, r2, r3] = body(roofHigh);
-    if (withBody) {
-      polygon([b3, b2, r2, r3], '#a9c8e888', '#e8f4ff');
-      polygon([b2, b1, r1, r2], '#7ea8d488', '#e8f4ff');
-      polygon([r0, r1, r2, r3], '#dcecfa99', '#ffffff');
-    }
-    if (columns) {
-      // four support columns carry the pyramids from the ground up to the 2F plaza level
-      for (const { base, ground } of frusta) {
-        for (let i = 0; i < 4; i++) {
-          const j = (i + 1) % 4;
-          polygon([base[i], base[j], ground[j], ground[i]], i % 2 ? '#7f93b8' : '#a5b8d6', '#dfe9fb');
-        }
-      }
-    }
-    for (const { top, base } of frusta) {
-      const center = top.concat(base).reduce((sum, p) => [sum[0] + p[0] / 8, sum[1] + p[1] / 8], [0, 0]);
-      // Back faces first, so the front faces always paint over them.
-      const faces = [0, 1, 2, 3].map((i) => {
-        const j = (i + 1) % 4, face = [top[i], top[j], base[j], base[i]];
-        return { i, face, mid: face.reduce((sum, p) => sum + p[1] / 4, 0) };
-      }).sort((a, b) => a.mid - b.mid);
-      for (const { i, face } of faces) polygon(face, i % 2 ? '#8fb6dc' : '#bcd3ea', '#eaf4ff');
-    }
+    ctx.translate(0, (floorElevation[level] - floorElevation['1F']) * floorUnit());
+    drawTowerOutdoor(cap);
     ctx.restore();
   }
   function drawFloorsAbove() {
@@ -1969,8 +1941,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       ctx.save();
       ctx.globalAlpha = alpha;
       // A shadow on the floor underneath, then the raised slab with a bright rim, so it reads as hovering above.
-      if (f.k === 1) for (const points of f.decks) polygon(points.map(([x, y]) => [x, y + floorUnit() * 0.05]), '#0a1450a0');
-      const placed = f.decks.map((points) => slab(points, f.dy, Math.max(6, floorUnit() * 0.45), '#9fd0ff8c', '#6aa3e8a0', '#f2f9ff', '#dff0ff'));
+      if (f.k === 1) for (const points of f.decks) polygon(points.map(([x, y]) => [x, y + metreUp(1)]), '#0a1450a0');
+      const placed = f.decks.map((points) => slab(points, f.dy, Math.max(3, metreUp(1.5)), '#9fd0ff8c', '#6aa3e8a0', '#f2f9ff', '#dff0ff'));
       floorLabel(f, placed.flat(), -1, `${f.neighbor} above`, '#ffffff', '#ffffff');
       ctx.restore();
     }
@@ -1979,7 +1951,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
 
   function drawVenueRooms() {
     const palette = { walk: '#7794bb', hall: '#426d9c', room: '#5a7297', court: '#537d81', plaza: '#9db4cf' };
-    const full = Math.max(3, floorUnit() * 0.1);
+    const full = Math.max(2, metreUp(1.2));
     const { surfaces } = floors[level];
     for (const room of surfaces) {
       if (room.kind === 'deck') continue;
@@ -1987,7 +1959,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         polygon(room.points.map(screen), '#21468f', '#335fae');
         continue;
       }
-      const rise = room.kind === 'plaza' ? Math.max(2, floorUnit() * 0.03) : full;
+      const rise = room.kind === 'plaza' ? Math.max(1.5, metreUp(0.4)) : full;
       // on 2F the Entrance and Event Plazas are the same outdoor deck as the walkway from the station
       const deck = level === '2F' && room.kind === 'court';
       drawEdges(room.points, rise, deck ? DECK.side : '#253867', undefined, true);
@@ -2079,7 +2051,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   let frameFacilities = { models: [], chips: [] };
   // Models and chips are laid out once per frame: every on-screen stair, escalator, elevator and gate is drawn, while
   // chips (the small labels) step aside from each other.
-  const transportUnit = () => Math.max(2.6, Math.min(16, floorUnit() * 0.05));
+  const transportUnit = () => Math.max(2.6, Math.min(16, metreUp(2.9)));
   function layoutFacilities() {
     markerHits.length = 0;
     transportLinks = [];
@@ -2978,7 +2950,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         }
         return hit;
       };
-      if (inside(y) || ((roof !== activeWing || opacity < 1) && inside(y + roofHeight()))) return roof;
+      if (inside(y) || ((roof !== activeWing || opacity < 1) && inside(y + roofHeight(roof)))) return roof;
     }
     return null;
   }

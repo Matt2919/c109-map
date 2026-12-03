@@ -32,7 +32,8 @@ const venueRoom = (x, y, w, h, label, kind = 'hall') => ({
   points: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], label, kind,
 });
 const venueWalk = (points, label) => ({ points, label, kind: 'walk' });
-const towerPlate = (label) => venueRoom(665, 385, 158, 111, label, 'room');
+// the Conference Tower's floor plate, as OpenStreetMap outlines the tower (6F-8F plans are fitted into it)
+const towerPlate = (label) => venueRoom(713, 424, 106, 104, label, 'room');
 
 // C109 West–South reception (C109 catalog notes, p18–19)
 const WEST_SOUTH_RECEPTION = "C109 West–South early-entry reception · Entrance Plaza 2F beside Tully's (by the Event Plaza) · early entry with a West–South ticket: reception from 8:00, then wait on the West rooftop until the 10:30 opening · morning entry (from 11:00) has no reception and waits in Promenade Park or the East parking lot; afternoon entry (about 12:30) waits in Promenade Park and comes in from the West side only · same-day afternoon wristbands on sale from 12:30 near the big screen on this plaza (position approximate)";
@@ -201,34 +202,34 @@ const venueLevels = {
   },
   '6F': {
     name: 'Conference Tower',
-    rooms: [towerPlate(''), venueRoom(676, 399, 54, 43, '601–604'), venueRoom(749, 399, 61, 43, '605–610'), venueRoom(678, 443, 131, 39, 'Conference Tower lobby', 'walk')],
+    rooms: [towerPlate(''), venueRoom(720, 437, 36, 40, '601–604'), venueRoom(769, 437, 41, 40, '605–610'), venueRoom(722, 478, 88, 37, 'Conference Tower lobby', 'walk')],
     facilities: [
-      ['elevator', 702, 456, 'Conference Tower · 6F lobby', ['1F', '2F', '7F', '8F']],
-      ['escalator', 730, 466, 'Conference Tower · 6F lobby', ['7F']],
-      ['wc', 781, 456, 'Conference rooms 609–610'],
-      ['accessible', 802, 469, 'Conference Tower · 6F lobby'],
-      ['changing', 760, 420, "C109 men's changing room · Conference Tower 6F · 10:30–17:30, Day 3 until 17:00 (room position approximate)", null, 'Changing'],
+      ['elevator', 738, 491, 'Conference Tower · 6F lobby', ['1F', '2F', '7F', '8F']],
+      ['escalator', 757, 500, 'Conference Tower · 6F lobby', ['7F']],
+      ['wc', 791, 491, 'Conference rooms 609–610'],
+      ['accessible', 805, 503, 'Conference Tower · 6F lobby'],
+      ['changing', 777, 457, "C109 men's changing room · Conference Tower 6F · 10:30–17:30, Day 3 until 17:00 (room position approximate)", null, 'Changing'],
     ],
   },
   '7F': {
     name: 'International Conference Hall',
-    rooms: [towerPlate(''), venueRoom(698, 400, 95, 60, 'International Conference Hall'), venueRoom(674, 404, 24, 50, '701–702'), venueRoom(771, 459, 41, 27, '703'), venueRoom(680, 460, 91, 27, 'Lobby', 'walk')],
+    rooms: [towerPlate(''), venueRoom(735, 438, 64, 56, 'International Conference Hall'), venueRoom(719, 442, 16, 47, '701–702'), venueRoom(784, 493, 28, 25, '703'), venueRoom(723, 494, 61, 25, 'Lobby', 'walk')],
     facilities: [
-      ['elevator', 695, 470, 'Conference Tower · 7F lobby', ['1F', '2F', '6F', '8F']],
-      ['escalator', 722, 468, 'Conference Tower · 7F lobby', ['6F', '8F']],
-      ['wc', 751, 479, 'International Conference Hall lobby'],
-      ['accessible', 807, 465, 'Conference Room 703 lobby'],
-      ['cloak', 745, 474, 'C109 paid cloakroom · Conference Tower 7F · 10:30–16:30, Day 3 until 16:00 · ¥500 an item, +¥300 over 120 cm (position approximate)', null, 'Cloak'],
+      ['elevator', 733, 504, 'Conference Tower · 7F lobby', ['1F', '2F', '6F', '8F']],
+      ['escalator', 751, 502, 'Conference Tower · 7F lobby', ['6F', '8F']],
+      ['wc', 771, 512, 'International Conference Hall lobby'],
+      ['accessible', 808, 499, 'Conference Room 703 lobby'],
+      ['cloak', 767, 507, 'C109 paid cloakroom · Conference Tower 7F · 10:30–16:30, Day 3 until 16:00 · ¥500 an item, +¥300 over 120 cm (position approximate)', null, 'Cloak'],
     ],
   },
   '8F': {
     name: 'Conference rooms 801–805',
-    rooms: [towerPlate(''), venueRoom(674, 396, 45, 49, '801'), venueRoom(726, 396, 48, 36, '802–803'), venueRoom(776, 412, 37, 65, '804–805'), venueRoom(675, 449, 98, 35, 'Conference Tower lobby', 'walk')],
+    rooms: [towerPlate(''), venueRoom(719, 434, 30, 46, '801'), venueRoom(754, 434, 32, 34, '802–803'), venueRoom(787, 449, 25, 61, '804–805'), venueRoom(720, 484, 66, 33, 'Conference Tower lobby', 'walk')],
     facilities: [
-      ['elevator', 746, 463, 'Conference Tower · 8F lobby', ['1F', '2F', '6F', '7F']],
-      ['wc', 758, 443, 'Conference rooms 802–803'],
-      ['accessible', 726, 446, 'Conference Tower · 8F lobby'],
-      ['food', 694, 470, 'Conference Tower dining'],
+      ['elevator', 767, 497, 'Conference Tower · 8F lobby', ['1F', '2F', '6F', '7F']],
+      ['wc', 775, 478, 'Conference rooms 802–803'],
+      ['accessible', 754, 481, 'Conference Tower · 8F lobby'],
+      ['food', 732, 504, 'Conference Tower dining'],
     ],
   },
   // Outdoor view: the site around the building. Positions come from OpenStreetMap (see site.js and
