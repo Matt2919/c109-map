@@ -383,9 +383,26 @@ function planBoothPoint(lid, space, fallback) {
 }
 function alignEastRowAArea(lid, area) {
   if (!lid.endsWith('-e7') || !area?.cells) return area;
+  // Each Row A booth's cell moves to where the plan draws it, and every genre / sub-genre area that covered its old
+  // catalog cell now covers the new one (the catalog's three long strips are no longer drawn).
+  const moved = [];
   for (const space of Object.keys(area.cells)) {
     const cell = eastRowACell(space);
-    if (cell) area.cells[space] = [cell.x, cell.y, cell.w, cell.h];
+    if (!cell) continue;
+    const now = [cell.x, cell.y, cell.w, cell.h];
+    moved.push({ old: area.cells[space], now });
+    area.cells[space] = now;
+  }
+  const holds = (r, o) => {
+    const cx = o[0] + o[2] / 2, cy = o[1] + o[3] / 2;
+    return cx >= r[0] - .5 && cx <= r[0] + r[2] + .5 && cy >= r[1] - .5 && cy <= r[1] + r[3] + .5;
+  };
+  for (const sub of area.subs || []) {
+    if (!sub.rects) continue;
+    const hit = moved.filter((m) => sub.rects.some((r) => holds(r, m.old)));
+    if (!hit.length) continue;
+    sub.rects = sub.rects.filter((r) => !moved.some((m) => holds(r, m.old)));
+    for (const m of hit) sub.rects.push(m.now);
   }
   return area;
 }
