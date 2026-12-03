@@ -663,6 +663,79 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     return Math.max(6, floorUnit() * 0.35);
   }
 
+  // A ribbon of glazing along every front wall, between 45% and 78% of its height.
+  function drawWindowBand(roof, h) {
+    for (const [x1, y1, x2, y2] of frontEdgeList(roof.points)) {
+      polygon([[x1, y1 - h * 0.45], [x2, y2 - h * 0.45], [x2, y2 - h * 0.78], [x1, y1 - h * 0.78]], '#9fd0ff40', '#cfe8ff66');
+    }
+  }
+  // Roof plant boxes, and the 6,000 sq m exhibition area on the West halls' roof (per the venue's own figures).
+  function drawRoofDetails(roof, h) {
+    const top = roof.points.map(screen).map(([x, y]) => [x, y - h]);
+    const [cx, cy] = top.reduce((sum, p) => [sum[0] + p[0] / top.length, sum[1] + p[1] / top.length], [0, 0]);
+    const unit = floorUnit();
+    if (roof.key === 'w12') {
+      polygon(top.map(([x, y]) => [cx + (x - cx) * 0.72, cy + (y - cy) * 0.72]), '#e9cf9c55', '#f6e3bd');
+      return;
+    }
+    const size = Math.max(3, unit * 0.12);
+    for (const [ox, oy] of roof.key === 'e8' ? [[0, 0]] : [[-0.32, -0.1], [0.28, 0.08]]) {
+      const bx = cx + (top[1][0] - top[0][0]) * ox, by = cy + (top[2][1] - top[0][1]) * oy;
+      polygon([[bx - size, by], [bx + size, by], [bx + size, by - size * 0.9], [bx - size, by - size * 0.9]], '#5d6fb6', '#aab9ee');
+      polygon([[bx - size, by - size * 0.9], [bx + size, by - size * 0.9], [bx + size * 1.5, by - size * 1.3], [bx - size * 0.5, by - size * 1.3]], '#aebbec', '#dfe6ff');
+    }
+  }
+  const ground = ([x, y]) => screen(projectFloor([x, y]));
+  function drawTree([x, y]) {
+    const [sx, sy] = ground([x, y]), u = Math.max(3, floorUnit() * 0.16);
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx, sy - u * 1.3);
+    ctx.strokeStyle = '#4a3a2f';
+    ctx.lineWidth = Math.max(1.2, u * 0.25);
+    ctx.stroke();
+    for (const [dy, r, color] of [[2.0, 1.15, '#1f6b46'], [2.6, 0.95, '#2f8a5b'], [3.1, 0.65, '#46a873']]) {
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - u * dy, u * r, u * r * 0.72, 0, 0, 2 * Math.PI);
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+  }
+  // "Saw, Sawing": the giant saw by Claes Oldenburg and Coosje van Bruggen near the Conference Tower.
+  function drawSaw([x, y]) {
+    const [sx, sy] = ground([x, y]), u = Math.max(4, floorUnit() * 0.2);
+    const blade = [[0, 0], [2.4, -3.6], [2.9, -3.3], [0.5, 0.3]].map(([a, b]) => [sx + a * u, sy + b * u]);
+    polygon(blade, '#c9d4e8', '#f4f8ff');
+    for (let i = 0; i < 6; i++) {
+      const t = i / 6, bx = sx + (0.5 + 2.4 * t) * u, by = sy + (0.3 - 3.6 * t) * u;
+      polygon([[bx, by], [bx + 0.35 * u, by + 0.05 * u], [bx + 0.15 * u, by + 0.35 * u]], '#9aa9c8');
+    }
+    polygon([[2.9, -3.3], [3.5, -3.7], [3.9, -3.1], [3.3, -2.8]].map(([a, b]) => [sx + a * u, sy + b * u]), '#b8452f', '#ffb8a8');
+  }
+  // The Yurikamome guideway beside the station: an elevated deck on pillars with a train (approximate position).
+  function drawGuideway() {
+    const unit = floorUnit(), lift = unit * 1.15, a = [560, 664], b = [900, 664];
+    const deck = [[a[0], a[1] - 4], [b[0], b[1] - 4], [b[0], b[1] + 4], [a[0], a[1] + 4]].map(ground);
+    for (let x = a[0]; x <= b[0]; x += 55) {
+      const [px, py] = ground([x, a[1] + 3]);
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(px, py - lift);
+      ctx.strokeStyle = '#6b7fb8';
+      ctx.lineWidth = Math.max(2, unit * 0.06);
+      ctx.stroke();
+    }
+    slab(deck, -lift, Math.max(3, unit * 0.08), '#8da0d2', '#4a5c99', '#d7e2ff', '#6a7fc0');
+    const car = (x1, x2) => {
+      const h = Math.max(6, unit * 0.2), p = (x, y, z) => { const [sx, sy] = ground([x, y]); return [sx, sy - lift - z]; };
+      polygon([p(x1, 668, 0), p(x2, 668, 0), p(x2, 668, h), p(x1, 668, h)], '#f2f6ff', '#c3d0ee');
+      polygon([p(x1, 668, h * 0.45), p(x2, 668, h * 0.45), p(x2, 668, h * 0.62), p(x1, 668, h * 0.62)], '#2f6fd0');
+      polygon([p(x1, 660, h), p(x2, 660, h), p(x2, 668, h), p(x1, 668, h)], '#dfe7f8', '#c3d0ee');
+    };
+    car(700, 745);
+    car(748, 793);
+    if (scale >= fitScale(venueBounds) * 0.9) mapText('Yurikamome (approx.)', ground([640, 664]).map((v, i) => (i ? v - lift - unit * 0.3 : v)), '#e6f1ff', 10);
+  }
   // The site seen from outside: ground, raised decks, the halls at their real relative heights, glass roofs, the
   // Conference Tower, and gates at every way in. All heights are in floor units, so they stay locked to the map.
   function drawOutdoor() {
@@ -693,7 +766,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         draw: () => {
           const h = (heights[roof.key] ?? 1.5) * unit;
           drawEdges(roof.points, h, '#1c2d78', '#3c55b0', true);
+          drawWindowBand(roof, h);
+          drawDoors(roof, h);
           polygon(roof.points.map(screen).map(([x, y]) => [x, y - h]), roof.color, '#aac2e7');
+          drawRoofDetails(roof, h);
           drawHallName(roof, '#f8faff', h);
           if (roof.key === 'w12' && roof.atriumFloor) {
             // glass lid over the two-tier West Atrium
@@ -726,6 +802,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         if (scale >= fitScale(venueBounds) * 0.9) mapText('East Galleria (glass roof)', screen(projectFloor([333, 481])).map((v, i) => (i ? v - roofLift : v)), '#e6f5ff', 10);
       },
     });
+    const trees = [[600, 655], [632, 655], [664, 655], [696, 655], [728, 656], [800, 656], [832, 654], [868, 650], [520, 650], [552, 650],
+      [496, 600], [872, 470], [886, 420], [872, 300], [866, 250], [884, 160]];
+    for (const tree of trees) items.push({ y: ground(tree)[1], draw: () => drawTree(tree) });
+    items.push({ y: ground([655, 600])[1], draw: () => drawSaw([655, 600]) });
+    items.push({ y: ground([730, 664])[1], draw: drawGuideway });
     for (const item of items.sort((a, b) => a.y - b.y)) item.draw();
   }
   // A gate: two posts, a lintel and a canopy, over glass doors.
@@ -760,11 +841,54 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const ratio = scale / fitScale(venueBounds);
     return reducedMotion.matches ? Number(ratio < 1.3 || 0.2) : 1 - 0.82 * smooth((ratio - 1) / 0.7);
   }
+  // Screen-space [x1, y1, x2, y2] for every wall facing the viewer.
+  function frontEdgeList(points) {
+    const corners = points.map(screen);
+    let area = 0;
+    for (let i = 0; i < corners.length; i++) {
+      const [ax, ay] = corners[i], [bx, by] = corners[(i + 1) % corners.length];
+      area += ax * by - bx * ay;
+    }
+    const edges = [];
+    for (let i = 0; i < corners.length; i++) {
+      const [x1, y1] = corners[i], [x2, y2] = corners[(i + 1) % corners.length];
+      if ((area > 0 ? 1 : -1) * (x2 - x1) < 0) edges.push([x1, y1, x2, y2]);
+    }
+    return edges;
+  }
+  // Doors on the walls where the entrances are (the same E1-E3, E7 and S1-S2 points the hall view labels). An entrance
+  // that is not on a wall facing the viewer is skipped, and nothing is invented for halls without entrance data.
+  function drawDoors(roof, rise) {
+    const edges = frontEdgeList(roof.points), unit = floorUnit();
+    for (const [u, v] of roof.entries || []) {
+      const [px, py] = screen(projectFloor(locateWing(roof, [u, v])));
+      let best = null;
+      for (const [x1, y1, x2, y2] of edges) {
+        const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
+        const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / (len * len)));
+        const qx = x1 + dx * t, qy = y1 + dy * t, d = Math.hypot(px - qx, py - qy);
+        if (!best || d < best.d) best = { d, qx, qy, tx: dx / len, ty: dy / len };
+      }
+      if (!best || best.d > Math.max(10, unit * 0.25)) continue;
+      const hw = Math.max(2.5, unit * 0.07), dh = rise * 0.62;
+      const at = (side, lift) => [best.qx + best.tx * hw * side, best.qy + best.ty * hw * side - lift];
+      polygon([at(-1.35, 0), at(1.35, 0), at(1.35, dh * 1.08), at(-1.35, dh * 1.08)], '#e4f0ff', '#ffffff');
+      polygon([at(-1, 0), at(1, 0), at(1, dh), at(-1, dh)], '#17324d');
+      ctx.beginPath();
+      ctx.moveTo(...at(0, 0));
+      ctx.lineTo(...at(0, dh));
+      ctx.strokeStyle = '#8fb6d8';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      polygon([at(-1.7, dh * 1.08), at(1.7, dh * 1.08), at(1.7, dh * 1.22), at(-1.7, dh * 1.22)], '#2fa59a', '#d7fff8');
+    }
+  }
   // phase: 'all' draws everything; 'back' only the walls behind the interior; 'front' the front walls and the top.
   function drawRoofBox(roof, rise, { topAlpha = 1, phase = 'all', fill = '#192a71', edge } = {}) {
     if (phase === 'back' || (phase === 'all' && topAlpha < 1)) drawEdges(roof.points, rise, fill, edge, 'back');
     if (phase === 'back') return;
     drawEdges(roof.points, rise, fill, edge, true);
+    drawDoors(roof, rise);
     ctx.save();
     ctx.globalAlpha *= topAlpha;
     polygon(roof.points.map(screen).map(([x, y]) => [x, y - rise]), roof.color, approaching === roof.key ? '#e5fa70' : '#aac2e7');
