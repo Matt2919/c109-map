@@ -263,7 +263,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   let movement = null,
     travelDeadline = 0,
     approaching = null,
-    stagedHall = null;
+    stagedHall = null,
+    afterTravel = null;
   let opacity = 0, fadeTo = 0, fadeAt = 0, zoomGoal = null, zoomAt = 0;
   const travelTime = 280,
     revealTime = 180;
@@ -308,12 +309,15 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     travelDeadline = 0;
     movement = null;
     zoomGoal = null;
+    afterTravel = null;
   }
   function finishTravel() {
     if (!movement) return;
     center = movement.to;
     scale = movement.targetScale;
+    const next = afterTravel;
     stopTravel();
+    if (next) next();
     applyStagedHall();
     schedule();
   }
@@ -1484,6 +1488,31 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }
     schedule();
   }
+  // Changing floors pulls the camera back until every floor shows, slides the destination floor into place along
+  // the stack, then settles on it, so the move reads as travelling through the building.
+  function changeFloor(next) {
+    if (!Object.hasOwn(floors, next) || next === level) return;
+    measureViewport();
+    if (reducedMotion.matches || !width || !height || canvas.hidden || (!hall && level === '1F')) {
+      setFloor(next);
+      return;
+    }
+    stopTravel();
+    const back = Math.min(scale, fitScale(floors[level].bounds) * 0.55);
+    movement = { start: performance.now(), from: [...center], to: [...center], scale, targetScale: back };
+    travelDeadline = setTimeout(finishTravel, travelTime);
+    afterTravel = () => {
+      const [x, y] = center, shown = stackInfo.get(next)?.dy ?? 0, zoomed = scale;
+      setFloor(next);
+      center = [x, y - shown / zoomed];
+      scale = zoomed;
+      const to = floors[next].bounds.map(([a, b]) => (a + b) / 2);
+      movement = { start: performance.now(), from: [...center], to, scale: zoomed, targetScale: fitScale(floors[next].bounds) };
+      travelDeadline = setTimeout(finishTravel, travelTime);
+      schedule();
+    };
+    schedule();
+  }
   function select(s, focus) {
     if (focus) applyStagedHall();
     selected = s;
@@ -1622,7 +1651,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   new ResizeObserver(schedule).observe(canvas);
   return {
     setData,
-    setFloor,
+    setFloor: changeFloor,
     focusFacility,
     focusHall: (key) => enterWing(roofs.find((roof) => roof.key === key && !roof.closed)),
     select,
