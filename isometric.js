@@ -584,11 +584,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     target.fill(tableFaces.end);
     target.fillStyle = '#142365';
     target.fill(tableFaces.front);
-    target.fillStyle = '#6a7dcc';
+    target.fillStyle = filtered ? '#4b5ba3' : '#6a7dcc';
     target.fill(boothFaces.end);
-    target.fillStyle = '#93a5ec';
+    target.fillStyle = filtered ? '#5f70bb' : '#93a5ec';
     target.fill(boothFaces.front);
-    target.fillStyle = '#e1e8ff';
+    target.fillStyle = filtered ? '#8393d4' : '#e1e8ff';
     target.fill(boothFaces.lip);
     target.transform(1, xSlope, yOffset, ySlope, 0, 0);
     target.transform(placement.a, placement.b, placement.c, placement.d, placement.e, placement.f);
