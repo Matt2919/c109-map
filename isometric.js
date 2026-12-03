@@ -2110,8 +2110,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       return { type, index, x, y, distance: Math.hypot(x - width / 2, y - height / 2) };
     }).filter(({ x, y }) => x >= 12 && x <= width - 12 && y >= 18 && y <= height - 8);
     // Keep the selected marker, then favor the sites closest to the camera.
-    // ...then the main entrance, which every walking route passes through, and the C109 changing rooms
-    const main = (m) => { const f = venueLevels[level].facilities[m.index]; return f[5]?.startsWith('Main') ? 2 : f[0] === 'changing' || f[0] === 'queue' ? 1 : 0; };
+    // Give the main entrance and C109 wayfinding markers priority over regular facilities.
+    const main = ({ type, index }) => {
+      if (venueLevels[level].facilities[index][5]?.startsWith('Main')) return 2;
+      return Number(type === 'changing' || C109_ENTRY_HELP.has(type));
+    };
     markers.sort((a, b) => Number(b.index === facilityIndex) - Number(a.index === facilityIndex) || main(b) - main(a) || a.distance - b.distance);
     const baseUnit = transportUnit();
     for (const { type, x, y, index } of markers) {
@@ -2192,7 +2195,6 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   // floor view the legs on that floor are bold and the others faint at their own floor's height; outside, street legs
   // are on the ground, deck and 2F legs at deck height, and legs inside a building are dashed.
   let route = null;
-  const routeMetres = { '1F': 0, '2F': 7 };
   const GRID_PER_METRE = 1.0736; // the OpenStreetMap fit's scale (tools/osm_site.mjs)
   function buildRoute(fromKey, toKey) {
     const from = venueRoutes.from[fromKey], to = venueRoutes.to[toKey];
@@ -2203,12 +2205,16 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const metres = Math.round(length / GRID_PER_METRE / 10) * 10;
     return {
       legs, from: from.name, to: to.name, toKey, note: to.note, metres, minutes: Math.max(1, Math.round(metres / 75)),
-      steps: legs.map((leg) => ({ floor: leg.floor, text: leg.via ? `${leg.via}. ${leg.step}` : leg.step })),
-      bounds: boundsOf(legs.flatMap((leg) => leg.points.map(projectFloor))),
+      steps: legs.map(({ floor, inside, via, step }) => ({ floor, inside, text: via ? `${via}. ${step}` : step })),
     };
   }
+  function fitRoute(legs) {
+    const [[x0, x1], [y0, y1]] = boundsOf(legs.flatMap((leg) => leg.points.map(projectFloor)));
+    const padX = (x1 - x0) * 0.12 + 40, padY = (y1 - y0) * 0.12 + 60;
+    fit([[x0 - padX, x1 + padX], [y0 - padY, y1 + padY]], true);
+  }
   function routeScreen(leg) {
-    const lift = level === 'OUT' ? metreUp(routeMetres[leg.floor] ?? 0) : (floorElevation[leg.floor] - floorElevation[level]) * floorUnit();
+    const lift = (floorElevation[leg.floor] - floorElevation[level]) * floorUnit();
     return leg.points.map((p) => {
       const [x, y] = ground(p);
       return [x, y - lift];
@@ -2248,7 +2254,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   function routeTag(text, [x, y], fill, ink) {
     ctx.font = '700 10px system-ui, sans-serif';
     const w = ctx.measureText(text).width + 12;
-    if (x < -w || x > width + w || y < -20 || y > height + 20) return;
+    if (x < 0 || x > width || y < -20 || y > height + 20) return;
+    const inset = Math.min(w / 2 + 4, width / 2);
+    x = Math.max(inset, Math.min(width - inset, x));
     ctx.fillStyle = fill;
     ctx.strokeStyle = '#3a2600';
     ctx.lineWidth = 1.2;
@@ -2307,8 +2315,6 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       return null;
     }
     measureViewport();
-    const [[x0, x1], [y0, y1]] = route.bounds, padX = (x1 - x0) * 0.12 + 40, padY = (y1 - y0) * 0.12 + 60;
-    const target = [[x0 - padX, x1 + padX], [y0 - padY, y1 + padY]];
     if (level !== 'OUT') {
       // show the whole route from outside, cross-fading from the floor view
       const image = document.createElement('canvas');
@@ -2321,8 +2327,14 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       scale = before.scale;
       crossfade = { image, center: [...center], scale, start: performance.now() };
     }
-    fit(target, true);
+    fitRoute(route.legs);
     return route;
+  }
+  function focusRouteStep(index) {
+    const leg = route?.legs[index];
+    if (!leg) return;
+    setFloor(leg.inside ? leg.floor : 'OUT');
+    fitRoute([leg]);
   }
   function setFloor(next) {
     if (!Object.hasOwn(floors, next) || next === level) return;
@@ -3123,7 +3135,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     setData,
     setFloor: changeFloor,
     setRoute,
+    focusRouteStep,
     focusFacility,
+    focusFacilityOnFloor: (floor, index) => {
+      setFloor(floor);
+      focusFacility(index);
+    },
     focusHall: (key) => enterWing(roofs.find((roof) => roof.key === key && !roof.closed)),
     select,
     zoomBy,
