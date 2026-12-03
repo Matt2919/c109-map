@@ -239,6 +239,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     facilities = [],
     tables,
     tableFaces,
+    boothFaces,
     tops,
     perimeter = [],
     genreLabels = [],
@@ -579,12 +580,16 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   }
 
   function drawHallGeometry(target) {
-    if (!tableCuts.length) {
-      target.fillStyle = '#273a86';
-      target.fill(tableFaces.end);
-      target.fillStyle = '#142365';
-      target.fill(tableFaces.front);
-    }
+    target.fillStyle = '#273a86';
+    target.fill(tableFaces.end);
+    target.fillStyle = '#142365';
+    target.fill(tableFaces.front);
+    target.fillStyle = '#6a7dcc';
+    target.fill(boothFaces.end);
+    target.fillStyle = '#93a5ec';
+    target.fill(boothFaces.front);
+    target.fillStyle = '#e1e8ff';
+    target.fill(boothFaces.lip);
     target.transform(1, xSlope, yOffset, ySlope, 0, 0);
     target.transform(placement.a, placement.b, placement.c, placement.d, placement.e, placement.f);
     target.fillStyle = '#697abc';
@@ -1059,7 +1064,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   function cellPath(path, c) {
     path.rect(c.x + 0.13, c.y + 0.16, Math.max(0.2, c.w - 0.26), Math.max(0.2, c.h - 0.32));
   }
-  function addTableFaces({ x, y, w, h }) {
+  // One raised block per booth, drawn over the shared table body so every booth reads as its own block.
+  function addBoothFaces({ x, y, w, h }) {
+    const [bx, by, bw, bh] = [x + 0.13, y + 0.16, Math.max(0.2, w - 0.26), Math.max(0.2, h - 0.32)];
+    addTableFaces({ x: bx, y: by, w: bw, h: bh }, boothFaces, 2.6);
+  }
+  function addTableFaces({ x, y, w, h }, faces = tableFaces, depthUnits = 3.6) {
     const frontX = activeWing.turn ? x : x + w;
     const backX = activeWing.turn ? x + w : x;
     const frontY = activeWing.turn === 2 ? y : y + h;
@@ -1067,16 +1077,24 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const left = project(backX, frontY);
     const corner = project(frontX, frontY);
     const right = project(frontX, backY);
-    const depth = 2.8 * hallUnit;
+    const depth = depthUnits * hallUnit;
     for (const [path, start, end] of [
-      [tableFaces.front, left, corner],
-      [tableFaces.end, corner, right],
+      [faces.front, left, corner],
+      [faces.end, corner, right],
     ]) {
       path.moveTo(...start);
       path.lineTo(...end);
       path.lineTo(end[0], end[1] + depth);
       path.lineTo(start[0], start[1] + depth);
       path.closePath();
+    }
+    if (faces.lip) {
+      const lip = depth * 0.28;
+      faces.lip.moveTo(...left);
+      faces.lip.lineTo(...corner);
+      faces.lip.lineTo(corner[0], corner[1] + lip);
+      faces.lip.lineTo(left[0], left[1] + lip);
+      faces.lip.closePath();
     }
   }
   function measureViewport() {
@@ -1140,6 +1158,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       inversePlacement = placement.inverse();
       hallUnit = Math.sqrt(sx * sy);
       tableFaces = { front: new Path2D(), end: new Path2D() };
+      boothFaces = { front: new Path2D(), end: new Path2D(), lip: new Path2D() };
       const tableRects = Array.from(svg.querySelectorAll('rect[fill="#cfe3f7"]'), (r) => ({
         x: +r.getAttribute('x'),
         y: +r.getAttribute('y'),
@@ -1185,6 +1204,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         cells.push(c);
         bySpace.set(c.s, c);
         cellPath(tops, c);
+        addBoothFaces(c);
         // Wall-side booths can sit outside the plan's table islands.
         if (
           aligned ||
