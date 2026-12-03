@@ -416,7 +416,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     ctx.globalAlpha = opacity;
     drawHallFloor();
     const animated = movement || zoomGoal || cameraIdleTimer || opacity !== fadeTo;
-    if (animated && scale * d <= 2) {
+    if (scale * d <= hallDensity()) {
       if (!hallLayer) hallLayer = rasterizeHall();
       const [layerX, layerY] = screen([bounds[0][0], bounds[1][0]]);
       ctx.drawImage(
@@ -452,7 +452,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     ctx.transform(scale, xSlope * scale, yOffset * scale, ySlope * scale, 0, 0);
     ctx.transform(placement.a, placement.b, placement.c, placement.d, placement.e, placement.f);
     if (opacity > 0 && tableCuts.length && (!wideCuts || (!overviewLayer && overviewImage)))
-      drawCuts(cutScale >= 12, targetOpacity > 0 && !wideCuts && !animated && !approaching);
+      drawCuts(cutScale >= 12, targetOpacity > 0 && !wideCuts && !approaching);
 
     ctx.restore();
     drawLandmarks();
@@ -472,7 +472,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     else if (facilityIndex === null) drawGenreLabels();
     ctx.font = '600 10px ui-monospace, monospace';
     ctx.textAlign = 'center';
-    if (scale * hallUnit >= 1.15)
+    const labelAlpha = smooth((scale * hallUnit - 1.0) / 0.3);
+    ctx.save();
+    ctx.globalAlpha *= labelAlpha;
+    if (labelAlpha > 0.01)
       for (const label of labels) {
         const [x, y] = screen(label.xy);
         if (x > 8 && x < width - 8 && y > 12 && y < height - 4) {
@@ -482,6 +485,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
           ctx.restore();
         }
       }
+    ctx.restore();
     pins.length = 0;
     for (const cell of active ? [...favorites.filter((c) => c !== active), active] : favorites) {
       const [x, y] = screen(point(cell)),
@@ -515,6 +519,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     drawFacilityChips();
     drawFloorsAbove();
     drawStackLinks();
+  }
+  // The cached bitmap is as sharp as vector drawing up to this many screen pixels per map unit, so the choice never
+  // depends on whether a gesture is in progress.
+  function hallDensity() {
+    const [[left, right], [top, bottom]] = bounds;
+    return Math.min(2, 2350 / Math.max(right - left, bottom - top + 4 * hallUnit));
   }
   function makeHallLayer(maxDensity = 2, maxEdge = 2350) {
     const layer = document.createElement('canvas');
@@ -812,10 +822,14 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (frameActive >= 0) {
       drawRoofBox(frameItems[frameActive].roof, hallWallRise(), { phase: 'back', ...activeWallStyle() });
     }
-    if (scale >= fitScale(venueBounds) * 1.25) {
+    const concourseAlpha = smooth((scale / fitScale(venueBounds) - 1.2) / 0.3);
+    if (concourseAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha *= concourseAlpha;
       for (const [x, y, text] of concourseLabels) {
         mapText(text, screen(projectFloor([x, y])), '#e6eeff', 10);
       }
+      ctx.restore();
     }
   }
 
@@ -888,6 +902,22 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const [x, y] = visible.reduce((best, point) => (point[0] > best[0] ? point : best));
     laneText(name, [x + 16, y], color, 10);
   }
+  // The neighbor's long label hands over to the short stack label as the whole stack comes into view.
+  function floorLabel(f, points, direction, text, nearColor, farColor) {
+    const t = f.k === 1 ? smooth(farFloors() / 0.4) : 1;
+    if (t < 0.99) {
+      ctx.save();
+      ctx.globalAlpha *= 1 - t;
+      stackLabel(text, points, direction, nearColor);
+      ctx.restore();
+    }
+    if (t > 0.01) {
+      ctx.save();
+      ctx.globalAlpha *= t;
+      farLabel(f.neighbor, points, farColor);
+      ctx.restore();
+    }
+  }
   let labelLanes = [];
   // Stack labels step aside from each other instead of piling up.
   function laneText(text, [x, y], color, size) {
@@ -919,8 +949,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       ctx.save();
       ctx.globalAlpha = alpha;
       const placed = f.decks.map((points) => slab(points, f.dy, Math.max(5, floorUnit() * 0.45), '#1d2f8c', '#13206e', '#9db2f2', '#6f86d6'));
-      if (f.k === 1 && far < 0.3) stackLabel(`${f.neighbor} below`, placed.flat(), 1, '#dce9ff');
-      else farLabel(f.neighbor, placed.flat(), '#c4d3ff');
+      floorLabel(f, placed.flat(), 1, `${f.neighbor} below`, '#dce9ff', '#c4d3ff');
       ctx.restore();
     }
     if (floorElevation[level] >= floorElevation['6F']) drawTowerPyramids(1, false);
@@ -1075,8 +1104,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       // A shadow on the floor underneath, then the raised slab with a bright rim, so it reads as hovering above.
       if (f.k === 1) for (const points of f.decks) polygon(points.map(([x, y]) => [x, y + floorUnit() * 0.05]), '#0a1450a0');
       const placed = f.decks.map((points) => slab(points, f.dy, Math.max(6, floorUnit() * 0.45), '#9fd0ff8c', '#6aa3e8a0', '#f2f9ff', '#dff0ff'));
-      if (f.k === 1 && far < 0.3) stackLabel(`${f.neighbor} above`, placed.flat(), -1, '#ffffff');
-      else farLabel(f.neighbor, placed.flat(), '#ffffff');
+      floorLabel(f, placed.flat(), -1, `${f.neighbor} above`, '#ffffff', '#ffffff');
       ctx.restore();
     }
     if (floorElevation[level] < floorElevation['6F']) drawTowerPyramids(Math.max(near, far));
@@ -1198,9 +1226,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const top = y - 16 - rise;
       const half = Math.max(13, transport ? unit * 3.6 : 0);
       const bottom = y + (transport ? unit * 1.25 : 0);
-      if (top < 0 || markerHits.some(m => Math.abs(x - m.x) < half + m.half && top < m.bottom + 3 && bottom > m.top - 3)) continue;
-      frameFacilities.chips.push({ x, top, w, icon, color, current });
+      if (top < 0 || markerHits.some(m => Math.abs(x - m.x) < half + m.half && top < m.bottom + 3 && bottom > m.top - 3)) {
+        // hidden by decluttering: fades out instead of vanishing
+        frameFacilities.chips.push({ x, top, w, icon, color, current, key: `${level}:${index}`, visible: false });
+        continue;
+      }
       markerHits.push({ x, half, top, bottom, index });
+      frameFacilities.chips.push({ x, top, w, icon, color, current, key: `${level}:${index}`, visible: true });
     }
   }
   function drawFacilityModel({ type, x, y, unit }) {
@@ -1208,8 +1240,24 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     else if (type === 'entry') drawGate(x, y, unit);
     else drawStation(x, y, unit);
   }
+  const chipFades = new Map();
+  let chipAt = 0;
   function drawFacilityChips() {
-    for (const { x, top, w, icon, color, current } of frameFacilities.chips) {
+    const now = performance.now();
+    const step = reducedMotion.matches ? 1 : Math.min(50, Math.max(16, now - chipAt)) / 160;
+    chipAt = now;
+    const seen = new Set();
+    let moving = false;
+    for (const { x, top, w, icon, color, current, key, visible } of frameFacilities.chips) {
+      seen.add(key);
+      const fade = chipFades.get(key) ?? { alpha: 0 };
+      const target = visible ? 1 : 0;
+      fade.alpha += Math.max(-step, Math.min(step, target - fade.alpha));
+      chipFades.set(key, fade);
+      if (fade.alpha !== target) moving = true;
+      if (fade.alpha <= 0.01) continue;
+      ctx.save();
+      ctx.globalAlpha *= fade.alpha;
       ctx.fillStyle = current ? '#f0ff90' : color;
       ctx.strokeStyle = '#d7e6ff';
       ctx.lineWidth = 1;
@@ -1219,7 +1267,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       ctx.textAlign = 'center';
       ctx.fillStyle = current ? '#182951' : '#fff';
       ctx.fillText(icon, x, top + 11);
+      ctx.restore();
     }
+    for (const key of chipFades.keys()) if (!seen.has(key)) chipFades.delete(key);
+    if (moving) schedule();
   }
   function drawFacilities() {
     layoutFacilities();
@@ -1315,12 +1366,17 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const point = projectFloor(locateWing(activeWing, [u, v]));
       mapText(title, screen(point), '#e6faff', 11);
     }
-    if (scale * hallUnit > 1.45) {
+    const wcAlpha = smooth((scale * hallUnit - 1.3) / 0.3);
+    if (wcAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha *= wcAlpha;
       for (const point of facilities.labels) mapText('WC', screen(point), '#f1faff', 10);
+      ctx.restore();
     }
   }
 
   function drawCuts(sharp, canLoad) {
+    let fadingTiles = false;
     const nearby = [];
     for (const cut of tableCuts) {
       const [x, y] = screen(cut.center);
@@ -1345,12 +1401,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
           .decode()
           .then(() => {
             tile.ready = true;
+            tile.readyAt = performance.now();
           })
           .catch(() => {})
           .finally(() => {
             tile.pending = false;
             inflight--;
-            if (!cameraIdleTimer) schedule();
+            schedule();
           });
       }
       let tile = cutImages.get(file);
@@ -1358,14 +1415,25 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         sprite = cut.sprite;
         tile = cutImages.get(sprite.file);
       }
-      if (tile?.ready) paintCut(ctx, tile.image, sprite, cut.cell);
-      else if (overviewImage && cut.cell.preview != null)
+      if (tile?.ready) {
+        // a sharp tile fades in over the preview already on screen, so it never pops
+        const age = tile.readyAt ? (performance.now() - tile.readyAt) / 220 : 1;
+        if (age < 1) {
+          if (overviewImage && cut.cell.preview != null) paintCut(ctx, overviewImage, previewSprite(cut.cell.preview), cut.cell);
+          fadingTiles = true;
+        }
+        ctx.save();
+        ctx.globalAlpha *= Math.min(1, age);
+        paintCut(ctx, tile.image, sprite, cut.cell);
+        ctx.restore();
+      } else if (overviewImage && cut.cell.preview != null)
         paintCut(ctx, overviewImage, previewSprite(cut.cell.preview), cut.cell);
     }
     for (const [file, tile] of cutImages) {
       if (cutImages.size <= tileLimit + 20) break;
       if (!tile.pending && !wanted.has(file)) cutImages.delete(file);
     }
+    if (fadingTiles) schedule();
   }
 
   function previewSprite(slot) {
