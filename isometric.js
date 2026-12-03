@@ -839,11 +839,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       else lineTo(pts, depot);
     }
     // A building touching the venue's own halls, tower or concourses is part of Big Sight and stays when the
-    // neighbours fade out.
+    // neighbours fade out, as does one used by C109 itself.
     const venueBoxes = [...firstFloor.map((wing) => wingRect(wing)), [713, 424, 819, 528], [688, 465, 845, 571]];
     const buildings = venueSite.buildings.map(([h, pts, name]) => {
       const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-      const own = venueBoxes.some(([x0, y0, x1, y1]) => Math.min(...xs) < x1 && Math.max(...xs) > x0 && Math.min(...ys) < y1 && Math.max(...ys) > y0);
+      // Tokyo Fashion Town holds C109's early changing rooms and a cloakroom, so it stays too
+      const own = name === 'Tokyo Fashion Town Building' || venueBoxes.some(([x0, y0, x1, y1]) => Math.min(...xs) < x1 && Math.max(...xs) > x0 && Math.min(...ys) < y1 && Math.max(...ys) > y0);
       return { h, pts: P(pts), name, own };
     });
     // Shadows, built once: the shift for a height is the same in projected units at every zoom.

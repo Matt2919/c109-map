@@ -179,7 +179,7 @@ const venueLevels = {
     name: 'South parking access',
     rooms: [venueRoom(782, 32, 98, 30, 'South Parking', 'room'), venueRoom(856, 62, 24, 148, 'South 3–4 access', 'walk')],
     facilities: [
-      ['parking', 809, 45, 'South Halls parking access · no parking for C109 visitors (come by public transport)'],
+      ['parking', 809, 45, 'South Halls parking access · no parking for general visitors at C109 (come by public transport)'],
       ['accessible', 868, 69, 'South Halls parking access'],
       ['elevator', 868, 107, 'South elevator connection', ['2F', '4F']],
     ],
@@ -251,9 +251,9 @@ const venueLevels = {
     name: 'Underground parking',
     rooms: [venueRoom(272, 477, 208, 92, 'East Underground Parking', 'room'), venueRoom(685, 465, 148, 84, 'Conference Tower Parking', 'room')],
     facilities: [
-      ['parking', 354, 520, 'East Halls underground parking · no parking for C109 visitors (come by public transport)'],
+      ['parking', 354, 520, 'East Halls underground parking · no parking for general visitors at C109 (come by public transport)'],
       ['elevator', 448, 499, 'East Halls parking connection', ['1F']],
-      ['parking', 742, 515, 'Conference Tower underground parking · no parking for C109 visitors (come by public transport)'],
+      ['parking', 742, 515, 'Conference Tower underground parking · no parking for general visitors at C109 (come by public transport)'],
       ['elevator', 808, 495, 'Conference Tower parking connection', ['1F', '2F']],
     ],
   },
