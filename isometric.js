@@ -463,9 +463,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       return;
     }
     if (level !== '1F') {
+      drawHallShells();
       drawLevelSite();
       drawVenueRooms();
       drawIndoor();
+      drawTowerFromFloor();
       drawFacilities();
       drawFloorsAbove();
       drawStackLinks();
@@ -1637,6 +1639,17 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       drawFacilityModel(item.model);
       return;
     }
+    if (item.slab) {
+      ctx.save();
+      ctx.globalAlpha = item.slab.alpha;
+      slab(item.slab.points, item.slab.dy, Math.max(3, metreUp(1.5)), ...ABOVE_STYLE);
+      ctx.restore();
+      return;
+    }
+    if (item.tower) {
+      drawTowerPyramids(item.tower);
+      return;
+    }
     const topAlpha = closedTopAlpha(item.roof);
     drawRoofBox(item.roof, roofHeight(item.roof), {
       topAlpha,
@@ -1649,9 +1662,22 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   // open hall's slot, so its roof never jumps to a different layer when the fade starts.
   function layoutDepth() {
     const mean = (points) => points.map(screen).reduce((sum, p) => sum + p[1], 0) / points.length;
+    const extra = [];
+    if (level === '1F') {
+      const { near, far } = aboveFades();
+      for (const f of floorStack(-1)) {
+        const alpha = f.k === 1 ? near : far;
+        if (!lowAbove(f.neighbor) || alpha <= 0.01) continue;
+        // decks are already in screen coordinates
+        for (const points of f.decks) extra.push({ slab: { points, dy: f.dy, alpha }, y: points.reduce((sum, p) => sum + p[1], 0) / points.length });
+      }
+      const tower = Math.max(near, far);
+      if (tower > 0.02) extra.push({ tower, y: Math.max(...TOWER_RECT_POINTS.map((p) => screen(projectFloor(p))[1])) });
+    }
     frameItems = [
       ...roofs.map((roof) => ({ roof, y: mean(roof.points) })),
       ...frameFacilities.models.map((model) => ({ model, y: model.y })),
+      ...extra,
     ].sort((a, b) => a.y - b.y);
     frameActive = opacity > 0 && activeWing ? frameItems.findIndex((item) => item.roof?.key === activeWing.key) : -1;
   }
@@ -1927,26 +1953,49 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     drawTowerOutdoor(cap);
     ctx.restore();
   }
-  function drawFloorsAbove() {
+  // How much the floors above show: the next floor up fades as you zoom in, the rest show only when zoomed out wide.
+  function aboveFades() {
     const ratio = scale / fitScale(floors[level].bounds);
     const [fadeFrom, fadeTo2] = level === 'B1' ? [0.8, 1.4] : floorFade;
     const t = Math.max(0, Math.min(1, (ratio - fadeFrom) / (fadeTo2 - fadeFrom)));
-    const near = reducedMotion.matches ? Number(t === 0) : 1 - t * t * (3 - 2 * t);
-    const far = farFloors();
-    const stack = floorStack(-1);
-    for (const f of stack) {
+    return { near: reducedMotion.matches ? Number(t === 0) : 1 - t * t * (3 - 2 * t), far: farFloors() };
+  }
+  // From 1F, floors above that are lower than the hall roofs (2F, 3F) are drawn in the halls' front-to-back order
+  // (layoutDepth), so a hall in front of them hides them; higher floors hover above everything.
+  const lowAbove = (name) => level === '1F' && floorElevation[name] < floorElevation['4F'];
+  const ABOVE_STYLE = ['#9fd0ff8c', '#6aa3e8a0', '#f2f9ff', '#dff0ff'];
+  function drawFloorsAbove() {
+    const { near, far } = aboveFades();
+    for (const f of floorStack(-1)) {
       const alpha = f.k === 1 ? near : far;
       stackInfo.set(f.neighbor, { dy: f.dy, alpha });
       if (alpha <= 0.01) continue;
       ctx.save();
       ctx.globalAlpha = alpha;
-      // A shadow on the floor underneath, then the raised slab with a bright rim, so it reads as hovering above.
-      if (f.k === 1) for (const points of f.decks) polygon(points.map(([x, y]) => [x, y + metreUp(1)]), '#0a1450a0');
-      const placed = f.decks.map((points) => slab(points, f.dy, Math.max(3, metreUp(1.5)), '#9fd0ff8c', '#6aa3e8a0', '#f2f9ff', '#dff0ff'));
+      let placed;
+      if (lowAbove(f.neighbor)) placed = f.decks.map((points) => points.map(([x, y]) => [x, y + f.dy]));
+      else {
+        // A shadow on the floor underneath, then the raised slab with a bright rim, so it reads as hovering above.
+        if (f.k === 1) for (const points of f.decks) polygon(points.map(([x, y]) => [x, y + metreUp(1)]), '#0a1450a0');
+        placed = f.decks.map((points) => slab(points, f.dy, Math.max(3, metreUp(1.5)), ...ABOVE_STYLE));
+      }
       floorLabel(f, placed.flat(), -1, `${f.neighbor} above`, '#ffffff', '#ffffff');
       ctx.restore();
     }
-    if (floorElevation[level] < floorElevation['6F']) drawTowerPyramids(Math.max(near, far));
+  }
+  // The tower seen from B1-5F, and the 1F hall shells seen from 2F and 3F, standing on the 1F plane.
+  function drawTowerFromFloor() {
+    if (level === '1F' || floorElevation[level] >= floorElevation['6F']) return;
+    const { near, far } = aboveFades();
+    drawTowerPyramids(Math.max(near, far));
+  }
+  function drawHallShells() {
+    if (level === '1F' || level === 'B1' || floorElevation[level] >= floorElevation['4F']) return;
+    ctx.save();
+    ctx.translate(0, (floorElevation[level] - floorElevation['1F']) * floorUnit());
+    ctx.globalAlpha = 0.5;
+    for (const roof of [...roofs].sort((a, b) => a.labelAt[1] - b.labelAt[1])) drawRoofBox(roof, roofHeight(roof), { topAlpha: 0.45 });
+    ctx.restore();
   }
 
   function drawVenueRooms() {
