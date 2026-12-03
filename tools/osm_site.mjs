@@ -16,7 +16,7 @@ way["building"](${BBOX});relation["building"](${BBOX});way["highway"](${BBOX});w
 node["railway"~"station|stop"](${BBOX});node["public_transport"="station"](${BBOX});node["highway"="bus_stop"](${BBOX});
 node["amenity"~"taxi|ferry_terminal"](${BBOX});node["entrance"](${BBOX});node["natural"="tree"](${BBOX});
 node["tourism"="artwork"](${BBOX});way["natural"~"water|coastline"](${BBOX});way["leisure"~"park|garden"](${BBOX});
-way["landuse"="grass"](${BBOX}););out geom tags;`;
+way["landuse"="grass"](${BBOX});way["building:part"](${BBOX}););out geom tags;`;
 
 // Public Overpass servers are often busy, and some answer an overload with an XML error page; try each in turn.
 let data = null;
@@ -36,6 +36,7 @@ for (const server of ['https://overpass-api.de/api/interpreter', 'https://overpa
 }
 if (!data?.elements?.length) throw new Error('No Overpass server answered with data');
 const { elements, osm3s } = data;
+if (process.argv.includes('--dump')) writeFileSync(process.argv[process.argv.indexOf('--dump') + 1], JSON.stringify(data));
 const byId = new Map(elements.map((e) => [e.type[0] + e.id, e]));
 
 // Local metres around the venue, then the fitted transform onto the schematic grid.
@@ -170,6 +171,32 @@ const closed = (e) => {
   return g.length > 3 && g[0].lat === g[g.length - 1].lat && g[0].lon === g[g.length - 1].lon;
 };
 const middle = (pts) => pts[Math.floor(pts.length / 2)];
+// A relation's outer ring: its outer member ways joined end to end.
+const outerRings = (e) => {
+  const parts = (e.members || []).filter((m) => m.role === 'outer' && m.geometry?.length).map((m) => m.geometry.filter(Boolean));
+  const rings = [];
+  while (parts.length) {
+    let ring = parts.shift();
+    for (let grew = true; grew && parts.length; ) {
+      grew = false;
+      const end = ring.at(-1);
+      const i = parts.findIndex((p) => (p[0].lat === end.lat && p[0].lon === end.lon) || (p.at(-1).lat === end.lat && p.at(-1).lon === end.lon));
+      if (i >= 0) {
+        const next = parts.splice(i, 1)[0];
+        ring = ring.concat((next[0].lat === end.lat && next[0].lon === end.lon ? next : next.reverse()).slice(1));
+        grew = true;
+      }
+    }
+    rings.push(ring.map(grid));
+  }
+  return rings;
+};
+const heightOf = (t) => Number(t.height) || Number(t['building:levels']) * 3.5 || 0;
+// building:part ways carry the heights of towers whose outline has none
+const parts = elements.filter((e) => e.type === 'way' && e.tags?.['building:part'] && heightOf(e.tags)).map((e) => {
+  const g = line(e);
+  return { h: heightOf(e.tags), c: [0, 1].map((i) => g.reduce((s, p) => s + p[i], 0) / g.length) };
+});
 
 const site = { roads: [], walks: [], plazas: [], rails: [], buildings: [], parks: [], water: [], trees: [], points: [] };
 
@@ -185,6 +212,17 @@ if (bay) site.water.push(bay);
 
 const ROAD_CLASS = { motorway: 5, motorway_link: 4, trunk: 5, trunk_link: 4, primary: 4, secondary: 4, tertiary: 3, unclassified: 2, residential: 2, service: 1 };
 const BIG_SIGHT = new Set([...Object.values(OSM_HALLS), 'w154080988', 'w154080996']);
+function addBuilding(ring2, t) {
+  const c = [0, 1].map((i) => ring2.reduce((s, p) => s + p[i], 0) / ring2.length);
+  if (!inBox(c) || inHall(c)) return;
+  const partHeight = Math.max(0, ...parts.filter((p) => inside(p.c, ring2)).map((p) => p.h));
+  const height = Math.min(200, heightOf(t) || partHeight || 10);
+  const P = polygon(ring2, 1.2);
+  if (P) site.buildings.push([Math.round(height), P, t['name:en'] || '']);
+}
+for (const e of elements) {
+  if (e.type === 'relation' && e.tags?.building && !BIG_SIGHT.has('r' + e.id)) for (const ring2 of outerRings(e)) addBuilding(ring2, e.tags);
+}
 for (const e of elements) {
   const t = e.tags || {};
   if (e.type !== 'way') continue;
@@ -209,11 +247,7 @@ for (const e of elements) {
     const kind = t.railway === 'subway' || t.tunnel === 'yes' ? 't' : /ゆりかもめ|Yurikamome/.test(t.name || '') ? 'y' : 'd';
     for (const piece of clipLine(g)) site.rails.push([kind, layer, round(simplify(piece, 1.5))]);
   } else if (t.building && !BIG_SIGHT.has(e.type[0] + e.id) && closed(e)) {
-    const ring2 = g.slice(0, -1), c = [0, 1].map((i) => ring2.reduce((s, p) => s + p[i], 0) / ring2.length);
-    if (!inBox(c) || inHall(c)) continue;
-    const height = Math.min(120, Number(t.height) || Number(t['building:levels']) * 3.5 || 10);
-    const P = polygon(ring2, 1.2);
-    if (P) site.buildings.push([Math.round(height), P, t['name:en'] || '']);
+    addBuilding(g.slice(0, -1), t);
   } else if ((t.leisure === 'park' || t.leisure === 'garden' || t.landuse === 'grass') && closed(e)) {
     const P = polygon(g.slice(0, -1), 1.5);
     if (P) site.parks.push(P);

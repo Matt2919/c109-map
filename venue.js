@@ -207,7 +207,7 @@ const venueLevels = {
       ['entry', 764, 390, 'West Exhibition Halls entrance', ['1F']],
       ['entry', 843, 231, 'South Exhibition Halls entrance', ['1F']],
       ['entry', 500, 476, 'East Exhibition Halls entrance · Galleria', ['1F', '2F']],
-      ['entry', 150, 490, 'East 7–8 Link Space entrance (approximate)', ['1F']],
+      ['entry', 140, 466, 'East 7–8 Link Space entrance (approximate)', ['1F']],
       ['station', 958, 663, 'Yurikamome · Tokyo Big Sight Station (elevated, walkway to the 2F Entrance Plaza)'],
       ['station', 519, 987, 'Yurikamome · Ariake Station'],
       ['station', 653, 1062, 'Rinkai Line · Kokusai-tenjijo Station (underground)'],

@@ -322,7 +322,30 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     applyStagedHall();
     schedule();
   }
+  // Changing floors cross-fades from a snapshot of the last frame, moved with the camera, so the switch never cuts.
+  let crossfade = null;
+  function drawCrossfade(now) {
+    if (!crossfade) return;
+    const t = (now - crossfade.start) / 380;
+    if (t >= 1 || reducedMotion.matches) {
+      crossfade = null;
+      return;
+    }
+    const d = canvas.width / width, k = scale / crossfade.scale;
+    ctx.save();
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    ctx.globalAlpha = 1 - smooth(t);
+    ctx.translate(width / 2 + (crossfade.center[0] - center[0]) * scale, height / 2 + (crossfade.center[1] - center[1]) * scale);
+    ctx.scale(k, k);
+    ctx.drawImage(crossfade.image, -width / 2, -height / 2, width, height);
+    ctx.restore();
+    schedule();
+  }
   function paint(now) {
+    paintScene(now);
+    drawCrossfade(now);
+  }
+  function paintScene(now) {
     if ((!hall && level === '1F') || !canvas.clientWidth || !canvas.clientHeight || canvas.hidden) return;
     measureViewport();
     if (!movement) applyStagedHall();
@@ -390,10 +413,17 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     ctx.lineWidth = 0.7 / scale;
     ctx.stroke();
     ctx.restore();
-    drawFloorContext();
+    if (level === '1F') {
+      drawFloorContext();
+      drawSiteContext();
+    } else {
+      drawSiteContext();
+      drawFloorContext();
+    }
     if (level === 'OUT') {
+      layoutFacilities();
       drawOutdoor();
-      drawFacilities();
+      drawFacilityChips();
       return;
     }
     if (level !== '1F') {
@@ -686,8 +716,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }
   }
   const ground = ([x, y]) => screen(projectFloor([x, y]));
-  function drawTree([x, y]) {
-    const [sx, sy] = ground([x, y]), u = Math.max(1.5, metreUp(8) / 3.4);
+  function drawTree([x, y], dy = 0) {
+    const [sx, sy0] = ground([x, y]), sy = sy0 + dy, u = Math.max(1.5, metreUp(8) / 3.4);
     ctx.beginPath();
     ctx.moveTo(sx, sy);
     ctx.lineTo(sx, sy - u * 1.3);
@@ -759,51 +789,75 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     return siteCache;
   }
   const ROAD_WIDTH = [27, 37, 53, 75, 107]; // projected units: service, minor, tertiary, primary/secondary, trunk/motorway
-  function withGround(draw) {
+  function withGround(draw, dy = 0) {
     const [ox, oy] = screen([0, 0]);
     ctx.save();
-    ctx.translate(ox, oy);
+    ctx.translate(ox, oy + dy);
     ctx.scale(scale, scale);
     draw();
+    ctx.restore();
+  }
+  function drawSiteGround(site) {
+    ctx.fillStyle = '#2a63b8';
+    ctx.fill(site.water);
+    ctx.fillStyle = '#2f7a5a';
+    ctx.fill(site.parks);
+    ctx.fillStyle = '#6f86b8';
+    ctx.fill(site.plazas);
+    ctx.lineCap = ctx.lineJoin = 'round';
+    for (let c = 0; c < 5; c++) {
+      ctx.strokeStyle = '#1a2a6a';
+      ctx.lineWidth = ROAD_WIDTH[c] + 10;
+      ctx.stroke(site.roads[c]);
+    }
+    for (let c = 0; c < 5; c++) {
+      ctx.strokeStyle = c >= 3 ? '#56607e' : '#4b5675';
+      ctx.lineWidth = ROAD_WIDTH[c];
+      ctx.stroke(site.roads[c]);
+    }
+    ctx.strokeStyle = '#a9b8dc';
+    ctx.lineWidth = 14;
+    ctx.stroke(site.walks);
+    ctx.setLineDash([6, 6]);
+    ctx.strokeStyle = '#d4ddf5';
+    ctx.stroke(site.steps);
+    ctx.setLineDash([30, 22]);
+    ctx.strokeStyle = '#ffffff55';
+    ctx.lineWidth = 10;
+    ctx.stroke(site.tunnel);
+    ctx.setLineDash([]);
+    ctx.strokeStyle = '#7a86a8';
+    ctx.lineWidth = 6;
+    ctx.stroke(site.depot);
+  }
+  // The outside from every floor view: the site's ground lies on the 1F plane, so it lines up with the halls above and
+  // below it, and the neighbouring buildings and street trees fade in as you zoom out wide.
+  function drawSiteContext() {
+    const site = sitePaths();
+    if (!site || level === 'OUT' || level === 'B1') return;
+    const dy = (floorElevation[level] - floorElevation['1F']) * floorUnit();
+    const ratio = scale / fitScale(floors[level].bounds);
+    const wide = reducedMotion.matches ? Number(ratio < 1.3) : 1 - smooth((ratio - 0.9) / 0.8);
+    ctx.save();
+    ctx.globalAlpha = level === '1F' ? 0.8 : 0.3 + 0.45 * wide;
+    withGround(() => drawSiteGround(site), dy);
+    ctx.restore();
+    if (wide <= 0.01) return;
+    ctx.save();
+    ctx.globalAlpha = wide * (level === '1F' ? 0.95 : 0.6);
+    const mean = (pts) => pts.reduce((sum, p) => sum + p[1], 0) / pts.length;
+    const things = [
+      ...site.buildings.map((b) => ({ y: mean(b.pts.map(screen)), draw: () => slab(b.pts.map(screen), dy - metreUp(b.h), metreUp(b.h), '#8796c4', '#3a4f8f', '#c3cdec', '#5f74b8') })),
+      ...site.trees.map((t) => ({ y: ground(t)[1], draw: () => drawTree(t, dy) })),
+    ].filter((item) => item.y + dy > -100 && item.y + dy < height + 200);
+    for (const item of things.sort((a, b) => a.y - b.y)) item.draw();
     ctx.restore();
   }
   function drawOutdoor() {
     const site = sitePaths();
     drawVenueRooms(); // the ground
     if (!site) return;
-    withGround(() => {
-      ctx.fillStyle = '#2a63b8';
-      ctx.fill(site.water);
-      ctx.fillStyle = '#2f7a5a';
-      ctx.fill(site.parks);
-      ctx.fillStyle = '#6f86b8';
-      ctx.fill(site.plazas);
-      ctx.lineCap = ctx.lineJoin = 'round';
-      for (let c = 0; c < 5; c++) {
-        ctx.strokeStyle = '#1a2a6a';
-        ctx.lineWidth = ROAD_WIDTH[c] + 10;
-        ctx.stroke(site.roads[c]);
-      }
-      for (let c = 0; c < 5; c++) {
-        ctx.strokeStyle = c >= 3 ? '#56607e' : '#4b5675';
-        ctx.lineWidth = ROAD_WIDTH[c];
-        ctx.stroke(site.roads[c]);
-      }
-      ctx.strokeStyle = '#a9b8dc';
-      ctx.lineWidth = 14;
-      ctx.stroke(site.walks);
-      ctx.setLineDash([6, 6]);
-      ctx.strokeStyle = '#d4ddf5';
-      ctx.stroke(site.steps);
-      ctx.setLineDash([30, 22]);
-      ctx.strokeStyle = '#ffffff55';
-      ctx.lineWidth = 10;
-      ctx.stroke(site.tunnel);
-      ctx.setLineDash([]);
-      ctx.strokeStyle = '#7a86a8';
-      ctx.lineWidth = 6;
-      ctx.stroke(site.depot);
-    });
+    withGround(() => drawSiteGround(site));
     const mean = (points) => points.reduce((sum, p) => sum + p[1], 0) / points.length;
     const fadeIn = smooth((scale / fitScale(floors.OUT.bounds) - 0.9) / 0.4);
     // Everything that stands up is drawn back to front by its position on the map.
@@ -828,7 +882,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         },
       });
     }
-    items.push({ y: mean([projectFloor([766, 476])].map(screen)), draw: drawTowerOutdoor });
+    // the tower sorts by its front corner, so the entrances beneath it draw first
+    items.push({ y: Math.max(...[[713, 424], [819, 424], [819, 528], [713, 528]].map((p) => ground(p)[1])), draw: drawTowerOutdoor });
+    for (const model of frameFacilities.models) items.push({ y: model.y, draw: () => drawFacilityModel(model) });
     items.push({
       y: mean(connectors[0].map(screen)),
       draw: () => {
@@ -2217,9 +2273,14 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     travelDeadline = setTimeout(finishTravel, travelTime);
     afterTravel = () => {
       const [x, y] = center, shown = stackInfo.get(next)?.dy ?? 0, zoomed = scale;
+      const image = document.createElement('canvas');
+      image.width = canvas.width;
+      image.height = canvas.height;
+      image.getContext('2d').drawImage(canvas, 0, 0);
       setFloor(next);
       center = [x, y - shown / zoomed];
       scale = zoomed;
+      crossfade = { image, center: [...center], scale: zoomed, start: performance.now() };
       const to = floors[next].bounds.map(([a, b]) => (a + b) / 2);
       movement = { start: performance.now(), from: [...center], to, scale: zoomed, targetScale: fitScale(floors[next].bounds) };
       travelDeadline = setTimeout(finishTravel, travelTime);
