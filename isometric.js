@@ -207,6 +207,8 @@ function createIsometricMap(canvas, onPick, onHall) {
   const cutImages = new Map();
   let tableCuts = [],
     inflight = 0;
+  let hallLayer = null,
+    cutIdleTimer = 0;
 
   function point(cell) {
     return project(cell.x + cell.w / 2, cell.y + cell.h / 2);
@@ -278,35 +280,26 @@ function createIsometricMap(canvas, onPick, onHall) {
     ctx.save();
     ctx.globalAlpha = opacity;
     drawHallFloor();
-    ctx.save();
-    ctx.translate(ox, oy);
-    ctx.scale(scale, scale);
-    ctx.fillStyle = '#273a86';
-    ctx.fill(tableFaces.end);
-    ctx.fillStyle = '#142365';
-    ctx.fill(tableFaces.front);
-    ctx.restore();
+    if (!hallLayer) hallLayer = rasterizeHall();
+    const [layerX, layerY] = screen([bounds[0][0], bounds[1][0]]);
+    ctx.drawImage(
+      hallLayer,
+      layerX,
+      layerY,
+      (bounds[0][1] - bounds[0][0]) * scale,
+      (bounds[1][1] - bounds[1][0] + 4 * hallUnit) * scale,
+    );
 
     ctx.save();
     ctx.translate(ox, oy);
     ctx.transform(scale, xSlope * scale, yOffset * scale, ySlope * scale, 0, 0);
     ctx.transform(placement.a, placement.b, placement.c, placement.d, placement.e, placement.f);
-    ctx.fillStyle = '#697abc';
-    ctx.fill(tables);
-    ctx.fillStyle = filtered ? '#788cd5' : '#cfdbff';
-    ctx.fill(tops);
-    for (const [color, path] of colorPaths) {
-      ctx.fillStyle = color;
-      ctx.fill(path);
-    }
     const active = bySpace.get(selected);
     if (active) {
       ctx.fillStyle = '#f2ff94';
       ctx.fillRect(active.x, active.y, active.w, active.h);
     }
-    ctx.fillStyle = '#a9bed9';
-    ctx.fill(facilities.path);
-    if (scale * hallUnit >= cutZoom - 1e-8 && opacity > 0) drawCuts();
+    if (!movement && !cutIdleTimer && scale * hallUnit >= cutZoom - 1e-8 && opacity > 0) drawCuts();
     ctx.restore();
     drawWalls();
     drawLandmarks();
@@ -366,6 +359,45 @@ function createIsometricMap(canvas, onPick, onHall) {
     }
     ctx.restore();
   }
+  function rasterizeHall() {
+    const layer = document.createElement('canvas');
+    const [[left, right], [top, bottom]] = bounds;
+    const layerWidth = right - left,
+      layerHeight = bottom - top + 4 * hallUnit;
+    const density = Math.min(2, 2350 / Math.max(layerWidth, layerHeight));
+    layer.width = Math.ceil(layerWidth * density);
+    layer.height = Math.ceil(layerHeight * density);
+    const layerCtx = layer.getContext('2d');
+    const sx = layer.width / layerWidth,
+      sy = layer.height / layerHeight;
+    layerCtx.setTransform(sx, 0, 0, sy, -left * sx, -top * sy);
+    layerCtx.fillStyle = '#273a86';
+    layerCtx.fill(tableFaces.end);
+    layerCtx.fillStyle = '#142365';
+    layerCtx.fill(tableFaces.front);
+    layerCtx.transform(1, xSlope, yOffset, ySlope, 0, 0);
+    layerCtx.transform(placement.a, placement.b, placement.c, placement.d, placement.e, placement.f);
+    layerCtx.fillStyle = '#697abc';
+    layerCtx.fill(tables);
+    layerCtx.fillStyle = filtered ? '#788cd5' : '#cfdbff';
+    layerCtx.fill(tops);
+    for (const [color, path] of colorPaths) {
+      layerCtx.fillStyle = color;
+      layerCtx.fill(path);
+    }
+    layerCtx.fillStyle = '#a9bed9';
+    layerCtx.fill(facilities.path);
+    return layer;
+  }
+
+  function deferCuts() {
+    clearTimeout(cutIdleTimer);
+    cutIdleTimer = setTimeout(() => {
+      cutIdleTimer = 0;
+      schedule();
+    }, 95);
+  }
+
   function trace(points) {
     ctx.moveTo(...points[0]);
     for (const point of points.slice(1)) ctx.lineTo(...point);
@@ -493,16 +525,25 @@ function createIsometricMap(canvas, onPick, onHall) {
       wanted.add(file);
       if (!cutImages.has(file) && inflight < 8) {
         const image = new Image();
-        cutImages.set(file, image);
+        const tile = { image, ready: false, pending: true };
+        cutImages.set(file, tile);
         inflight++;
-        image.onload = image.onerror = () => {
-          inflight--;
-          schedule();
-        };
         image.src = file;
+        image
+          .decode()
+          .then(() => {
+            tile.ready = true;
+          })
+          .catch(() => {})
+          .finally(() => {
+            tile.pending = false;
+            inflight--;
+            if (!cutIdleTimer) schedule();
+          });
       }
-      const image = cutImages.get(file);
-      if (!image?.complete || !image.naturalWidth) continue;
+      const tile = cutImages.get(file);
+      if (!tile?.ready) continue;
+      const { image } = tile;
       const sw = image.naturalWidth / cols,
         sh = image.naturalHeight / rows;
       const { x, y, w, h } = cut.cell;
@@ -527,9 +568,9 @@ function createIsometricMap(canvas, onPick, onHall) {
       );
       ctx.restore();
     }
-    for (const [file, image] of cutImages) {
+    for (const [file, tile] of cutImages) {
       if (cutImages.size <= 96) break;
-      if (image.complete && !wanted.has(file)) cutImages.delete(file);
+      if (!tile.pending && !wanted.has(file)) cutImages.delete(file);
     }
   }
 
@@ -670,6 +711,42 @@ function createIsometricMap(canvas, onPick, onHall) {
     return { ...cell, x: x + w * start + (cell.x - x - w * sourceStart) * squeeze, w: cell.w * squeeze };
   }
 
+  function placeEastRowA(cell, planW, planH) {
+    const match = /^A(\d{2})(a|b|ab)?$/i.exec(cell.s);
+    if (!match) return cell;
+    const number = Number(match[1]);
+    let x, y, w, h;
+    if (number >= 1 && number <= 18) {
+      y = planH * (0.55 + (18 - number) * 0.023);
+      const outerX = planW * (0.99 - (0.34 * Math.max(0, (y + 10) / planH - 0.54)) / 0.46);
+      x = outerX - planW * 0.032;
+      w = 11;
+      h = 10;
+    } else if (number <= 34 && number >= 19) {
+      x = planW * (number >= 23 ? 0.025 + (34 - number) * 0.02 : 0.49 + (22 - number) * 0.02);
+      y = planH * 0.015;
+      w = 10;
+      h = 12;
+    } else if (number >= 35 && number <= 48) {
+      x = planW * 0.009;
+      y = planH * (0.55 + (number - 35) * 0.023 + (number > 42 ? 0.055 : 0));
+      w = 10;
+      h = 12;
+    } else return cell;
+    // Split half-circles along the row, keeping combined booths the full width of a slot.
+    if (match[2]?.length === 1) {
+      const second = match[2].toLowerCase() === 'b';
+      if (number >= 19 && number <= 34) {
+        w /= 2;
+        if (second) x += w;
+      } else {
+        h /= 2;
+        if (second) y += h;
+      }
+    }
+    return { ...cell, x, y, w, h };
+  }
+
   function setData(id, geometry, area, all, visible, options) {
     measureViewport();
     if (hall !== id) {
@@ -722,15 +799,31 @@ function createIsometricMap(canvas, onPick, onHall) {
         xy: project(+t.getAttribute('x'), +t.getAttribute('y')),
         text: t.textContent.trim(),
       }));
+      if (wing.key === 'e7') {
+        for (const [u, v] of [
+          [0.37, 0.028],
+          [0.043, 0.67],
+          [0.84, 0.66],
+        ]) {
+          labels.push({ xy: project(u * planW, v * planH), text: 'A' });
+        }
+      }
       for (const row of all) {
         const [px, py] = row.px;
         const [x, y, w, h] = area?.cells?.[row.s] || [px - 3, py - 2, 6, 4];
-        const c = placeFrontRow({ x, y, w, h, s: row.s, key: row.key }, planX, planY, planW, planH);
+        const source = { x, y, w, h, s: row.s, key: row.key };
+        const c =
+          wing.key === 'e7'
+            ? placeEastRowA(source, planW, planH)
+            : placeFrontRow(source, planX, planY, planW, planH);
         cells.push(c);
         bySpace.set(c.s, c);
         cellPath(tops, c);
         // Wall-side booths can sit outside the plan's table islands.
-        if (!tableRects.some((t) => px >= t.x && px <= t.x + t.w && py >= t.y && py <= t.y + t.h)) {
+        if (
+          (wing.key === 'e7' && c !== source) ||
+          !tableRects.some((t) => px >= t.x && px <= t.x + t.w && py >= t.y && py <= t.y + t.h)
+        ) {
           addTableFaces(c);
         }
       }
@@ -752,6 +845,7 @@ function createIsometricMap(canvas, onPick, onHall) {
       }
       approaching = null;
     }
+    hallLayer = null;
     matches = new Set(visible.map((r) => r.s));
     filtered = options.filtered;
     selected = options.selected;
@@ -803,6 +897,7 @@ function createIsometricMap(canvas, onPick, onHall) {
     y ??= height / 2;
     movement = null;
     const old = scale;
+    if (tableCuts.length) deferCuts();
     scale = Math.max(fitScale(venueBounds) * 0.55, Math.min(28 / hallUnit, scale * factor));
     center = [
       center[0] + (x - width / 2) * (1 / old - 1 / scale),
@@ -883,9 +978,11 @@ function createIsometricMap(canvas, onPick, onHall) {
       }
     const [venueX, venueY] = worldAt(x, y);
     const { x: a, y: b } = inversePlacement.transformPoint({ x: venueX, y: venueY });
-    const cell = cells.find(
-      (c) => matches.has(c.s) && a >= c.x && a <= c.x + c.w && b >= c.y && b <= c.y + c.h,
-    );
+    let cell;
+    for (const c of cells) {
+      if (!matches.has(c.s) || a < c.x || a > c.x + c.w || b < c.y || b > c.y + c.h) continue;
+      if (!cell || c.w * c.h < cell.w * cell.h) cell = c;
+    }
     const s = pin?.s || cell?.s || '';
     onPick(s === selected ? '' : s, hall);
   }
@@ -920,6 +1017,7 @@ function createIsometricMap(canvas, onPick, onHall) {
     if (before[2] && after[2]) zoomBy(after[2] / before[2], before[0], before[1]);
     center[0] -= (after[0] - before[0]) / scale;
     center[1] -= (after[1] - before[1]) / scale;
+    if (tableCuts.length) deferCuts();
     schedule();
   };
   canvas.onpointerup = (e) => {
