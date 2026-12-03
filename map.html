@@ -33,8 +33,6 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
   let isl = [], colKey = '', colYs = new Map();
   const CUT_MIN = 2, CUT_MAX = 1500, CUT_PX = 30;   // cuts from this zoom on; at most this many frames (never fewer than the booths in view); every cut is CUT_PX tall on screen at any zoom, like the dots and names
   let CU = [];   // the booths a picked genre hides: [booth, x, y, cut]
-  let ATLAS = null;
-  window.setAtlas = (a) => { ATLAS = a; if (svg) updateCuts(); };
   const cutEl = new Map(), cutBad = new Set(), boothTable = new Map();   // booth -> its cut picture beside the dot (zoomed in, near the middle of the view)
   function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; }
   window.setMap = (html, words) => {
@@ -345,7 +343,7 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
   // circle cuts beside the dots (Show menu): only zoomed in, only in view, the 48 nearest the middle; a cut that doesn't load is dropped
   // circle cuts beside the dots: only zoomed in, only in view; every booth in view gets its cut
   function updateCuts() {
-    if (!svg || !cg || !ATLAS) return;
+    if (!svg || !cg) return;
     const want = new Map(); let strictKeys = [];
     if (scaleNow >= CUT_MIN) {
       const vv = window.visualViewport, L = vv ? vv.offsetLeft : 0, T = vv ? vv.offsetTop : 0, W = vv ? vv.width : innerWidth, H = vv ? vv.height : innerHeight;
@@ -392,21 +390,19 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
       else x = t.x + t.w + off + (partner && side === 1 ? w + gp : 0);
       return { x, y: pos - h / 2, w, h };
     }
-    const sheetW = ATLAS.cols * ATLAS.cw, sheetH = ATLAS.rows * ATLAS.ch;
     const scKey = sizeScale.toFixed(3);
     const frag = document.createDocumentFragment();
     for (const [k, q] of want) {
-      const [si, ci] = q[3];
-      const cutKey = si + ':' + ci;
+      const {file, col, row, cols, rows, cw, ch} = q[3];
+      const cutKey = `${file}:${col}:${row}`;
       let d = cutEl.get(k);
       const isNew = !d || d.dataset.cut !== cutKey;
       if (isNew) {
         if (d) d.remove();
         d = el('g', { 'data-cut': cutKey }, frag);
         el('rect', { fill: '#fff' }, d);
-        const sx = (ci % ATLAS.cols) * ATLAS.cw, sy = Math.floor(ci / ATLAS.cols) * ATLAS.ch;
-        const sub = el('svg', { viewBox: `${sx} ${sy} ${ATLAS.cw} ${ATLAS.ch}`, preserveAspectRatio: 'xMidYMid meet', overflow: 'hidden' }, d);
-        el('image', { href: 'data/cuts/' + ATLAS.sheets[si], x: 0, y: 0, width: sheetW, height: sheetH, decoding: 'async' }, sub);
+        const sub = el('svg', { viewBox: `${col * cw} ${row * ch} ${cw} ${ch}`, preserveAspectRatio: 'xMidYMid meet', overflow: 'hidden' }, d);
+        el('image', { href: file, x: 0, y: 0, width: cols * cw, height: rows * ch, decoding: 'async' }, sub);
         cutEl.set(k, d);
       } else if (d.dataset.sc === scKey) {
         continue;

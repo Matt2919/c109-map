@@ -401,8 +401,9 @@ function createIsometricMap(canvas, onPick, onHall) {
     ctx.translate(ox, oy);
     ctx.transform(scale, xSlope * scale, yOffset * scale, ySlope * scale, 0, 0);
     ctx.transform(placement.a, placement.b, placement.c, placement.d, placement.e, placement.f);
-    if (opacity > 0 && (scale * hallUnit >= cutZoom || !overview) && tableCuts.length)
-      drawCuts(scale * hallUnit * d >= 18, !animated);
+    const cutScale = scale * hallUnit * d;
+    if (opacity > 0 && (cutScale >= cutZoom || !overview) && tableCuts.length)
+      drawCuts(cutScale >= 12, !animated && !approaching);
 
     ctx.restore();
     drawWalls();
@@ -496,7 +497,7 @@ function createIsometricMap(canvas, onPick, onHall) {
       );
       return;
     }
-    if (overviewJob) return;
+    if (approaching || overviewJob) return;
     const { file, cols, rows } = overview;
     if (!overviewImages.has(file)) {
       const image = new Image();
