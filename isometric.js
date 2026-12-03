@@ -681,12 +681,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility) {
 
   function drawFacilities() {
     markerHits.length = 0;
-    const markers = floors[level].markers;
-    // Render the selected marker first so nearby points cannot cover it.
-    const ordered = facilityIndex === null ? markers : [markers[facilityIndex], ...markers.filter(m => m.index !== facilityIndex)];
-    for (const { type, point, index } of ordered) {
+    const markers = floors[level].markers.map(({ type, point, index }) => {
       const [x, y] = screen(point);
-      if (x < 12 || x > width - 12 || y < 18 || y > height - 8) continue;
+      return { type, index, x, y, distance: Math.hypot(x - width / 2, y - height / 2) };
+    }).filter(({ x, y }) => x >= 12 && x <= width - 12 && y >= 18 && y <= height - 8);
+    // Keep the selected marker, then favor the sites closest to the camera.
+    markers.sort((a, b) => Number(b.index === facilityIndex) - Number(a.index === facilityIndex) || a.distance - b.distance);
+    for (const { type, x, y, index } of markers) {
       if (markerHits.some(m => Math.abs(x - m.x) < 26 && Math.abs(y - m.y) < 19)) continue;
       const [, icon, color] = venueFacilityTypes[type];
       const w = icon.length === 3 ? 26 : 22;
