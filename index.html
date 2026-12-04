@@ -141,17 +141,6 @@ span.acct{color:var(--mut)}
 #map-style{position:absolute;left:12px;top:12px;z-index:6;display:flex;gap:2px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:3px;box-shadow:0 2px 10px #0002}
 #map-style button{font:600 12px/1 system-ui;color:var(--ink);border:none;background:transparent;border-radius:7px;padding:9px 11px;cursor:pointer}
 #map-style button[aria-pressed=true]{background:var(--acc);color:white}
-#map-viewbar{display:contents}
-#sokubai-map{display:block;flex:1;width:100%;min-height:0;border:0;background:#eef3fb}
-#sokubai-map[hidden],#sokubai-open[hidden]{display:none}
-.sokubai-mode #hdr-tools,.sokubai-mode #hdr-filters,.sokubai-mode #hall,.sokubai-mode #days,.sokubai-mode #sidebtn,
-.sokubai-mode #map,.sokubai-mode #zoom,.sokubai-mode #detail{display:none!important}
-.sokubai-mode #mapv{display:flex;flex-direction:column}
-.sokubai-mode #map-viewbar{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;background:var(--card);border-bottom:1px solid var(--line)}
-.sokubai-mode #map-style{position:static;box-shadow:none}
-#sokubai-open{color:var(--ink);font-size:12px;white-space:nowrap;padding:6px}
-@media(max-width:355px){#map-style button[data-view]{padding-inline:8px}}
-@media(max-width:560px){.iso-mode #sidetab{top:60px}}
 .iso-mode #map{visibility:hidden}
 .iso-mode #map-style,.iso-mode #sidetab,.iso-mode #zoom button{background:#192768;color:#edf2ff;border-color:#8499ed}
 .iso-mode #map-style button{color:#dce6ff}
@@ -224,11 +213,7 @@ body.detail-open #venue-tools{display:none}
 <div id="main">
  <div id="mapv"><iframe id="map" title="Interactive hall map" src="map.html?v=15"></iframe>
   <canvas id="axon" hidden tabindex="0" aria-label="Isometric venue map. Zoom toward a hall to open it. Use the floor stack or facility controls to explore. Keys 1 to 4 open booth halls. Home fits the current floor. Use arrows to pan and plus or minus to zoom."></canvas>
-  <div id="map-viewbar">
-   <div id="map-style" role="group" aria-label="Map view"><button data-view="plan" aria-pressed="true">Plan</button><button data-view="iso" aria-pressed="false">Isometric</button><button data-view="sokubai" aria-pressed="false">Sokubai 3D</button><button id="table-cuts" hidden aria-pressed="false" title="Show circle cuts on the tables">Cuts</button></div>
-   <a id="sokubai-open" href="https://sokubai3d.textetc.net/" target="_blank" rel="noopener noreferrer" hidden>Open original ↗</a>
-  </div>
-  <iframe id="sokubai-map" title="Sokubai 3D venue map" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" allow="fullscreen; geolocation https://sokubai3d.textetc.net" hidden></iframe>
+  <div id="map-style" role="group" aria-label="Map view"><button data-view="plan" aria-pressed="true">Plan</button><button data-view="iso" aria-pressed="false">Isometric</button><button id="table-cuts" hidden aria-pressed="false" title="Show circle cuts on the tables">Cuts</button></div>
   <button id="sidetab" title="Show/hide circles sidebar">›</button>
   <div id="boxbar"></div>
   <div id="venue-tools" hidden>
@@ -261,9 +246,10 @@ body.detail-open #venue-tools{display:none}
  <div id="list"></div>
  <div id="circles"></div>
 </div>
-<script src="venue.js?v=13"></script>
+<script src="data/venue_geometry.js?v=1"></script>
+<script src="venue.js?v=14"></script>
 <script src="site.js?v=5"></script>
-<script src="isometric.js?v=51"></script>
+<script src="isometric.js?v=52"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {
@@ -291,9 +277,8 @@ const st = { tags: new Set(), tagsAll: false, cuts: loadLS(LS.cuts, true), listG
 let lastMapRows = [];
 let isoMap = null, isoHall = '', venueFloor = '1F';
 let mapView = loadLS(LS.view, loadLS('c109_isometric_v1', false) === true ? 'iso' : 'plan');
-if (!['plan', 'iso', 'sokubai'].includes(mapView)) mapView = 'plan';
+if (!['plan', 'iso'].includes(mapView)) mapView = 'plan';
 const useIso = () => mapView === 'iso';
-const useSokubai = () => mapView === 'sokubai' && st.tab === 'map';
 let tableCuts = loadLS('c109_table_cuts_v1', false) === true;
 const activeCamera = () => useIso() ? isoMap : map.contentWindow;
 const venueOnly = () => useIso() && venueFloor !== '1F';
@@ -466,14 +451,10 @@ $('#venue-steps-list').onclick = (e) => {
   }
 };
 function applyView() {
-  const iso = useIso(), sokubai = useSokubai();
+  const iso = useIso();
   document.body.classList.toggle('iso-mode', iso);
-  document.body.classList.toggle('sokubai-mode', sokubai);
-  const referenceFrame = $('#sokubai-map'), referenceLink = $('#sokubai-open');
-  referenceFrame.hidden = referenceLink.hidden = !sokubai;
-  if (sokubai && !referenceFrame.hasAttribute('src')) referenceFrame.src = referenceLink.href;
   $('#axon').hidden = !iso;
-  map.inert = iso || sokubai;
+  map.inert = iso;
   $('#table-cuts').hidden = !iso;
   $('#table-cuts').setAttribute('aria-pressed', tableCuts);
   for (const button of $('#map-style').querySelectorAll('[data-view]')) button.setAttribute('aria-pressed', button.dataset.view === mapView);
@@ -493,7 +474,6 @@ $('#map-style').onclick = e => {
   if (!next || mapView === next) return;
   if (st.boxMode) setBoxMode(false);
   setMapView(next);
-  if (useSokubai()) return;
   drawMap(false);
   if (st.picked) pick(st.picked, true);
 };
@@ -1135,7 +1115,6 @@ function fillGenres() {
 
 let drawn = '';
 function drawMap(updateList = true) {
-  if (useSokubai()) return;
   const w = map.contentWindow; if (!w || !w.setMap || !D.pins) return;
   const {lid} = st;
   const p = D.pins[lid];
@@ -1450,10 +1429,6 @@ async function copyShareLink(btn, day, lid, space) {
 }
 
 function pick(s, focus = false) {
-  if (s && useSokubai()) {
-    setMapView('plan');
-    drawMap();
-  }
   if (s && venueOnly()) isoMap.setFloor('1F');
   if (s && useIso()) isoMap.focusFacility(null, false);
   st.picked = s;
@@ -1560,7 +1535,7 @@ function updateResultsButton() {
   tab.setAttribute('aria-label', 'Show search results across all days: ' + tab.textContent);
 }
 function applySidebar(save = false) {
-  const mapList = st.tab === 'map' && !venueOnly() && !useSokubai();
+  const mapList = st.tab === 'map' && !venueOnly();
   const showList = mapList && st.sidebar;
   $('#list').classList.toggle('hidden', !showList);
   $('#sideback').classList.toggle('on', showList && isMobilePortrait());
@@ -1603,7 +1578,7 @@ function refresh() {
   if (newHall) missing.push(loadHall(st.lid));
   if (catalog && st.q.trim() && !searchRows) missing.push(loadSearch());
   $('#retry').hidden = true;
-  $('#main').inert = !!missing.length && !((useIso() || useSokubai()) && st.tab === 'map');
+  $('#main').inert = !!missing.length && !(useIso() && st.tab === 'map');
   if (!missing.length) { msg(''); render(); return; }
   msg(st.q.trim() ? 'Searching all days…' : 'Loading hall…');
   Promise.all(missing).then(() => {

@@ -171,14 +171,10 @@ const venueLevels = {
   '4F': {
     name: 'West and South upper halls',
     rooms: [
-      // West Halls 3 and 4 and the rooftop area as OpenStreetMap maps them; C109 puts its company booths in West 3-4
-      // and South 3-4
-      { points: [[678, 311], [721, 311], [722, 410], [679, 410]], label: 'West 3 · C109 company booths', kind: 'hall' },
-      { points: [[677, 254], [814, 254], [815, 310], [678, 311]], label: 'West 4 · C109 company booths', kind: 'hall' },
-      venueWalk([[815, 310], [793, 332], [793, 380], [787, 380], [787, 390], [798, 390], [815, 405], [865, 405], [864, 254], [814, 254]], 'Rooftop Exhibition Area'),
-      venueWalk([[830, 342], [843, 298], [843, 252], [807, 227], [782, 222], [779, 204], [812, 202], [866, 244], [869, 305], [854, 350]], 'West–South link'),
-      venueRoom(782, 135, 74, 70, 'South 3 · C109 company booths'),
-      venueRoom(782, 60, 74, 75, 'South 4 · C109 company booths'),
+      ...c109VenueGeometry.exterior.filter(([, , floor]) => floor === 4).map(([id, , , points]) => ({
+        points, label: `${id[0] === 'W' ? 'West' : 'South'} ${id[1]} · C109 company booths`, kind: 'hall',
+      })),
+      ...c109VenueGeometry.roofDecks.map(([label, points]) => venueWalk(points, label)),
       venueRoom(856, 56, 24, 151, 'South Concourse', 'walk'),
       venueRoom(782, 42, 98, 18, '', 'walk'),
     ],

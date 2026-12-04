@@ -462,6 +462,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     ctx.beginPath();
     trace(activeWing.points.map(screen));
     ctx.clip();
+    drawHallStructures();
     if (scale * d <= hallDensity()) {
       if (!hallLayer) hallLayer = rasterizeHall();
       const [layerX, layerY] = screen([bounds[0][0], bounds[1][0]]);
@@ -501,6 +502,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       drawCuts(cutScale >= 12, targetOpacity > 0 && !wideCuts && !approaching);
 
     ctx.restore();
+    drawHallOpenings();
     ctx.restore();
     drawLandmarks();
     drawActiveRoof();
@@ -770,9 +772,14 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   const metreUp = (m) => m * 4.6 * scale; // screen pixels per metre, upright
   const hallMetres = { e123: 22, e456: 22, e7: 15, e8: 13 };
   const exteriorHallHeight = (roof) => hallMetres[roof.key] ?? floorElevation['4F'];
-  // Use the same 4F outlines indoors and outside. Allow room for the roof above the published 13–18 m ceilings.
-  const upperExterior = venueLevels['4F'].rooms.filter(({ kind, label }) =>
-    kind === 'hall' || label === 'Rooftop Exhibition Area' || label === 'West–South link');
+  const exteriorHalls = c109VenueGeometry.exterior.map(([id, wing, floor, points]) => ({
+    id, roof: roofs.find(roof => roof.key === wing), floor, points: points.map(projectFloor),
+    doors: c109VenueGeometry.doors.filter(door => door[0] === id).map(([, point, width, height, freight]) => ({
+      point: projectFloor(point), width: width ?? (freight ? 7 : 3.4), height: height ?? (freight ? 5.5 : 3), freight,
+    })),
+  }));
+  const upperHallHeight = 19; // roof clearance above the published 13–18 m ceilings
+  const exteriorTop = ({ roof, floor }) => floor === 4 ? floorElevation['4F'] + upperHallHeight : exteriorHallHeight(roof);
   // the Conference Tower's footprint as OpenStreetMap maps it (about 100 m square), not the larger 6F plan plate
   const TOWER_RECT = [713, 424, 106, 104];
   const TOWER_RECT_POINTS = [[713, 424], [819, 424], [819, 528], [713, 528]];
@@ -849,10 +856,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       shadows.trees.moveTo(px + sx + 13, py + sy);
       shadows.trees.ellipse(px + sx, py + sy, 13, 8, 0, 0, 2 * Math.PI);
     }
-    for (const roof of roofs) addPrismShadow(shadows.venue, roof.points, 0, exteriorHallHeight(roof));
-    for (const room of upperExterior) {
-      const base = floorElevation['4F'];
-      if (room.kind === 'hall') addPrismShadow(shadows.venue, P(room.points), base, base + 19);
+    for (const hall of exteriorHalls) {
+      addPrismShadow(shadows.venue, hall.points, hall.floor === 4 ? floorElevation['4F'] : 0, exteriorTop(hall));
     }
     addPrismShadow(shadows.venue, P(TOWER_RECT_POINTS), 10, 58);
     for (const [m, kind, pts] of raised) {
@@ -1144,33 +1149,17 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const items = [];
     const add = (poly, top, draw, extra = {}) => items.push({ poly, top, draw, closed: true, thick: 0, flat: false, ...extra });
     const mean = (points) => points.reduce((sum, p) => sum + p[1], 0) / points.length;
-    for (const roof of roofs) {
-      const top = exteriorHallHeight(roof);
-      add(roof.points, top, () => {
-        const h = metreUp(top);
-        drawEdges(roof.points, h, '#1c2d78', '#3c55b0', true);
-        drawWindowBand(roof, h);
-        drawDoors(roof, h);
-        polygon(roof.points.map(screen).map(([x, y]) => [x, y - h]), roof.color, '#aac2e7');
-        drawRoofTop(roof, h);
-        // The lower West and South halls are named in their floor views.
-        if (hallMetres[roof.key]) drawHallName(roof, '#f8faff', h);
-      }, { kind: 'hall' });
+    for (const hall of exteriorHalls) {
+      add(hall.points, exteriorTop(hall), () => drawExteriorHall(hall), { kind: 'hall' });
     }
-    for (const room of upperExterior) {
-      const base = floorElevation['4F'];
-      const hall = room.kind === 'hall';
-      const top = base + (hall ? 19 : 0.4);
-      const shape = P(room.points);
-      const hallColor = room.label.startsWith('West') ? '#877153' : '#7869a0';
-      add(shape, top, () => {
-        const corners = slab(shape.map(screen), -metreUp(top), metreUp(hall ? top - base : 1.2),
-          hall ? hallColor : DECK.top, hall ? '#35446f' : DECK.side, '#afc4e4', '#7d92c2');
-        const label = room.label.split(' · ')[0];
-        if (!hall && outFrame.fadeIn < 0.4) return;
-        const [x, y] = corners.reduce(([x, y], p) => [x + p[0] / corners.length, y + p[1] / corners.length], [0, 0]);
-        outFrame.upperLabels.push([label, [x, y], hall ? 11 : 9]);
-      }, { kind: 'hall', flat: !hall });
+    const atrium = roofs.find(roof => roof.key === 'w12').atriumFloor;
+    add(atrium, 24, () => drawAtriumRoof(atrium, metreUp(20)), { kind: 'hall' });
+    for (const [label, points] of c109VenueGeometry.roofDecks) {
+      const shape = P(points), height = floorElevation['4F'];
+      add(shape, height, () => {
+        const corners = slab(shape.map(screen), -metreUp(height), metreUp(1.2), DECK.top, DECK.side, DECK.edge, '#7d92c2');
+        if (outFrame.fadeIn >= 0.4) outFrame.upperLabels.push([label, centerOf(corners), 9]);
+      }, { kind: 'hall', flat: true });
     }
     add(P(TOWER_RECT_POINTS), 58, drawTowerOutdoor, { kind: 'tower' });
     // the gates: the main entrance stands on the 2F deck, the others at street level
@@ -1302,6 +1291,29 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }
     sceneCache = order;
     return order;
+  }
+  function centerOf(points) {
+    return points.reduce(([x, y], p) => [x + p[0] / points.length, y + p[1] / points.length], [0, 0]);
+  }
+  function drawExteriorHall(hall) {
+    const { id, roof, floor, points, doors } = hall;
+    const lift = metreUp(exteriorTop(hall));
+    const upper = floor === 4;
+    const color = upper ? (id[0] === 'W' ? '#877153' : '#7869a0') : roof.color;
+    const corners = slab(points.map(screen), -lift, upper ? metreUp(upperHallHeight) : lift,
+      color, '#35446f', '#afc4e4', '#7d92c2');
+    if (!upper) drawWallDoors(points, lift, doors);
+    // Leave the lower West and South hall names to the floor view, where they do not overlap the upper halls.
+    if (!upper && id[0] !== 'E') return;
+    const fullName = `${{ E: 'East', W: 'West', S: 'South' }[id[0]]} ${id[1]}`;
+    const eastRow = roof.key === 'e123' || roof.key === 'e456';
+    if (eastRow && outFrame.fadeIn < 0.65) {
+      if (id === 'E2' || id === 'E5') outFrame.upperLabels.push([
+        roof.closed ? `${roof.name} · Closed` : roof.name, centerOf(corners), 11,
+      ]);
+    } else {
+      outFrame.upperLabels.push([roof.closed && eastRow ? `${fullName} · Closed` : fullName, centerOf(corners), 11]);
+    }
   }
   function drawOutdoor() {
     const site = sitePaths();
@@ -1586,9 +1598,15 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   // Doors on the walls where the entrances are (the same E1-E3, E7 and S1-S2 points the hall view labels). An entrance
   // that is not on a wall facing the viewer is skipped, and nothing is invented for halls without entrance data.
   function drawDoors(roof, rise) {
-    const edges = frontEdgeList(roof.points), unit = metreUp(58); // door sizes were set against a 58 m reference
-    for (const [u, v] of roof.entries || []) {
-      const [px, py] = screen(projectFloor(locateWing(roof, [u, v])));
+    const doors = (roof.entries || []).map(([u, v]) => ({
+      point: projectFloor(locateWing(roof, [u, v])),
+    }));
+    drawWallDoors(roof.points, rise, doors);
+  }
+  function drawWallDoors(points, rise, doors) {
+    const edges = frontEdgeList(points);
+    for (const { point, width, height, freight } of doors) {
+      const [px, py] = screen(point);
       let best = null;
       for (const [x1, y1, x2, y2] of edges) {
         const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
@@ -1596,11 +1614,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         const qx = x1 + dx * t, qy = y1 + dy * t, d = Math.hypot(px - qx, py - qy);
         if (!best || d < best.d) best = { d, qx, qy, tx: dx / len, ty: dy / len };
       }
-      if (!best || best.d > Math.max(10, unit * 0.25)) continue;
-      const hw = Math.max(2.5, unit * 0.07), dh = rise * 0.62;
+      if (!best || best.d > Math.max(3, metreUp(width ? 5 : 14.5))) continue;
+      const hw = Math.max(1, metreUp(width ? width / 2 : 4.1));
+      const dh = height ? Math.min(rise * 0.85, metreUp(height)) : rise * 0.62;
       const at = (side, lift) => [best.qx + best.tx * hw * side, best.qy + best.ty * hw * side - lift];
-      polygon([at(-1.35, 0), at(1.35, 0), at(1.35, dh * 1.08), at(-1.35, dh * 1.08)], '#e4f0ff', '#ffffff');
-      polygon([at(-1, 0), at(1, 0), at(1, dh), at(-1, dh)], '#17324d');
+      polygon([at(-1.18, 0), at(1.18, 0), at(1.18, dh * 1.08), at(-1.18, dh * 1.08)], '#c0d0eb');
+      polygon([at(-1, 0), at(1, 0), at(1, dh), at(-1, dh)], freight ? '#526889' : '#17324d');
+      if (freight) continue;
       ctx.beginPath();
       ctx.moveTo(...at(0, 0));
       ctx.lineTo(...at(0, dh));
@@ -1631,8 +1651,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   // area and the glass lid over the West Atrium.
   function drawRoofTop(roof, h) {
     drawRoofDetails(roof, h);
-    if (roof.key !== 'w12' || !roof.atriumFloor) return;
-    const lid = roof.atriumFloor.map(screen).map(([x, y]) => [x, y - h - metreUp(1)]);
+    if (roof.atriumFloor) drawAtriumRoof(roof.atriumFloor, h);
+  }
+  function drawAtriumRoof(points, h) {
+    const lid = points.map(screen).map(([x, y]) => [x, y - h - metreUp(1)]);
     const apex = lid.reduce((sum, p) => [sum[0] + p[0] / lid.length, sum[1] + p[1] / lid.length - metreUp(4)], [0, 0]);
     for (let i = 0; i < lid.length; i++) polygon([lid[i], lid[(i + 1) % lid.length], apex], '#bfe6ff55', '#e3f4ff');
   }
@@ -2415,6 +2437,32 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   function drawHallFloor() {
     if (activeWing.atriumFloor) polygon(activeWing.atriumFloor.map(screen), '#7f9db4');
     polygon(activeWing.points.map(screen), '#3c55a4');
+  }
+  function drawHallStructures() {
+    const features = c109VenueGeometry.interiors[activeWing.key];
+    if (!features) return;
+    for (const shape of features.structures) {
+      slab(shape.map(ground), -metreUp(2.6), metreUp(2.6), '#8290ab', '#4a5b83', '#b1bee0');
+    }
+  }
+  function drawHallOpenings() {
+    const features = c109VenueGeometry.interiors[activeWing.key];
+    if (!features) return;
+    const columnWidth = Math.max(1.5, metreUp(0.6));
+    for (const [x, y, wall] of features.pillars) {
+      const [sx, sy] = ground([x, y]);
+      const height = Math.max(2, metreUp(2.5));
+      ctx.fillStyle = wall ? '#a0b4d5' : '#c5d4eb';
+      ctx.fillRect(sx - columnWidth / 2, sy - height, columnWidth, height);
+    }
+    ctx.beginPath();
+    for (const [a, b] of features.openings) {
+      ctx.moveTo(...ground(a));
+      ctx.lineTo(...ground(b));
+    }
+    ctx.strokeStyle = '#86e5d4';
+    ctx.lineWidth = Math.max(1.5, metreUp(0.2));
+    ctx.stroke();
   }
 
   function drawLandmarks() {
