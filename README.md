@@ -8,7 +8,7 @@ Interactive hall map and circle finder for Comiket 109 (Tokyo Big Sight).
 
 ## Map views
 
-Choose **Isometric** in the upper-left corner of the map for a raised booth layout. Tap a booth to see its details. Lime pins mark favorites and the selected booth. Drag to pan, pinch or use the zoom buttons to move closer, and choose Fit to see the whole hall. **Plan** restores the flat map with artwork and box selection. The browser remembers your choice.
+Choose **Isometric** in the upper-left corner to explore Tokyo Big Sight in 3D. The camera stays at a fixed angle. Drag to pan, and pinch, scroll, or use the zoom buttons to move closer. Tap a booth for its details and choose **Cuts** to see artwork on the tables. Stars mark favorites and check marks show visited booths. **Plan** opens the flat map with box selection and is also available in browsers without WebGL 2.
 
 ## Build and publish
 
@@ -21,9 +21,9 @@ python tools/build_site.py /tmp/c109-site
 python -m http.server --directory /tmp/c109-site
 ```
 
-Isometric opens to a first-floor venue overview. Zoom toward a covered C109 hall to reveal its booth plan. Zoom back out to cover it again. The hall switcher, direct taps, and keys 1–4 also open halls. Home or the floor button fits the current floor.
+Isometric opens to the first-floor venue overview. Tap a hall, zoom toward it, use the hall switcher, or press keys 1–4 to reveal its booth plan. Zoom back out to return to the overview. Home or the floor button fits the current floor.
 
-Use the floor selector or the stack beside the map to explore B1 through 8F. Every view uses the same real heights as the OUT view, so the halls and the Conference Tower keep their proportions; the floor heights (2F deck at 7 m, the 4F halls at about 20 m, 6F–8F inside the 58 m tower) are estimates, and the 6F–8F plans are fitted into the tower's OpenStreetMap outline. The map shows the neighboring levels above and below the selected floor. The facility finder and map markers locate restrooms, accessible restrooms, stairs, escalators, elevators, and other visitor services. Drawn staircases, escalators, and elevator shafts open the same details as their markers. Choose a connecting floor from the details to view it. The upper halls and concourses show venue layouts without booth artwork.
+Use the floor selector or the stack beside the map to explore B1 through 8F. Indoor views show the selected floor. The 2F deck is drawn at about 7 m and the 4F halls at about 20 m. The 6F–8F plans are fitted into the 58 m Conference Tower. Use the facility picker or a map marker to find restrooms, accessible restrooms, stairs, escalators, elevators, and other visitor services. Open a facility to see any connecting floors.
 
 The schematic uses approximate facility positions from the [Tokyo Big Sight visitor floor guide](https://www.bigsight.jp/english/visitor/floormap/) and [exhibition floor plans](https://www.bigsight.jp/english/organizer/facilities/pdf/Facility_all_df.pdf).
 
@@ -44,4 +44,6 @@ The antenna site, the garden, the East reception, the West–South reception and
 
 The **OUT** view shows the site from outside: the bay, roads, walkways and raised decks, the Yurikamome guideway and stations, neighbouring buildings and street trees. That surrounding data is © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, available under the Open Database License, and is in `site.js` (regenerate it with `node tools/osm_site.mjs`). It is placed on the hall plan with one fitted transform, so positions are accurate to about 10–25 m (the four fitted halls agree within about 15 m; the Conference Tower, checked separately, within about 23 m). Hall heights are estimates, and buildings without a mapped height are drawn 10 m tall.
 
-The hall outlines and fixed interior features use venue geometry from Textetc, used with permission. The exterior outlines align with three shared station positions. The interiors fit the C109 hall plans and show pillars, openings and structure outlines. C109 booth positions come from the catalog. Isometric uses the same 4F outlines indoors and outdoors. Model heights are approximate and use the venue’s published [West](https://www.bigsight.jp/english/organizer/facilities/west.html) and [South](https://www.bigsight.jp/english/organizer/facilities/south.html) hall dimensions.
+The hall footprints, Conference Tower, concourses, rooftop decks, stairs, canopies, and fixed interior features use Sokubai3D geometry from Textetc with permission. The exterior outlines align with three shared station positions. Each hall interior fits the C109 catalog's booth plan. Isometric uses the same 4F outlines indoors and outdoors. Heights are approximate and draw on the published [West](https://www.bigsight.jp/english/organizer/facilities/west.html) and [South](https://www.bigsight.jp/english/organizer/facilities/south.html) hall dimensions.
+
+The map draws its 3D scene with Three.js r185, bundled locally under the [MIT license](vendor/three.LICENSE.txt).
