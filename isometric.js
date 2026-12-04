@@ -239,6 +239,8 @@ function buildIsometricRoutes(fromKey, toKey) {
 function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallView) {
   const T = C109Three;
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'low-power' });
+  const gl = renderer.getContext();
+  const multisampled = gl.getParameter(gl.SAMPLES) > 0;
   const viewport = document.querySelector('#axon-labels');
   const ink = viewport.getContext('2d');
   const world = buildIsometricVenue();
@@ -275,22 +277,101 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   const pointers = new Map();
   let moved = false, ignoreClick = false;
   let safariScale = null;
+  let reveal = 0, openDirectly = false, lastFrame = 0;
+  let contextOpacity = new WeakMap();
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const chipOpacity = new Map();
   const hallOrder = firstFloor.filter(item => !item.closed).map(item => item.key);
   const boothMaterial = new T.MeshBasicMaterial();
   const cube = new T.BoxGeometry(1, 1, 1);
   const matrix = new T.Matrix4();
   const tint = new T.Color();
 
-  function showScene() {
-    world.outside.visible = level === 'OUT';
-    world.streetContext.visible = level === 'OUT' || level === '1F';
-    world.shell.visible = level === 'OUT' || level === '1F';
-    world.exterior.visible = level === 'OUT';
-    for (const [key, { group }] of Object.entries(floors)) group.visible = key === level || key === '1F' && level === 'OUT';
-    for (const [key, mesh] of wingShells) mesh.visible = level === 'OUT' || level === '1F' && key !== wing;
-    for (const [key, mesh] of wingFloors) mesh.visible = level === '1F' && key === wing;
-    booths.visible = artwork.visible = level === '1F' && hall === requestedHall && hall.endsWith('-' + wing);
-    if (routeOutside) routeOutside.visible = level === 'OUT';
+  const clampOpacity = value => Math.min(1, Math.max(0, value));
+  function easeOpacity(value) {
+    const t = clampOpacity(value);
+    return reducedMotion.matches ? Number(t >= 0.5) : t * t * (3 - 2 * t);
+  }
+  function approachOpacity(value, desired, dt, duration) {
+    if (reducedMotion.matches) return desired;
+    const step = dt / duration;
+    return value < desired ? Math.min(value + step, desired) : Math.max(value - step, desired);
+  }
+  function meshOpacity(mesh, opacity) {
+    const material = mesh.material;
+    if (multisampled && opacity < 1 && !material.alphaToCoverage) {
+      // Use multisample coverage so fading surfaces still participate in the depth buffer.
+      material.alphaToCoverage = true;
+      material.needsUpdate = true;
+    } else if (!multisampled && material.transparent !== (opacity < 1)) {
+      material.transparent = opacity < 1;
+      material.depthWrite = !material.transparent;
+      material.needsUpdate = true;
+    }
+    material.opacity = opacity;
+  }
+  function showAtOpacity(object, opacity) {
+    object.visible = opacity > 0.01;
+    if (!object.visible) return;
+    object.traverse(node => {
+      if (node.isMesh) meshOpacity(node, opacity);
+    });
+  }
+  function fadeContext(object, desired, dt) {
+    const previous = contextOpacity.get(object) ?? desired;
+    const opacity = approachOpacity(previous, desired, dt, 150);
+    contextOpacity.set(object, opacity);
+    showAtOpacity(object, opacity);
+    if (opacity !== desired) schedule();
+  }
+  function zoomRatio(floor = level) {
+    const points = floor === 'OUT' ? world.outsideFrame : floors[floor].frame;
+    return scale / frameBounds(points)[2];
+  }
+  function revealRange(key) {
+    const venueFit = frameBounds(floors['1F'].frame)[2], hallFit = frameBounds(wingFrame(key))[2];
+    const start = Math.max(2.3 * venueFit, 0.52 * hallFit);
+    return [start, Math.max(3.1 * venueFit, 0.89 * hallFit, start + 0.5 * venueFit)];
+  }
+  function showScene(dt) {
+    const outside = level === 'OUT', first = level === '1F';
+    const ratio = zoomRatio();
+    const activeWing = first && wing && hall === requestedHall && hall.endsWith('-' + wing);
+    let desired = 0;
+    if (activeWing) {
+      const [start, end] = revealRange(wing);
+      desired = openDirectly ? 1 : easeOpacity((scale - start) / (end - start));
+    }
+    reveal = approachOpacity(reveal, desired, dt, 180);
+    if (reveal !== desired) schedule();
+
+    const wide = 1 - easeOpacity((ratio - 0.9) / 0.8);
+    const neighbours = outside ? 1 - easeOpacity((ratio - 1.7) / 0.6) : wide * (first ? 0.95 : 0.6);
+    world.outside.visible = outside;
+    fadeContext(world.streetContext, outside ? 1 : level === 'B1' ? 0.25 * wide : first ? 0.8 : 0.3 + 0.45 * wide, dt);
+    fadeContext(world.buildings.near, outside ? 1 : neighbours, dt);
+    fadeContext(world.buildings.city, neighbours, dt);
+    fadeContext(world.buildings.footprints, outside ? 0.45 * (1 - neighbours) : 0, dt);
+    fadeContext(world.buildings.trees, outside ? 1 : neighbours, dt);
+    world.shell.visible = outside || first;
+    world.exterior.visible = outside;
+    const index = venueFloorOrder.indexOf(level);
+    const [fadeFrom, fadeTo] = level === 'B1' ? [0.8, 1.4] : [1.2, 2.3];
+    const above = (1 - easeOpacity((ratio - fadeFrom) / (fadeTo - fadeFrom))) * (1 - reveal);
+    const far = 1 - easeOpacity((ratio - 0.75) / 0.25);
+    fadeContext(world.tower, outside ? 1 : first ? 0.72 * above : 0, dt);
+    venueFloorOrder.forEach((key, i) => {
+      const relative = i - index;
+      const opacity = outside ? Number(key === '1F') :
+        relative <= 0 && relative >= -1 ? 1 : relative === 1 ? 0.55 * above : 0.45 * far;
+      fadeContext(floors[key].group, opacity, dt);
+    });
+    for (const [key, mesh] of wingShells) showAtOpacity(mesh, outside || key !== wing ? 1 : 1 - reveal);
+    fadeContext(world.closedRoof, outside ? 1 : 1 - 0.82 * easeOpacity((ratio - 1) / 0.7), dt);
+    for (const [key, mesh] of wingFloors) showAtOpacity(mesh, activeWing && key === wing ? reveal : 0);
+    showAtOpacity(booths, activeWing ? reveal : 0);
+    artwork.visible = booths.visible;
+    if (routeOutside) routeOutside.visible = outside;
     for (const [key, mesh] of routeByFloor) mesh.visible = key === level;
   }
   function syncViewport() {
@@ -375,10 +456,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     autoFit = false;
     moveTarget((x - width / 2) * difference, (height / 2 - y) * difference);
     if (level === '1F') {
-      if (wing && scale < home * 1.12 && previous >= home * 1.12) changeWing(null);
-      else if (!wing && factor > 1 && scale >= home * 1.65) {
+      if (wing && factor < 1) {
+        const [start, end] = revealRange(wing);
+        if (scale < end) openDirectly = false;
+        if (scale < start * 0.5) changeWing(null);
+      } else if (factor > 1) {
         const key = hallUnderPointer(x, y);
-        if (key) {
+        if (key && key !== wing && scale >= revealRange(key)[0] * 0.65) {
           changeWing(key);
           onHall(key);
         }
@@ -390,21 +474,26 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   function intersections(x, y, includeBooths) {
     updateCamera();
     raycaster.setFromCamera(ndc.set(x / width * 2 - 1, 1 - y / height * 2), camera);
-    const targets = world.hallTargets.filter(mesh => mesh.visible);
-    if (includeBooths && booths.visible && boothMesh?.count) targets.push(boothMesh);
+    const targets = world.hallTargets.filter(mesh => mesh.visible && (reveal < 0.5 || mesh.userData.venueHall !== wing));
+    if (includeBooths && reveal >= 0.5 && booths.visible && boothMesh?.count) targets.push(boothMesh);
     return raycaster.intersectObjects(targets, false);
   }
   function hallUnderPointer(x, y) {
     return intersections(x, y, false)[0]?.object.userData.venueHall;
   }
 
-  function paintedLabel(text, at, priority = 0, color = '#e6eeff', size = 11, note) {
-    if (!text) return;
-    drawLabels.push({ text, at, priority, color, size, note });
+  function paintedLabel(text, at, priority = 0, color = '#e6eeff', size = 11, note, opacity = 1) {
+    if (!text || opacity <= 0.01) return;
+    drawLabels.push({ text, at, priority, color, size, note, opacity });
   }
-  function drawOverlay() {
+  function drawOverlay(dt) {
     ink.clearRect(0, 0, width, height);
     drawLabels.length = overlayHits.length = 0;
+    if (level === 'OUT') {
+      const detail = easeOpacity((zoomRatio() - 0.9) / 0.4);
+      paintedLabel('Tokyo Bay', isoWorld([980, 250]), 0, '#cfe4ff', 11, undefined, detail);
+      paintedLabel('Rinkai Line (underground)', isoWorld([300, 1062]), 0, '#e3ebff', 10, undefined, detail);
+    }
     if (level === 'OUT' || level === '1F') {
       for (const label of world.labels) {
         if (level === '1F' && !label.key) continue;
@@ -420,7 +509,26 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       }
     }
     if (level !== 'OUT' && (!wing || scale <= 3.1)) {
-      for (const label of floors[level].labels) paintedLabel(label.text, label.point);
+      const detail = easeOpacity((zoomRatio() - 1.2) / 0.3);
+      for (const label of floors[level].labels) {
+        paintedLabel(label.text, label.point, 0, undefined, undefined, undefined, label.detail ? detail : 1);
+      }
+      const index = venueFloorOrder.indexOf(level);
+      for (const direction of [-1, 1]) {
+        const neighbor = venueFloorOrder[index + direction];
+        const floor = floors[neighbor];
+        if (!floor?.group.visible) continue;
+        const opacity = contextOpacity.get(floor.group);
+        const visible = floor.frame.filter(point => {
+          const [x, y] = screen(point);
+          return x > 52 && x < width - 52 && y > 42 && y < height - 42;
+        });
+        if (visible.length) {
+          const edge = visible.reduce((a, b) => direction * b.dot(mapUp) > direction * a.dot(mapUp) ? b : a);
+          const point = edge.clone().addScaledVector(up, direction * 14 / (scale * verticalScale));
+          paintedLabel(neighbor + (direction > 0 ? ' above' : ' below'), point, 0, '#cbd9ff', 10, undefined, opacity);
+        }
+      }
     }
     const occupied = [];
     function available(x, y, w, h, forced = false) {
@@ -435,7 +543,18 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       ink.font = '700 ' + (opts.size || 10) + 'px system-ui, sans-serif';
       const w = ink.measureText(text).width + 12;
       const left = x - w / 2, top = y - h - (opts.offset ?? 5);
-      if (!available(left, top, w, h, opts.forced)) return null;
+      const fits = !opts.hide && available(left, top, w, h, opts.forced);
+      let opacity = opts.opacity ?? 1;
+      if (opts.index !== undefined) {
+        const previous = chipOpacity.get(opts.index) || 0;
+        opacity = opts.forced ? 1 : approachOpacity(previous, Number(fits), dt, 140);
+        if (opacity > 0) chipOpacity.set(opts.index, opacity);
+        else chipOpacity.delete(opts.index);
+        if (opacity !== Number(fits)) schedule();
+      } else if (!fits) return null;
+      if (opacity <= 0.01) return null;
+      ink.save();
+      ink.globalAlpha = opacity;
       ink.beginPath();
       ink.roundRect(left, top, w, h, 4);
       ink.fillStyle = color;
@@ -447,22 +566,26 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       ink.textBaseline = 'middle';
       ink.fillStyle = opts.ink || '#fff';
       ink.fillText(text, x, top + h / 2);
-      return [left, top, w, h];
+      ink.restore();
+      return fits && opacity >= 0.4 ? [left, top, w, h] : null;
     }
     if (route) {
       const legs = level === 'OUT' ? route.legs : route.legs.filter(leg => leg.floor === level);
-      const dashed = level === 'OUT' ? legs.filter(leg => leg.inside) : [];
+      const dashed = level === 'OUT' ? legs.filter(leg => leg.inside) : route.legs.filter(leg => leg.floor !== level);
+      ink.save();
+      ink.globalAlpha = level === 'OUT' ? 1 : 0.45;
       for (const leg of dashed) {
         const points = leg.points.map(point => screen(isoWorld(point, isoHeight[leg.floor] + 0.8)));
         ink.beginPath();
         ink.moveTo(...points[0]);
         for (const point of points.slice(1)) ink.lineTo(...point);
-        ink.strokeStyle = '#ad720b';
+        ink.strokeStyle = level === 'OUT' ? '#ad720b' : '#ffd24e';
         ink.lineWidth = 3;
         ink.setLineDash([6, 6]);
         ink.stroke();
         ink.setLineDash([]);
       }
+      ink.restore();
       if (legs.length) {
         const first = legs[0], last = legs.at(-1);
         if (first === route.legs[0]) chip(route.from, isoWorld(first.points[0], isoHeight[first.floor] + 0.9), '#fff', { ink: '#304758', forced: true, offset: -23 });
@@ -492,43 +615,46 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     for (const item of facilities) {
       const { entry: [kind, x, y, place, links, short], index } = item;
       const active = index === facilityIndex;
-      if (wing && scale > 5 && !active) continue;
       const info = venueFacilityTypes[kind];
       if (!info) continue;
       const deck = level === 'OUT' && (links?.length === 1 && links[0] === '2F' || kind === 'station' && place.startsWith('Yurikamome'));
       const point = isoWorld([x, y], (deck ? 7 : isoHeight[level]) + 0.3);
       const label = active ? (short || info[1]) : (scale > 1.4 && short || info[1]);
-      const hit = chip(label, point, active ? '#f2c747' : info[2], { ink: active ? '#233845' : '#fff', forced: active });
+      const hit = chip(label, point, active ? '#f2c747' : info[2], {
+        ink: active ? '#233845' : '#fff', forced: active, index, hide: wing && scale > 5 && !active,
+      });
       if (hit) overlayHits.push({ hit, index });
     }
     if (booths.visible) {
       for (const cell of cells) {
         if (cell.s === selected) {
-          chip(cell.s, cell.point, '#f2c747', { forced: true, ink: '#263a41', offset: 10 });
+          chip(cell.s, cell.point, '#f2c747', { forced: true, ink: '#263a41', offset: 10, opacity: reveal });
           continue;
         }
         if (!matching.has(cell.s) || (!cell.favorite && !cell.visited)) continue;
         if (scale >= 2.2 || cell.favorite) {
-          chip(cell.visited ? '✓' : '★', cell.point, cell.visited ? '#328254' : '#875d13', { size: 10, height: 14, offset: 2 });
+          chip(cell.visited ? '✓' : '★', cell.point, cell.visited ? '#328254' : '#875d13', { size: 10, height: 14, offset: 2, opacity: reveal });
         }
       }
       if (scale >= 1.7 && scale < 7) {
-        for (const { point, text } of aisles) paintedLabel(text, point, 1, '#edf5ff', 10);
-        for (const { point, text } of genreLabels) paintedLabel(text, point, 0, '#edf5ff', 10);
+        for (const { point, text } of aisles) paintedLabel(text, point, 1, '#edf5ff', 10, undefined, reveal);
+        for (const { point, text } of genreLabels) paintedLabel(text, point, 0, '#edf5ff', 10, undefined, reveal);
       }
       if (scale >= 7) {
-        for (const cell of cells) if (matching.has(cell.s)) paintedLabel(cell.s, cell.point, 0, '#f4f7ff', 9);
+        for (const cell of cells) if (matching.has(cell.s)) paintedLabel(cell.s, cell.point, 0, '#f4f7ff', 9, undefined, reveal);
       }
     }
     paintLabels(0, 2);
     function paintLabels(minimum, maximum = Infinity) {
       const visible = drawLabels.filter(label => label.priority >= minimum && label.priority < maximum);
       visible.sort((a, b) => b.priority - a.priority);
-      for (const { text, at, color, size, note } of visible) {
+      for (const { text, at, color, size, note, opacity } of visible) {
         const [x, y] = screen(at);
         ink.font = '700 ' + size + 'px system-ui, sans-serif';
         const w = Math.max(ink.measureText(text).width, note ? 94 : 0) + 6;
         if (!available(x - w / 2, y - 11, w, note ? 28 : 15)) continue;
+        ink.save();
+        ink.globalAlpha = opacity;
         ink.textAlign = 'center';
         ink.textBaseline = 'middle';
         ink.lineJoin = 'round';
@@ -542,17 +668,28 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
           ink.strokeText(note, x, y + 13);
           ink.fillText(note, x, y + 13);
         }
+        ink.restore();
       }
     }
   }
-  function render() {
+  function render(now) {
     frame = 0;
     if (canvas.hidden || !syncViewport()) return;
+    const dt = lastFrame ? Math.min(32, now - lastFrame) : 16;
+    lastFrame = now;
     updateCamera();
+    showScene(dt);
     world.updateGrid(scale, isoHeight[level]);
-    if (booths.visible) updateArtwork();
+    if (artwork.visible) {
+      updateArtwork(now);
+      for (const mesh of artwork.children) {
+        const amount = reducedMotion.matches ? 1 : clampOpacity((now - mesh.userData.readyAt) / 220);
+        meshOpacity(mesh, reveal * amount);
+        if (amount < 1) schedule();
+      }
+    }
     renderer.render(scene, camera);
-    drawOverlay();
+    drawOverlay(dt);
   }
   function schedule() {
     if (!frame) frame = requestAnimationFrame(render);
@@ -673,14 +810,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     });
     artStamp = '';
     updateSelection();
-    showScene();
     schedule();
   }
   function select(space, focus) {
     const cell = cellBySpace.get(space);
     if (cell && focus) {
       const key = hall.split('-')[1];
-      if (wing !== key) changeWing(key);
+      changeWing(key, true);
       if (syncViewport()) {
         autoFit = false;
         scale = Math.max(scale, 7.2);
@@ -701,7 +837,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (entry) {
       textureCache.delete(file);
     } else {
-      entry = { texture: null };
+      entry = { texture: null, readyAt: 0 };
       textureLoader.load(file, image => {
         if (textureCache.get(file) !== entry) {
           image.dispose();
@@ -711,14 +847,15 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         image.minFilter = T.LinearFilter;
         image.generateMipmaps = false;
         entry.texture = image;
+        entry.readyAt = performance.now();
         artStamp = '';
         schedule();
       }, undefined, () => {});
     }
     textureCache.set(file, entry);
-    return entry.texture;
+    return entry;
   }
-  function updateArtwork() {
+  function updateArtwork(now) {
     const canShow = !!style.cut && scale >= 1.3;
     const tier = canShow ? scale >= 7 ? 'close' : 'overview' : 'off';
     let nearby = [];
@@ -741,18 +878,17 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const overview = style.overview;
       const high = tier === 'close';
       const sprite = high || !overview ? style.cut(cell.s, high && cell.s === selected) : null;
-      let graphic = sprite;
-      if ((!sprite || !texture(sprite.file)) && overview && cell.preview != null) {
-        const { file, cols, rows } = overview;
-        graphic = { file, cols, rows, col: cell.preview % cols, row: Math.floor(cell.preview / cols) };
+      const tile = sprite && texture(sprite.file);
+      if ((!tile?.texture || !reducedMotion.matches && now - tile.readyAt < 220) && overview && cell.preview != null) {
+        const { file, cols, rows } = overview, preview = texture(file);
+        if (preview.texture) appendArt(cell, { file, cols, rows, col: cell.preview % cols, row: Math.floor(cell.preview / cols) }, preview, false);
       }
-      if (!graphic && high) graphic = style.cut(cell.s);
-      if (!graphic) continue;
-      const image = texture(graphic.file);
-      if (!image) continue;
-      if (!byFile.has(graphic.file)) byFile.set(graphic.file, { image, vertices: [], texCoords: [] });
+      if (tile?.texture) appendArt(cell, sprite, tile, true);
+    }
+    function appendArt(cell, graphic, { texture: image, readyAt }, detail) {
+      if (!byFile.has(graphic.file)) byFile.set(graphic.file, { image, readyAt: detail ? readyAt : -Infinity, vertices: [], texCoords: [] });
       const { vertices, texCoords } = byFile.get(graphic.file);
-      const y = cell.s === selected ? 0.59 : 0.47;
+      const y = (cell.s === selected ? 0.59 : 0.47) + (detail ? 0.018 : 0);
       let dx = cell.w * 0.5, dz = cell.h * 0.5;
       const [x, z] = cell.center;
       const ratio = (image.image.width / graphic.cols) / (image.image.height / graphic.rows);
@@ -764,11 +900,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         ...isoWorld([x - dx, z + dz], y), ...isoWorld([x + dx, z - dz], y), ...isoWorld([x - dx, z - dz], y));
       texCoords.push(left, top, rightUV, top, rightUV, bottom, left, top, rightUV, bottom, left, bottom);
     }
-    for (const { image, vertices, texCoords } of byFile.values()) {
+    for (const { image, readyAt, vertices, texCoords } of byFile.values()) {
       const geometry = new T.BufferGeometry();
       geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3));
       geometry.setAttribute('uv', new T.Float32BufferAttribute(texCoords, 2));
-      artwork.add(new T.Mesh(geometry, new T.MeshBasicMaterial({ map: image, side: T.DoubleSide })));
+      const mesh = new T.Mesh(geometry, new T.MeshBasicMaterial({ map: image, side: T.DoubleSide }));
+      mesh.userData.readyAt = readyAt;
+      artwork.add(mesh);
     }
     for (const [file, entry] of textureCache) {
       if (textureCache.size <= 32) break;
@@ -804,7 +942,6 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       setFloor('OUT');
       fitRoute(route.legs);
     }
-    showScene();
     schedule();
     return route;
   }
@@ -821,6 +958,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     safariScale = null;
     level = next;
     wing = null;
+    reveal = 0;
+    openDirectly = false;
+    contextOpacity = new WeakMap();
+    chipOpacity.clear();
     selected = '';
     facilityIndex = null;
     overlayHits.length = 0;
@@ -828,21 +969,21 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     onHallView(null);
     onFloor(level);
     onFacility(null);
-    showScene();
     fit();
   }
-  function changeWing(key) {
+  function changeWing(key, direct = false) {
+    openDirectly = direct;
     if (wing === key) return;
     wing = key;
+    reveal = 0;
     onHallView(key);
-    showScene();
     schedule();
   }
   function focusHall(key) {
     if (!hallOrder.includes(key)) return;
     setFloor('1F');
     focusFacility(null, false);
-    changeWing(key);
+    changeWing(key, true);
     fit();
     onHall(key);
   }
@@ -971,14 +1112,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     schedule();
   });
   new ResizeObserver(schedule).observe(canvas);
-  showScene();
+  reducedMotion.addEventListener('change', schedule);
   schedule();
   return {
     setData, setFloor, setRoute, focusFacility, focusHall, select, zoomBy,
     expectHall(id) {
       if (requestedHall === id) return;
       requestedHall = id;
-      showScene();
       schedule();
     },
     zoomReset: resetView,
@@ -993,7 +1133,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       if (leg.inside && leg.floor === '1F') {
         const key = Object.entries(venueRoutes.to).find(([, route]) => route.legs?.includes(leg))?.[0];
         if (hallOrder.includes(key)) {
-          changeWing(key);
+          changeWing(key, true);
           onHall(key);
         }
       }

@@ -25,7 +25,7 @@ function isoMeshBuilder() {
     triangle(a, b, c, paint, shade);
     triangle(a, c, d, paint, shade);
   }
-  function prism(points, low, high, paint, wallPaint = paint, end = high) {
+  function prism(points, low, high, paint, wallPaint = paint, end = high, cap = true) {
     const ring = points.filter((point, i) => !i || point[0] !== points[i - 1][0] || point[1] !== points[i - 1][1]);
     if (ring.length > 1 && ring[0][0] === ring.at(-1)[0] && ring[0][1] === ring.at(-1)[1]) ring.pop();
     if (ring.length < 3) return;
@@ -33,7 +33,7 @@ function isoMeshBuilder() {
     const base = ring.map((p, i) => isoWorld(p, low + (i === 1 || i === 2 ? end - high : 0)));
     const faces = T.ShapeUtils.triangulateShape(ring.map(([x, y]) => new T.Vector2(x, y)), []);
     for (const [a, b, c] of faces) {
-      triangle(top[a], top[b], top[c], paint);
+      if (cap) triangle(top[a], top[b], top[c], paint);
       if (low !== high) triangle(base[a], base[b], base[c], wallPaint, 0.64);
     }
     if (low === high) return;
@@ -76,13 +76,17 @@ function buildIsometricVenue() {
   const shell = new T.Group();
   const groundContext = new T.Group();
   const streetContext = new T.Group();
+  const nearBuildings = isoMeshBuilder(), cityBuildings = isoMeshBuilder();
+  const cityFootprints = isoMeshBuilder(), trees = isoMeshBuilder();
   const floors = Object.fromEntries(venueFloorOrder.map(key => [key, { group: new T.Group(), labels: [], frame: [] }]));
   const wingShells = new Map(), wingFloors = new Map();
+  let closedRoof;
   const hallTargets = [];
   const labels = [];
   const outsideFrame = [];
   const deckPaint = '#7187b8', edgePaint = '#435985';
-  const first = isoMeshBuilder(), exterior = isoMeshBuilder(), site = isoMeshBuilder(), terrain = isoMeshBuilder();
+  const first = isoMeshBuilder(), exterior = isoMeshBuilder(), tower = isoMeshBuilder();
+  const site = isoMeshBuilder(), terrain = isoMeshBuilder();
   let surfaceOrder = 0;
   const nextSurface = () => 0.015 + (surfaceOrder++) * 0.002;
 
@@ -119,13 +123,18 @@ function buildIsometricVenue() {
     batch.strip(points, 1.1, at + 0.1, '#414d79');
   }
   const bounds = rectangle(venueLevels.OUT.view);
-  for (const [height, poly] of venueSite.buildings) {
+  const venueBoxes = [...firstFloor.map(wing => wing.rect), [688, 424, 157, 147]];
+  for (const [height, poly, name] of venueSite.buildings) {
     if (poly.length < 3) continue;
-    site.prism(poly, -0.25, height, '#6f799e', '#4b5578');
+    const [xs, ys] = [0, 1].map(axis => poly.map(point => point[axis]));
+    const near = name === 'Tokyo Fashion Town Building' || venueBoxes.some(([x, y, w, h]) =>
+      Math.min(...xs) < x + w && Math.max(...xs) > x && Math.min(...ys) < y + h && Math.max(...ys) > y);
+    (near ? nearBuildings : cityBuildings).prism(poly, -0.25, height, '#6f799e', '#4b5578');
+    if (!near) cityFootprints.prism(poly, -0.61, -0.61, '#6f799e');
   }
   for (const [x, y] of venueSite.trees) {
-    site.prism(rectangle([x - 0.35, y - 0.35, 0.7, 0.7]), -0.35, 2.2, '#49675a');
-    site.prism([[x - 1.9, y], [x, y - 1.9], [x + 1.9, y], [x, y + 1.9]], 1.65, 4.2, '#467e58');
+    trees.prism(rectangle([x - 0.35, y - 0.35, 0.7, 0.7]), -0.35, 2.2, '#49675a');
+    trees.prism([[x - 1.9, y], [x, y - 1.9], [x + 1.9, y], [x, y + 1.9]], 1.65, 4.2, '#467e58');
   }
   for (const [layer, poly] of venueSite.plazas) {
     if (layer > 0) site.prism(poly, (layerHeight[layer] || 7) - 1.15, (layerHeight[layer] || 7) - 0.21, '#e6d3a3', '#8a7550');
@@ -166,7 +175,7 @@ function buildIsometricVenue() {
   const towerShafts = c109VenueStructure.tower.filter(([low]) => low === 0);
   const towerParts = c109VenueStructure.tower.filter(([low]) => low > 0);
   for (const [level, height, footprint] of towerShafts) {
-    exterior.prism(footprint, level, height, '#edefea', '#d6d8d2');
+    tower.prism(footprint, level, height, '#edefea', '#d6d8d2');
     const [x, y] = isoCenter(footprint);
     const tiers = towerParts.filter(([, , points]) => {
       const center = isoCenter(points);
@@ -179,8 +188,8 @@ function buildIsometricVenue() {
     for (let i = 0; i < tiers.length; i++) {
       const [low, high, polygon] = tiers[i];
       const base = corners(polygon), top = corners(tiers[i + 1]?.[2] || polygon);
-      exterior.tapered(base, low, top, high, i % 2 ? '#94bde3' : '#a3caeb');
-      if (i === tiers.length - 1) exterior.prism(top, high, high, '#e1f1ff');
+      tower.tapered(base, low, top, high, i % 2 ? '#94bde3' : '#a3caeb');
+      if (i === tiers.length - 1) tower.prism(top, high, high, '#e1f1ff');
     }
   }
   const towerTops = c109VenueStructure.tower.filter(([, high]) => high === 58).flatMap(([, , points]) => points);
@@ -196,14 +205,15 @@ function buildIsometricVenue() {
   const upperHeights = { w12: 33, s12: 34 };
   for (const wing of firstFloor) {
     const roof = isoMeshBuilder();
+    const cap = wing.key === 'e456' ? isoMeshBuilder() : roof;
     const interior = isoMeshBuilder();
     const { key, name, note, rect, outline, turn, color: paint } = wing;
     const ground = c109VenueGeometry.exterior.filter(([, id, level]) => id === key && level === 1);
     const upper = c109VenueGeometry.exterior.filter(([, id, level]) => id === key && level === 4);
     for (const [id, , , points] of ground) {
-      roof.prism(points, -0.2, heights[key] - 0.7, paint, '#35446f');
-      roof.prism(points, heights[key] - 0.7, heights[key], paint);
-      roof.strip([...points, points[0]], 0.85, heights[key] + 0.19, '#9eb8d8', 0.21);
+      roof.prism(points, -0.2, heights[key] - 0.7, paint, '#35446f', undefined, cap === roof);
+      cap.prism(points, heights[key] - 0.7, heights[key], paint);
+      cap.strip([...points, points[0]], 0.85, heights[key] + 0.19, '#9eb8d8', 0.21);
       interior.prism(points, -0.28, -0.02, '#5d75ab', '#344a7a');
       for (const [doorHall, center, w, h, exteriorDoor] of c109VenueGeometry.doors) {
         if (doorHall !== id || !exteriorDoor) continue;
@@ -230,6 +240,10 @@ function buildIsometricVenue() {
       });
     }
     const roofMesh = roof.mesh();
+    if (cap !== roof) {
+      closedRoof = cap.mesh();
+      shell.add(closedRoof);
+    }
     if (!wing.closed) {
       roofMesh.userData.venueHall = key;
       hallTargets.push(roofMesh);
@@ -263,7 +277,7 @@ function buildIsometricVenue() {
     floors['1F'].frame.push(...ground.flatMap(([, , , points]) => points.map(p => isoWorld(p))));
   }
   floors['1F'].frame.push(...firstAreas.flatMap(({ points }) => points.map(p => isoWorld(p))));
-  floors['1F'].labels.push(...concourseLabels.map(([x, y, text]) => ({ point: isoWorld([x, y], 0.4), text })));
+  floors['1F'].labels.push(...concourseLabels.map(([x, y, text]) => ({ point: isoWorld([x, y], 0.4), text, detail: true })));
 
   for (const level of venueFloorOrder) {
     const floor = floors[level];
@@ -305,9 +319,13 @@ function buildIsometricVenue() {
     floor.group.add(builder.mesh());
   }
 
-  for (const group of [outside, streetContext, shell, ...Object.values(floors).map(floor => floor.group)]) scene.add(group);
-  const exteriorMesh = exterior.mesh();
+  const buildings = { near: nearBuildings.mesh(), city: cityBuildings.mesh(), footprints: cityFootprints.mesh(), trees: trees.mesh() };
+  for (const group of [outside, streetContext, shell, ...Object.values(buildings), ...Object.values(floors).map(floor => floor.group)]) {
+    scene.add(group);
+  }
+  const exteriorMesh = exterior.mesh(), towerMesh = tower.mesh();
   shell.add(exteriorMesh);
+  scene.add(towerMesh);
   let grid, gridStep;
   function updateGrid(zoom, elevation) {
     const step = Math.max(4, Math.ceil(28 / zoom / 4) * 4);
@@ -329,5 +347,8 @@ function buildIsometricVenue() {
     }
     grid.position.y = (elevation - 0.84) * gridPerMetre;
   }
-  return { scene, outside, streetContext, shell, exterior: exteriorMesh, floors, labels, wingShells, wingFloors, hallTargets, outsideFrame, updateGrid };
+  return {
+    scene, outside, streetContext, buildings, shell, exterior: exteriorMesh, tower: towerMesh, closedRoof,
+    floors, labels, wingShells, wingFloors, hallTargets, outsideFrame, updateGrid,
+  };
 }
