@@ -243,10 +243,17 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   const ink = viewport.getContext('2d');
   const world = buildIsometricVenue();
   const { scene, floors, wingShells, wingFloors } = world;
-  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 1050, 3450);
-  const angle = new T.Vector3(0.61, 1.48, 1.30).normalize();
-  const right = new T.Vector3().crossVectors(new T.Vector3(0, 1, 0), angle).normalize();
+  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 700, 4700);
+  // Match the original map's two screen axes, including its upright height scale.
+  const mapRight = new T.Vector3(1, 0, -0.83);
+  const mapUp = new T.Vector3(-0.24, 4.6 / (5 * gridPerMetre), -0.49);
+  const angle = new T.Vector3().crossVectors(mapRight, mapUp).normalize();
+  const right = mapRight.clone().normalize();
   const up = new T.Vector3().crossVectors(angle, right);
+  const horizontalScale = mapRight.length();
+  const verticalScale = mapUp.dot(up);
+  const verticalShear = mapUp.dot(right);
+  camera.up.copy(up);
   const target = new T.Vector3();
   const projected = new T.Vector3();
   const raycaster = new T.Raycaster(), ndc = new T.Vector2();
@@ -276,6 +283,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
 
   function showScene() {
     world.outside.visible = level === 'OUT';
+    world.streetContext.visible = level === 'OUT' || level === '1F';
     world.shell.visible = level === 'OUT' || level === '1F';
     world.exterior.visible = level === 'OUT';
     for (const [key, { group }] of Object.entries(floors)) group.visible = key === level || key === '1F' && level === 'OUT';
@@ -302,13 +310,19 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     return true;
   }
   function updateCamera() {
-    camera.position.copy(target).addScaledVector(angle, 2300);
+    camera.position.copy(target).addScaledVector(angle, 2600);
     camera.lookAt(target);
     camera.left = -width / (2 * scale);
     camera.right = -camera.left;
     camera.top = height / (2 * scale);
     camera.bottom = -camera.top;
     camera.updateProjectionMatrix();
+    // Apply the original oblique projection in screen space and keep the camera's depth axis.
+    const projection = camera.projectionMatrix.elements;
+    projection[0] *= horizontalScale;
+    projection[1] = projection[5] * verticalShear;
+    projection[5] *= verticalScale;
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     camera.updateMatrixWorld();
   }
   function screen(point) {
@@ -325,18 +339,22 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     return floors[level].frame;
   }
   function frameBounds(points) {
-    const projectedX = points.map(p => p.dot(right)), projectedY = points.map(p => p.dot(up));
+    const projectedX = points.map(p => p.dot(mapRight)), projectedY = points.map(p => p.dot(mapUp));
     const x0 = Math.min(...projectedX), x1 = Math.max(...projectedX);
     const y0 = Math.min(...projectedY), y1 = Math.max(...projectedY);
-    const padX = Math.min(130, width * 0.22), padY = Math.min(118, height * 0.23);
     return [(x0 + x1) / 2, (y0 + y1) / 2,
-      Math.min((width - padX) / Math.max(1, x1 - x0), (height - padY) / Math.max(1, y1 - y0))];
+      0.9 * Math.min(width / Math.max(1, x1 - x0), height / Math.max(1, y1 - y0))];
+  }
+  function moveTarget(x, y) {
+    const alongRight = x / horizontalScale;
+    target.addScaledVector(right, alongRight).addScaledVector(up, (y - verticalShear * alongRight) / verticalScale);
   }
   function fitInView(points) {
     if (!points.length) return;
     const [x, y, fit] = frameBounds(points);
     scale = Math.min(16, fit);
-    target.copy(right).multiplyScalar(x).addScaledVector(up, y);
+    target.set(0, 0, 0);
+    moveTarget(x, y);
   }
   function fit(points = frameForLevel(), keepOnResize = true) {
     autoFit = keepOnResize;
@@ -345,7 +363,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   }
   function pan(dx, dy) {
     autoFit = false;
-    target.addScaledVector(right, -dx / scale).addScaledVector(up, dy / scale);
+    moveTarget(-dx / scale, dy / scale);
     schedule();
   }
   function zoomBy(factor, x = width / 2, y = height / 2) {
@@ -355,7 +373,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     scale = Math.max(Math.min(0.3, home * 0.72), Math.min(34, scale * factor));
     const difference = 1 / previous - 1 / scale;
     autoFit = false;
-    target.addScaledVector(right, (x - width / 2) * difference).addScaledVector(up, (height / 2 - y) * difference);
+    moveTarget((x - width / 2) * difference, (height / 2 - y) * difference);
     if (level === '1F') {
       if (wing && scale < home * 1.12 && previous >= home * 1.12) changeWing(null);
       else if (!wing && factor > 1 && scale >= home * 1.65) {
@@ -380,7 +398,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     return intersections(x, y, false)[0]?.object.userData.venueHall;
   }
 
-  function paintedLabel(text, at, priority = 0, color = '#284354', size = 11, note) {
+  function paintedLabel(text, at, priority = 0, color = '#e6eeff', size = 11, note) {
     if (!text) return;
     drawLabels.push({ text, at, priority, color, size, note });
   }
@@ -390,13 +408,15 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (level === 'OUT' || level === '1F') {
       for (const label of world.labels) {
         if (level === '1F' && !label.key) continue;
+        if (level === 'OUT' && label.inside) continue;
+        if (level === '1F' && label.outside) continue;
         if (label.key === wing) continue;
         if (wing && label.key && scale > 2.7) continue;
         if (label.priority === 2) continue;
         const compact = width < 520 && scale < 0.85;
         const note = compact ? null : label.note;
         const name = compact && label.key === 'e456' ? label.text + ' · Closed' : label.text;
-        paintedLabel(name, label.point, label.key ? (label.note ? 2 : 3) : 1, '#203a48', 12, note);
+        paintedLabel(name, label.point, label.key ? (label.note ? 2 : 3) : 1, '#f4f7ff', 12, note);
       }
     }
     if (level !== 'OUT' && (!wing || scale <= 3.1)) {
@@ -453,9 +473,14 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (level === 'OUT') {
       const tower = world.labels.find(label => label.priority === 2);
       const appearance = { ink: '#463d2c', height: 19, size: 11 };
-      for (const offset of [14, 39]) {
+      for (const offset of [14, 39, -30, 64]) {
         if (chip(tower.text, tower.point, '#f5eee0', { ...appearance, offset })) break;
       }
+      ink.font = '600 10px system-ui, sans-serif';
+      ink.textAlign = 'center';
+      ink.textBaseline = 'middle';
+      ink.fillStyle = '#c6d3f2';
+      ink.fillText('Surroundings © OpenStreetMap contributors', width / 2, 12);
     }
     const facilities = venueLevels[level].facilities.map((entry, index) => ({ entry, index }));
     facilities.sort((a, b) => facilityPriority(b) - facilityPriority(a));
@@ -488,11 +513,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         }
       }
       if (scale >= 1.7 && scale < 7) {
-        for (const { point, text } of aisles) paintedLabel(text, point, 1, '#455d72', 10);
-        for (const { point, text } of genreLabels) paintedLabel(text, point, 0, '#29485c', 10);
+        for (const { point, text } of aisles) paintedLabel(text, point, 1, '#edf5ff', 10);
+        for (const { point, text } of genreLabels) paintedLabel(text, point, 0, '#edf5ff', 10);
       }
       if (scale >= 7) {
-        for (const cell of cells) if (matching.has(cell.s)) paintedLabel(cell.s, cell.point, 0, '#243a4e', 9);
+        for (const cell of cells) if (matching.has(cell.s)) paintedLabel(cell.s, cell.point, 0, '#f4f7ff', 9);
       }
     }
     paintLabels(0, 2);
@@ -508,7 +533,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         ink.textBaseline = 'middle';
         ink.lineJoin = 'round';
         ink.lineWidth = 3;
-        ink.strokeStyle = '#eef4f8';
+        ink.strokeStyle = '#1a2b64';
         ink.fillStyle = color;
         ink.strokeText(text, x, y);
         ink.fillText(text, x, y);
@@ -524,6 +549,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     frame = 0;
     if (canvas.hidden || !syncViewport()) return;
     updateCamera();
+    world.updateGrid(scale, isoHeight[level]);
     if (booths.visible) updateArtwork();
     renderer.render(scene, camera);
     drawOverlay();
@@ -658,7 +684,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       if (syncViewport()) {
         autoFit = false;
         scale = Math.max(scale, 7.2);
-        target.copy(cell.point).addScaledVector(up, -height * 0.11 / scale);
+        target.copy(cell.point);
+        moveTarget(0, -height * 0.11 / scale);
         updateCamera();
       }
     }
