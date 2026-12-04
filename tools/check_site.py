@@ -27,7 +27,7 @@ def main() -> int:
 
     check_js(ROOT / "index.html", index_html)
     check_js(ROOT / "map.html", map_html)
-    scripts = [ROOT / "isometric.js", ROOT / "venue.js"]
+    scripts = [ROOT / "isometric.js", ROOT / "venue.js", ROOT / "data" / "venue_geometry.js"]
     if node := shutil.which("node"):
         for script in scripts:
             subprocess.run([node, "--check", str(script)], check=True)
