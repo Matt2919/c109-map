@@ -393,7 +393,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         if (label.key === wing) continue;
         if (wing && label.key && scale > 2.7) continue;
         if (label.priority === 2) continue;
-        paintedLabel(label.text, label.point, 1, '#203a48', 12, label.note);
+        const compact = width < 520 && scale < 0.85;
+        const note = compact ? null : label.note;
+        const name = compact && label.key === 'e456' ? label.text + ' · Closed' : label.text;
+        paintedLabel(name, label.point, label.key ? (label.note ? 2 : 3) : 1, '#203a48', 12, note);
       }
     }
     if (level !== 'OUT' && (!wing || scale <= 3.1)) {
@@ -446,9 +449,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         if (last === route.legs.at(-1)) chip(route.to, isoWorld(last.points.at(-1), isoHeight[last.floor] + 0.9), '#f3bf44', { ink: '#422d12', forced: true });
       }
     }
+    paintLabels(2);
     if (level === 'OUT') {
       const tower = world.labels.find(label => label.priority === 2);
-      chip(tower.text, tower.point, '#f5eee0', { ink: '#463d2c', height: 19, size: 11, offset: 14 });
+      const appearance = { ink: '#463d2c', height: 19, size: 11 };
+      for (const offset of [14, 39]) {
+        if (chip(tower.text, tower.point, '#f5eee0', { ...appearance, offset })) break;
+      }
     }
     const facilities = venueLevels[level].facilities.map((entry, index) => ({ entry, index }));
     facilities.sort((a, b) => facilityPriority(b) - facilityPriority(a));
@@ -488,24 +495,28 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         for (const cell of cells) if (matching.has(cell.s)) paintedLabel(cell.s, cell.point, 0, '#243a4e', 9);
       }
     }
-    drawLabels.sort((a, b) => b.priority - a.priority);
-    for (const { text, at, color, size, note } of drawLabels) {
-      const [x, y] = screen(at);
-      ink.font = '700 ' + size + 'px system-ui, sans-serif';
-      const w = Math.max(ink.measureText(text).width, note ? 94 : 0) + 6;
-      if (!available(x - w / 2, y - 11, w, note ? 28 : 15)) continue;
-      ink.textAlign = 'center';
-      ink.textBaseline = 'middle';
-      ink.lineJoin = 'round';
-      ink.lineWidth = 3;
-      ink.strokeStyle = '#eef4f8';
-      ink.fillStyle = color;
-      ink.strokeText(text, x, y);
-      ink.fillText(text, x, y);
-      if (note) {
-        ink.font = '600 9px system-ui, sans-serif';
-        ink.strokeText(note, x, y + 13);
-        ink.fillText(note, x, y + 13);
+    paintLabels(0, 2);
+    function paintLabels(minimum, maximum = Infinity) {
+      const visible = drawLabels.filter(label => label.priority >= minimum && label.priority < maximum);
+      visible.sort((a, b) => b.priority - a.priority);
+      for (const { text, at, color, size, note } of visible) {
+        const [x, y] = screen(at);
+        ink.font = '700 ' + size + 'px system-ui, sans-serif';
+        const w = Math.max(ink.measureText(text).width, note ? 94 : 0) + 6;
+        if (!available(x - w / 2, y - 11, w, note ? 28 : 15)) continue;
+        ink.textAlign = 'center';
+        ink.textBaseline = 'middle';
+        ink.lineJoin = 'round';
+        ink.lineWidth = 3;
+        ink.strokeStyle = '#eef4f8';
+        ink.fillStyle = color;
+        ink.strokeText(text, x, y);
+        ink.fillText(text, x, y);
+        if (note) {
+          ink.font = '600 9px system-ui, sans-serif';
+          ink.strokeText(note, x, y + 13);
+          ink.fillText(note, x, y + 13);
+        }
       }
     }
   }
