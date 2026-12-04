@@ -6,6 +6,7 @@ const venueFacilityTypes = {
   wc: ['Restrooms', 'WC', '#387094'],
   accessible: ['Accessible restrooms', 'WC+', '#387094'],
   stairs: ['Stairs', 'ST', '#5f51a2'],
+  ramp: ['Ramps', 'RP', '#5f51a2'],
   escalator: ['Escalators', 'ES', '#5f51a2'],
   elevator: ['Elevators', 'EL', '#5f51a2'],
   info: ['Information', 'i', '#1c756d'],

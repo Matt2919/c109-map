@@ -270,6 +270,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   let level = '1F', wing = null, hall = '', requestedHall = '', cellBySpace = new Map(), selected = '';
   let cells = [], matching = new Set(), filtered = false, style = {}, aisles = [], genreLabels = [];
   let facilityIndex = null, route = null, routeOutside = null, routeByFloor = new Map();
+  let selectedConnection = null, facilityConnections = [];
+  const connectionObstructions = new Set();
   let width = 0, height = 0, ratio = 0, scale = 1, frame = 0, autoFit = true;
   let houseTables = null, boothMesh = null, artStamp = '';
   const textureCache = new Map(), textureLoader = new T.TextureLoader();
@@ -366,11 +368,29 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         relative <= 0 && relative >= -1 ? 1 : relative === 1 ? 0.55 * above : 0.45 * far;
       fadeContext(floors[key].group, opacity, dt);
     });
-    for (const [key, mesh] of wingShells) showAtOpacity(mesh, outside || key !== wing ? 1 : 1 - reveal);
-    fadeContext(world.closedRoof, outside ? 1 : 1 - 0.82 * easeOpacity((ratio - 1) / 0.7), dt);
+    for (const [key, mesh] of wingShells) {
+      const opacity = outside || key !== wing ? 1 : 1 - reveal;
+      showAtOpacity(mesh, connectionObstructions.has(mesh) ? opacity * 0.24 : opacity);
+    }
+    const closedCap = outside ? 1 : 1 - 0.82 * easeOpacity((ratio - 1) / 0.7);
+    fadeContext(world.closedRoof, connectionObstructions.has(world.closedRoof) ? closedCap * 0.24 : closedCap, dt);
     for (const [key, mesh] of wingFloors) showAtOpacity(mesh, activeWing && key === wing ? reveal : 0);
     showAtOpacity(booths, activeWing ? reveal : 0);
     artwork.visible = booths.visible;
+    for (const model of world.connections.models) {
+      model.group.visible = outside ? model.outdoor : model.stops.has(level);
+      if (!model.group.visible) continue;
+      const active = model === selectedConnection;
+      for (const [floor, mesh] of model.landings) {
+        showAtOpacity(mesh, outside || floor === level ? 1 : active ? 0.74 : 0.38);
+        mesh.material.color.setHex(active ? 0xffda94 : 0xffffff);
+      }
+      for (const { mesh, floors: served } of model.flights) {
+        const opacity = outside ? 1 : served.includes(level) ? (active || model.kind !== 'elevator' ? 1 : 0.62) : 0;
+        showAtOpacity(mesh, opacity);
+        mesh.material.color.setHex(active ? 0xffda94 : 0xffffff);
+      }
+    }
     if (routeOutside) routeOutside.visible = outside;
     for (const [key, mesh] of routeByFloor) mesh.visible = key === level;
   }
@@ -474,8 +494,23 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   function intersections(x, y, includeBooths) {
     updateCamera();
     raycaster.setFromCamera(ndc.set(x / width * 2 - 1, 1 - y / height * 2), camera);
-    const targets = world.hallTargets.filter(mesh => mesh.visible && (reveal < 0.5 || mesh.userData.venueHall !== wing));
+    const targets = world.shell.visible ? world.hallTargets.filter(mesh =>
+      mesh.visible && !connectionObstructions.has(mesh) && (reveal < 0.5 || mesh.userData.venueHall !== wing)) : [];
     if (includeBooths && reveal >= 0.5 && booths.visible && boothMesh?.count) targets.push(boothMesh);
+    if (includeBooths) {
+      const models = level === 'OUT' ? world.connections.models.filter(model => model.outdoor) : world.connections.byFloor.get(level) || [];
+      for (const model of models) {
+        if (model.group.visible) targets.push(...model.group.children.filter(mesh => mesh.visible));
+      }
+      if (world.shell.visible) {
+        for (const key of ['e456', 'e8']) {
+          const mesh = wingShells.get(key);
+          if (!connectionObstructions.has(mesh)) targets.push(mesh);
+        }
+        if (!connectionObstructions.has(world.closedRoof) && world.closedRoof.material.opacity >= 0.7) targets.push(world.closedRoof);
+      }
+      if (level !== 'OUT') targets.push(floors[level].group.children[0]);
+    }
     return raycaster.intersectObjects(targets, false);
   }
   function hallUnderPointer(x, y) {
@@ -618,7 +653,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const info = venueFacilityTypes[kind];
       if (!info) continue;
       const deck = level === 'OUT' && (links?.length === 1 && links[0] === '2F' || kind === 'station' && place.startsWith('Yurikamome'));
-      const point = isoWorld([x, y], (deck ? 7 : isoHeight[level]) + 0.3);
+      const model = world.connections.byFacility.get(item.entry)?.[0];
+      const stop = model?.stops.get(level);
+      const rise = model?.kind === 'elevator' ? 3 : stop ? 1.1 : 0.3;
+      const point = isoWorld(stop || [x, y], (deck ? 7 : isoHeight[level]) + rise);
       const label = active ? (short || info[1]) : (scale > 1.4 && short || info[1]);
       const hit = chip(label, point, active ? '#f2c747' : info[2], {
         ink: active ? '#233845' : '#fff', forced: active, index, hide: wing && scale > 5 && !active,
@@ -964,6 +1002,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     chipOpacity.clear();
     selected = '';
     facilityIndex = null;
+    selectedConnection = null;
+    facilityConnections = [];
+    connectionObstructions.clear();
     overlayHits.length = 0;
     updateSelection();
     onHallView(null);
@@ -990,6 +1031,14 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   function focusFacility(index, panView = true) {
     const entry = venueLevels[level].facilities[index];
     if (index !== null && !entry) return;
+    const connections = world.connections.byFacility.get(entry);
+    if (connections?.length) {
+      focusConnection(connections[0], panView, entry, connections);
+      return;
+    }
+    selectedConnection = null;
+    facilityConnections = [];
+    connectionObstructions.clear();
     facilityIndex = index;
     if (entry && panView && syncViewport()) {
       autoFit = false;
@@ -1002,6 +1051,39 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     onFacility(entry || null, index);
     schedule();
   }
+  function focusConnection(model, panView, entry, choices = [model]) {
+    selectedConnection = model;
+    facilityConnections = choices;
+    const [x, y] = model.stops.get(level) || model.stops.values().next().value;
+    const facility = entry || model.entries.get(level);
+    connectionObstructions.clear();
+    if (level === '1F') {
+      // Reveal the connection through any hall that sits between its landing and the locked camera.
+      const ray = new T.Raycaster();
+      const point = isoWorld([x, y], 1.2);
+      ray.set(point.clone().addScaledVector(angle, 2600), angle.clone().negate());
+      ray.far = 2599.9;
+      for (const hit of ray.intersectObjects([...wingShells.values(), world.closedRoof], false)) {
+        connectionObstructions.add(hit.object);
+      }
+    }
+    const index = venueLevels[level].facilities.indexOf(facility);
+    facilityIndex = index >= 0 ? index : null;
+    const links = [...new Set(choices.flatMap(choice => [...choice.stops.keys()]))].filter(floor => floor !== level)
+      .sort((a, b) => isoHeight[a] - isoHeight[b]);
+    if (panView && syncViewport()) {
+      autoFit = false;
+      target.copy(isoWorld([x, y], isoHeight[level] + (model.kind === 'elevator' ? 1.5 : 0.8)));
+      scale = Math.max(scale, 3.0);
+    }
+    onFacility([model.kind, x, y, facility?.[3] || model.title, links.length ? links : undefined], facilityIndex);
+    schedule();
+  }
+  function followFacilityFloor(next) {
+    const model = facilityConnections.find(choice => choice.stops.has(next));
+    setFloor(next);
+    if (model) focusConnection(model, true);
+  }
   function resetView() {
     focusFacility(null, false);
     if (wing) changeWing(null);
@@ -1013,8 +1095,18 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       focusFacility(facility.index, false);
       return;
     }
-    if (level !== '1F' && level !== 'OUT') return;
     const nearest = intersections(x, y, true)[0];
+    let connection = nearest?.object.userData.connection;
+    if (!connection && nearest?.object !== boothMesh && !nearest?.object.userData.venueHall) {
+      for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) {
+        connection = intersections(x + dx, y + dy, true)[0]?.object.userData.connection;
+        if (connection) break;
+      }
+    }
+    if (connection) {
+      focusConnection(connection, false);
+      return;
+    }
     if (nearest?.object === boothMesh) {
       const cell = cells[nearest.instanceId];
       if (!filtered || matching.has(cell.s)) onPick(cell.s, hall);
@@ -1116,6 +1208,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   schedule();
   return {
     setData, setFloor, setRoute, focusFacility, focusHall, select, zoomBy,
+    followFacilityFloor,
     expectHall(id) {
       if (requestedHall === id) return;
       requestedHall = id;
