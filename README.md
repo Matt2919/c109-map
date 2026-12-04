@@ -10,6 +10,8 @@ Interactive hall map and circle finder for Comiket 109 (Tokyo Big Sight).
 
 Choose **Isometric** in the upper-left corner of the map for a raised booth layout. Tap a booth to see its details. Lime pins mark favorites and the selected booth. Drag to pan, pinch or use the zoom buttons to move closer, and choose Fit to see the whole hall. **Plan** restores the flat map with artwork and box selection. The browser remembers your choice.
 
+**Sokubai 3D** opens the original [Sokubai 3D viewer](https://sokubai3d.textetc.net/) inside the map. The viewer has its own controls, catalog, and saved state. Open a C109 circle from the Circles tab to show it in Plan, or use **Open original** to run the viewer in a separate tab.
+
 ## Build and publish
 
 GitHub Pages builds every push to `main`. The build splits the public circle catalog and map areas by hall, creates a cross-day search index, and generates small artwork tiles for the grid. The zoomed map and booth details use original-resolution 180 × 256 cuts. Artwork tiles and Isometric previews are split by day and hall. The Circles tab can load artwork for any result you browse.
@@ -43,3 +45,5 @@ Choose **C109 entry & help** in the facility picker to jump to these locations f
 The antenna site, the garden, the East reception, the West–South reception and the rooms on the Conference Tower's 6F and 7F are placed from those maps by eye and are marked approximate. Promenade Park, where morning and afternoon entry wait first, is named in the notes, so the map mentions it in the entry details. The outside view extends past East 7 to the East parking lot.
 
 The **OUT** view shows the site from outside: the bay, roads, walkways and raised decks, the Yurikamome guideway and stations, neighbouring buildings and street trees. That surrounding data is © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, available under the Open Database License, and is in `site.js` (regenerate it with `node tools/osm_site.mjs`). It is placed on the hall plan with one fitted transform, so positions are accurate to about 10–25 m (the four fitted halls agree within about 15 m; the Conference Tower, checked separately, within about 23 m). Hall heights are estimates, and buildings without a mapped height are drawn 10 m tall.
+
+The Sokubai 3D model served as a visual reference for the East hall divisions and the upper West and South halls. The OUT view uses the same 4F outlines as the floor map. The upper halls sit beside the open rooftop and connecting deck. Their modeled heights are approximate and based on the venue’s published [West](https://www.bigsight.jp/english/organizer/facilities/west.html) and [South](https://www.bigsight.jp/english/organizer/facilities/south.html) hall dimensions.

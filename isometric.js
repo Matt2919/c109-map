@@ -712,15 +712,24 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       polygon([[x1, y1 - h * 0.45], [x2, y2 - h * 0.45], [x2, y2 - h * 0.78], [x1, y1 - h * 0.78]], '#9fd0ff40', '#cfe8ff66');
     }
   }
-  // Roof plant boxes, and the 6,000 sq m exhibition area on the West halls' roof (per the venue's own figures).
   function drawRoofDetails(roof, h) {
+    // East 1–6 are two connected rows of three halls, not two undivided roof spans.
+    if (roof.key === 'e123' || roof.key === 'e456') {
+      ctx.beginPath();
+      for (const u of [1 / 3, 2 / 3]) {
+        const [x1, y1] = ground(locateWing(roof, [u, 0]));
+        const [x2, y2] = ground(locateWing(roof, [u, 1]));
+        ctx.moveTo(x1, y1 - h);
+        ctx.lineTo(x2, y2 - h);
+      }
+      ctx.strokeStyle = '#afc7e8';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    if (roof.key === 'w12' || roof.key === 's12') return;
     const top = roof.points.map(screen).map(([x, y]) => [x, y - h]);
     const [cx, cy] = top.reduce((sum, p) => [sum[0] + p[0] / top.length, sum[1] + p[1] / top.length], [0, 0]);
     const unit = metreUp(58); // sizes below were set against a 58 m reference
-    if (roof.key === 'w12') {
-      polygon(top.map(([x, y]) => [cx + (x - cx) * 0.72, cy + (y - cy) * 0.72]), '#e9cf9c55', '#f6e3bd');
-      return;
-    }
     const size = Math.max(3, unit * 0.12);
     for (const [ox, oy] of roof.key === 'e8' ? [[0, 0]] : [[-0.32, -0.1], [0.28, 0.08]]) {
       const bx = cx + (top[1][0] - top[0][0]) * ox, by = cy + (top[2][1] - top[0][1]) * oy;
@@ -759,7 +768,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   // bay, parks, roads, walkways and raised decks, the Yurikamome guideway and stations, neighbouring buildings and
   // street trees. The halls themselves are the schematic halls; their heights are approximate.
   const metreUp = (m) => m * 4.6 * scale; // screen pixels per metre, upright
-  const hallMetres = { e123: 22, e456: 22, e7: 22, e8: 15, w12: 35, s12: 30 };
+  const hallMetres = { e123: 22, e456: 22, e7: 15, e8: 13 };
+  const exteriorHallHeight = (roof) => hallMetres[roof.key] ?? floorElevation['4F'];
+  // Use the same 4F outlines indoors and outside. Allow room for the roof above the published 13–18 m ceilings.
+  const upperExterior = venueLevels['4F'].rooms.filter(({ kind, label }) =>
+    kind === 'hall' || label === 'Rooftop Exhibition Area' || label === 'West–South link');
   // the Conference Tower's footprint as OpenStreetMap maps it (about 100 m square), not the larger 6F plan plate
   const TOWER_RECT = [713, 424, 106, 104];
   const TOWER_RECT_POINTS = [[713, 424], [819, 424], [819, 528], [713, 528]];
@@ -836,7 +849,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       shadows.trees.moveTo(px + sx + 13, py + sy);
       shadows.trees.ellipse(px + sx, py + sy, 13, 8, 0, 0, 2 * Math.PI);
     }
-    for (const roof of roofs) addPrismShadow(shadows.venue, roof.points, 0, hallMetres[roof.key] ?? 22);
+    for (const roof of roofs) addPrismShadow(shadows.venue, roof.points, 0, exteriorHallHeight(roof));
+    for (const room of upperExterior) {
+      const base = floorElevation['4F'];
+      if (room.kind === 'hall') addPrismShadow(shadows.venue, P(room.points), base, base + 19);
+    }
     addPrismShadow(shadows.venue, P(TOWER_RECT_POINTS), 10, 58);
     for (const [m, kind, pts] of raised) {
       const [sx, sy] = shadowShift(m), q = P(pts).map(([x, y]) => [x + sx, y + sy]);
@@ -1117,7 +1134,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   // scale together with zoom, so which thing hides which never changes: for each pair that can overlap on screen, the
   // one whose footprint is nearer the viewer at the same screen column goes later; where footprints overlap, the
   // taller one goes later. Long raised lines are cut into short pieces so each piece can sit between buildings.
-  let outFrame = { fadeIn: 0, neighbours: 1, models: new Map(), labels: [] };
+  let outFrame = { fadeIn: 0, neighbours: 1, models: new Map(), labels: [], upperLabels: [] };
   let sceneCache = null;
   function outdoorScene() {
     if (sceneCache) return sceneCache;
@@ -1128,15 +1145,32 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const add = (poly, top, draw, extra = {}) => items.push({ poly, top, draw, closed: true, thick: 0, flat: false, ...extra });
     const mean = (points) => points.reduce((sum, p) => sum + p[1], 0) / points.length;
     for (const roof of roofs) {
-      add(roof.points, hallMetres[roof.key] ?? 22, () => {
-        const h = metreUp(hallMetres[roof.key] ?? 22);
+      const top = exteriorHallHeight(roof);
+      add(roof.points, top, () => {
+        const h = metreUp(top);
         drawEdges(roof.points, h, '#1c2d78', '#3c55b0', true);
         drawWindowBand(roof, h);
         drawDoors(roof, h);
         polygon(roof.points.map(screen).map(([x, y]) => [x, y - h]), roof.color, '#aac2e7');
         drawRoofTop(roof, h);
-        drawHallName(roof, '#f8faff', h);
+        // The lower West and South halls are named in their floor views.
+        if (hallMetres[roof.key]) drawHallName(roof, '#f8faff', h);
       }, { kind: 'hall' });
+    }
+    for (const room of upperExterior) {
+      const base = floorElevation['4F'];
+      const hall = room.kind === 'hall';
+      const top = base + (hall ? 19 : 0.4);
+      const shape = P(room.points);
+      const hallColor = room.label.startsWith('West') ? '#877153' : '#7869a0';
+      add(shape, top, () => {
+        const corners = slab(shape.map(screen), -metreUp(top), metreUp(hall ? top - base : 1.2),
+          hall ? hallColor : DECK.top, hall ? '#35446f' : DECK.side, '#afc4e4', '#7d92c2');
+        const label = room.label.split(' · ')[0];
+        if (!hall && outFrame.fadeIn < 0.4) return;
+        const [x, y] = corners.reduce(([x, y], p) => [x + p[0] / corners.length, y + p[1] / corners.length], [0, 0]);
+        outFrame.upperLabels.push([label, [x, y], hall ? 11 : 9]);
+      }, { kind: 'hall', flat: !hall });
     }
     add(P(TOWER_RECT_POINTS), 58, drawTowerOutdoor, { kind: 'tower' });
     // the gates: the main entrance stands on the 2F deck, the others at street level
@@ -1283,7 +1317,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     // The neighbouring buildings show when zoomed out wide and fade (with their shadows and names) before you get close,
     // so they never hide the venue; a faint footprint keeps the street layout.
     const neighbours = reducedMotion.matches ? Number(ratio < 2) : 1 - smooth((ratio - 1.7) / 0.6);
-    outFrame = { fadeIn, neighbours, models: new Map(frameFacilities.models.map((m) => [m.index, m])), labels: [] };
+    outFrame = { fadeIn, neighbours, models: new Map(frameFacilities.models.map((m) => [m.index, m])), labels: [], upperLabels: [] };
     withGround(() => {
       ctx.save();
       ctx.globalAlpha *= neighbours;
@@ -1306,6 +1340,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       if (item.neighbour && neighbours <= 0.01) continue;
       item.draw();
     }
+    for (const [label, at, size] of outFrame.upperLabels) laneText(label, at, '#f8faff', size);
     if (fadeIn > 0.01) {
       ctx.save();
       ctx.globalAlpha *= fadeIn;
@@ -2324,6 +2359,15 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
 
   function drawHallName(wing, color, rise = 0) {
     const roof = roofs.find((roof) => roof.key === wing.key);
+    if (rise > 0 && (roof.key === 'e123' || roof.key === 'e456') && scale >= fitScale(venueBounds) * 1.55) {
+      const first = roof.key === 'e123' ? 3 : 6;
+      for (let i = 0; i < 3; i++) {
+        const [x, y] = ground(locateWing(roof, [(i + 0.5) / 3, 0.45]));
+        mapText(`East ${first - i}`, [x, y - rise], color, 11);
+        if (roof.closed) mapText('Closed at C109', [x, y - rise + 12], '#ffd9ec', 9);
+      }
+      return;
+    }
     const [x, y] = screen(roof.labelAt);
     mapText(roof.name, [x, y - rise], color, 12);
     // what C109 does with a hall that has no circles
