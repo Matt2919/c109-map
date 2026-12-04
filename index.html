@@ -136,7 +136,9 @@ span.acct{color:var(--mut)}
 .ccard .cname{grid-column:1/-1;width:100%}
 @media(pointer:coarse){.mark{min-height:44px;width:min(44px,100%)}.row .mark{width:44px}.booth-open{min-height:40px}}
 #retry[hidden]{display:none}
-#axon{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;background:#3044ca}
+#axon,#axon-labels{position:absolute;inset:0;width:100%;height:100%}
+#axon{touch-action:none;cursor:grab;background:#e6edf4}
+#axon-labels{pointer-events:none}
 #axon:active{cursor:grabbing}
 #map-style{position:absolute;left:12px;top:12px;z-index:6;display:flex;gap:2px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:3px;box-shadow:0 2px 10px #0002}
 #map-style button{font:600 12px/1 system-ui;color:var(--ink);border:none;background:transparent;border-radius:7px;padding:9px 11px;cursor:pointer}
@@ -212,7 +214,8 @@ body.detail-open #venue-tools{display:none}
 <div id="pmod" class="mbackdrop"><div class="mcard"></div></div>
 <div id="main">
  <div id="mapv"><iframe id="map" title="Interactive hall map" src="map.html?v=15"></iframe>
-  <canvas id="axon" hidden tabindex="0" aria-label="Isometric venue map. Zoom toward a hall to open it. Use the floor stack or facility controls to explore. Keys 1 to 4 open booth halls. Home fits the current floor. Use arrows to pan and plus or minus to zoom."></canvas>
+  <canvas id="axon" hidden tabindex="0" aria-label="Isometric venue map. Select a hall to see its booths. Keys 1 to 4 open booth halls. Home fits the current floor. Use arrows to pan and plus or minus to zoom."></canvas>
+  <canvas id="axon-labels" hidden aria-hidden="true"></canvas>
   <div id="map-style" role="group" aria-label="Map view"><button data-view="plan" aria-pressed="true">Plan</button><button data-view="iso" aria-pressed="false">Isometric</button><button id="table-cuts" hidden aria-pressed="false" title="Show circle cuts on the tables">Cuts</button></div>
   <button id="sidetab" title="Show/hide circles sidebar">›</button>
   <div id="boxbar"></div>
@@ -249,7 +252,10 @@ body.detail-open #venue-tools{display:none}
 <script src="data/venue_geometry.js?v=1"></script>
 <script src="venue.js?v=14"></script>
 <script src="site.js?v=5"></script>
-<script src="isometric.js?v=52"></script>
+<script src="data/venue_structure.js?v=1"></script>
+<script src="vendor/three-r185.min.js"></script>
+<script src="isometric-scene.js?v=1"></script>
+<script src="isometric.js?v=53"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {
@@ -451,16 +457,28 @@ $('#venue-steps-list').onclick = (e) => {
   }
 };
 function applyView() {
+  if (useIso() && !isoMap) {
+    try {
+      isoMap = createIsometricMap($('#axon'), (s, hall) => {
+        if (hall === st.lid) pick(s);
+      }, key => changeHall('d' + st.day + '-' + key), setVenueFloor, showFacility, setIsometricHall);
+    } catch (error) {
+      mapView = 'plan';
+      console.warn('The 3D map could not start. Showing Plan.', error);
+      const button = $('#map-style [data-view=iso]');
+      button.disabled = true;
+      button.title = '3D is unavailable in this browser';
+      $('#msg').textContent = '3D is unavailable in this browser. Showing Plan.';
+    }
+  }
   const iso = useIso();
   document.body.classList.toggle('iso-mode', iso);
-  $('#axon').hidden = !iso;
+  $('#axon').hidden = $('#axon-labels').hidden = !iso;
   map.inert = iso;
   $('#table-cuts').hidden = !iso;
   $('#table-cuts').setAttribute('aria-pressed', tableCuts);
   for (const button of $('#map-style').querySelectorAll('[data-view]')) button.setAttribute('aria-pressed', button.dataset.view === mapView);
-  if (iso && !isoMap) isoMap = createIsometricMap($('#axon'), (s, hall) => {
-    if (hall === st.lid) pick(s);
-  }, key => changeHall('d' + st.day + '-' + key), setVenueFloor, showFacility, setIsometricHall);
+  if (iso) isoMap.show();
   syncVenueControls();
 }
 function setMapView(view) {
@@ -776,7 +794,10 @@ function halls() {
 function fillHalls() {
   const hs = halls(), sel = $('#hall');
   sel.innerHTML = '<option value="" disabled hidden>Hall…</option>' + hs.map((h) => `<option value="${h}">${hallName(h)}</option>`).join('');
-  if (!hs.includes(st.lid)) st.lid = hs.find((h) => h.endsWith('-e123')) || hs[0] || '';
+  if (!hs.includes(st.lid)) {
+    const selectedWing = useIso() && isoHall && 'd' + st.day + '-' + isoHall;
+    st.lid = hs.includes(selectedWing) ? selectedWing : hs.find(h => h.endsWith('-e123')) || hs[0] || '';
+  }
   syncHallPicker();
 }
 function uniqueSubs(list) {
@@ -1347,7 +1368,7 @@ function renderList(rows) {
   const items = q
     ? globalHits().sort((a, b) => (a.day - b.day) || a.s.localeCompare(b.s, 'ja'))
     : rows.filter(r => r.lid === shownHall).sort((a, b) => a.s.localeCompare(b.s, 'ja'));
-  mountPaged(L, items, !!q, false, st.listGrid, 'list', !q && !shownHall ? 'Zoom into a hall to browse its circles.' : undefined);
+  mountPaged(L, items, !!q, false, st.listGrid, 'list', !q && !shownHall ? 'Select a hall to browse its circles.' : undefined);
 }
 
 window.onMapMessage = (m) => {
@@ -1573,6 +1594,7 @@ function refresh() {
     });
   };
   if (!D.pins) return;
+  if (useIso() && st.tab === 'map') isoMap.expectHall(st.lid);
   const missing = [];
   const newHall = catalog?.halls[st.lid] && !loadedHalls.has(st.lid);
   if (newHall) missing.push(loadHall(st.lid));
