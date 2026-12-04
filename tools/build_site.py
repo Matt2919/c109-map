@@ -122,7 +122,8 @@ def write_hall_art(output, atlas, cut_source, cut_size, meta, slots):
 
 def main(output, cut_source=None):
     output.mkdir(exist_ok=True, parents=True)
-    for name in ("index.html", "map.html", "isometric.js", "isometric-scene.js", "venue.js", "site.js", "README.md", ".nojekyll"):
+    for name in ("index.html", "map.html", "isometric.js", "isometric-scene.js", "isometric-connections.js",
+                 "venue.js", "site.js", "README.md", ".nojekyll"):
         shutil.copy2(ROOT / name, output / name)
     shutil.copytree(ROOT / "vendor", output / "vendor", dirs_exist_ok=True)
     shutil.copytree(DATA, output / "data", dirs_exist_ok=True)

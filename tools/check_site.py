@@ -27,7 +27,7 @@ def main() -> int:
 
     check_js(ROOT / "index.html", index_html)
     check_js(ROOT / "map.html", map_html)
-    scripts = [ROOT / name for name in ("isometric.js", "isometric-scene.js", "venue.js",
+    scripts = [ROOT / name for name in ("isometric.js", "isometric-scene.js", "isometric-connections.js", "venue.js",
                                        "data/venue_geometry.js", "data/venue_structure.js")]
     if node := shutil.which("node"):
         for script in scripts:

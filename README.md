@@ -25,6 +25,8 @@ Isometric opens to the first-floor venue overview. Tap a hall, zoom toward it, u
 
 Use the floor selector or the stack beside the map to explore B1 through 8F. Zoom in to fade the floors above and see the selected floor more clearly. The 2F deck is drawn at about 7 m and the 4F halls at about 20 m. The 6F–8F plans are fitted into the 58 m Conference Tower. Use the facility picker or a map marker to find restrooms, accessible restrooms, stairs, escalators, elevators, and other visitor services. Open a facility to see any connecting floors.
 
+Select a 3D staircase, escalator, ramp, or elevator to see its stops. Select a floor in the details to jump to the same connection at that floor. Sokubai3D supplies stair, escalator, and ramp coordinates. Elevator shafts and connections without surveyed geometry are schematic.
+
 The schematic uses approximate facility positions from the [Tokyo Big Sight visitor floor guide](https://www.bigsight.jp/english/visitor/floormap/) and [exhibition floor plans](https://www.bigsight.jp/english/organizer/facilities/pdf/Facility_all_df.pdf).
 
 ### C109 on the venue map

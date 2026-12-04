@@ -156,16 +156,6 @@ function buildIsometricVenue() {
     first.prism(points, -0.18, nextSurface(), '#5c73a8');
     floors['1F'].labels.push({ point: isoWorld(isoCenter(points), 0.4), text: label });
   }
-  for (const [point, from, target, to, width] of c109VenueStructure.stairs) {
-    const low = isoHeight[from + 'F'], high = isoHeight[to + 'F'];
-    if (low === undefined || high === undefined) continue;
-    const n = Math.max(2, Math.round(Math.abs(low - high) / 0.38));
-    for (let i = 0; i < n; i++) {
-      const at = (fraction) => point.map((value, axis) => value + (target[axis] - value) * fraction);
-      const y = low + (high - low) * (i + 0.5) / n;
-      exterior.prism(isoSegment(at(i / n), at((i + 1) / n), width), y - 1, y, '#ddcc9f');
-    }
-  }
   for (const [points, heights, width] of c109VenueStructure.canopies) {
     exterior.strip(points, width, heights, '#e3eff6', 0.55);
     points.forEach(([x, y], i) => {
@@ -326,6 +316,7 @@ function buildIsometricVenue() {
   const exteriorMesh = exterior.mesh(), towerMesh = tower.mesh();
   shell.add(exteriorMesh);
   scene.add(towerMesh);
+  const connections = buildIsometricConnections(scene);
   let grid, gridStep;
   function updateGrid(zoom, elevation) {
     const step = Math.max(4, Math.ceil(28 / zoom / 4) * 4);
@@ -349,6 +340,6 @@ function buildIsometricVenue() {
   }
   return {
     scene, outside, streetContext, buildings, shell, exterior: exteriorMesh, tower: towerMesh, closedRoof,
-    floors, labels, wingShells, wingFloors, hallTargets, outsideFrame, updateGrid,
+    floors, labels, wingShells, wingFloors, hallTargets, outsideFrame, connections, updateGrid,
   };
 }
