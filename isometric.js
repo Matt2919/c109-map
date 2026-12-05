@@ -301,11 +301,14 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   }
   function meshOpacity(mesh, opacity) {
     const material = mesh.material;
-    if (multisampled && opacity < 1 && !material.alphaToCoverage) {
-      // Use multisample coverage so fading surfaces still participate in the depth buffer.
-      material.alphaToCoverage = true;
-      material.needsUpdate = true;
-    } else if (!multisampled && material.transparent !== (opacity < 1)) {
+    if (multisampled) {
+      const useA2C = opacity < 1;
+      if (material.alphaToCoverage !== useA2C) {
+        // Use multisample coverage so fading surfaces still participate in the depth buffer.
+        material.alphaToCoverage = useA2C;
+        material.needsUpdate = true;
+      }
+    } else if (material.transparent !== (opacity < 1)) {
       material.transparent = opacity < 1;
       material.depthWrite = !material.transparent;
       material.needsUpdate = true;
@@ -688,6 +691,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       visible.sort((a, b) => b.priority - a.priority);
       for (const { text, at, color, size, note, opacity } of visible) {
         const [x, y] = screen(at);
+        if (x < -120 || x > width + 120 || y < -40 || y > height + 40) continue;
         ink.font = '700 ' + size + 'px system-ui, sans-serif';
         const w = Math.max(ink.measureText(text).width, note ? 94 : 0) + 6;
         if (!available(x - w / 2, y - 11, w, note ? 28 : 15)) continue;
@@ -888,7 +892,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         entry.readyAt = performance.now();
         artStamp = '';
         schedule();
-      }, undefined, () => {});
+      }, undefined, () => {
+        if (textureCache.get(file) === entry) textureCache.delete(file);
+      });
     }
     textureCache.set(file, entry);
     return entry;
@@ -1116,7 +1122,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       focusHall(nearest.object.userData.venueHall);
       return;
     }
-    if (facilityIndex !== null) focusFacility(null, false);
+    if (facilityIndex !== null || selectedConnection) focusFacility(null, false);
     else if (selected) onPick('', hall);
   }
 
@@ -1128,7 +1134,16 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const [[ax, ay], [bx, by]] = pointers.values();
     return [(ax + bx) / 2, (ay + by) / 2, Math.hypot(ax - bx, ay - by)];
   }
-  let start;
+  let start, pinchRaf = 0, pinchQueue = null;
+  function flushPinchQueue() {
+    if (pinchRaf) { cancelAnimationFrame(pinchRaf); pinchRaf = 0; }
+    if (pinchQueue) {
+      const { dx, dy, factor, x, y } = pinchQueue;
+      pinchQueue = null;
+      if (dx || dy) pan(dx, dy);
+      if (factor > 0 && factor !== 1) zoomBy(factor, x, y);
+    }
+  }
   canvas.addEventListener('pointerdown', event => {
     if (event.button !== 0) return;
     canvas.focus({ preventScroll: true });
@@ -1150,8 +1165,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const [x, y, distance] = gesture();
       pointers.set(event.pointerId, point);
       const [nextX, nextY, nextDistance] = gesture();
-      pan(nextX - x, nextY - y);
-      if (distance > 1) zoomBy(nextDistance / distance, nextX, nextY);
+      const dx = nextX - x, dy = nextY - y;
+      const factor = distance > 1 ? nextDistance / distance : 1;
+      pinchQueue = pinchQueue
+        ? { dx: pinchQueue.dx + dx, dy: pinchQueue.dy + dy, factor: pinchQueue.factor * factor, x: nextX, y: nextY }
+        : { dx, dy, factor, x: nextX, y: nextY };
+      if (!pinchRaf) pinchRaf = requestAnimationFrame(flushPinchQueue);
     } else {
       pointers.set(event.pointerId, point);
       if (pointers.size !== 1) return;
@@ -1161,11 +1180,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }
   });
   canvas.addEventListener('pointerup', event => {
+    flushPinchQueue();
     if (!pointers.delete(event.pointerId)) return;
     if (!moved && !ignoreClick) tap(...local(event));
   });
   for (const type of ['pointercancel', 'lostpointercapture']) {
-    canvas.addEventListener(type, event => pointers.delete(event.pointerId));
+    canvas.addEventListener(type, event => { flushPinchQueue(); pointers.delete(event.pointerId); });
   }
   canvas.addEventListener('wheel', event => {
     event.preventDefault();
@@ -1196,11 +1216,19 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     else return;
     event.preventDefault();
   });
+  canvas.addEventListener('webglcontextlost', event => {
+    event.preventDefault();
+    if (frame) { cancelAnimationFrame(frame); frame = 0; }
+  });
   canvas.addEventListener('webglcontextrestored', () => {
     if (boothMesh) {
       boothMesh.instanceMatrix.needsUpdate = true;
       if (boothMesh.instanceColor) boothMesh.instanceColor.needsUpdate = true;
     }
+    for (const entry of textureCache.values()) {
+      if (entry.texture) entry.texture.needsUpdate = true;
+    }
+    artStamp = '';
     schedule();
   });
   new ResizeObserver(schedule).observe(canvas);

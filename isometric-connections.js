@@ -146,10 +146,16 @@ function buildIsometricConnections(scene) {
   const banks = [];
   for (const marker of markers.filter(({ entry }) => entry[0] === 'elevator')) {
     const links = marker.entry[4] || [];
-    // A shared service label is not enough to move a lift sideways between floors.
+    const isTower = marker.entry[3].startsWith('Conference Tower');
+    // A shared service label is not enough to move a lift sideways between floors,
+    // except Conference Tower lobby lifts whose schematic floor plans sit at slightly shifted coords.
     let bank = banks.find(({ entries, stops }) => !entries.some(other => other.floor === marker.floor) &&
-      entries.some(other => distance(other.point, marker.point) <= 19 &&
-        (other.entry[3] === marker.entry[3] || links.includes(other.floor) && other.entry[4]?.includes(marker.floor))) &&
+      entries.some(other => {
+        const mutual = links.includes(other.floor) && other.entry[4]?.includes(marker.floor);
+        if (isTower && other.entry[3].startsWith('Conference Tower') && mutual) return true;
+        const maxDist = mutual ? 36 : 19;
+        return distance(other.point, marker.point) <= maxDist && (other.entry[3] === marker.entry[3] || mutual);
+      }) &&
       stops.has(marker.floor) && entries.some(other => links.includes(other.floor)));
     if (!bank) {
       bank = { entries: [], stops: new Set() };
@@ -169,7 +175,7 @@ function buildIsometricConnections(scene) {
   for (const [floor, footprint] of c109VenueStructure.elevators) {
     const point = isoCenter(footprint);
     if (!models.some(model => model.kind === 'elevator' && model.stops.has(floor) && distance(model.stops.get(floor), point) < 7)) {
-      makeElevator(point, [floor], 'East Galleria elevator', footprint);
+      makeElevator(point, [floor], 'Venue elevator', footprint);
     }
   }
   return { models, byFloor, byFacility };

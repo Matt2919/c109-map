@@ -301,7 +301,7 @@ function buildIsometricVenue() {
     }
     for (const { points, label, kind } of venueLevels[level].rooms) {
       const top = elevation + order++ * 0.003;
-      const paint = ({ walk: '#7898bb', hall: '#577aaa', room: '#6d86b4', outdoor: '#829cad', plaza: '#839ac2' })[kind] || '#7890b6';
+      const paint = ({ walk: '#7898bb', hall: '#577aaa', room: '#6d86b4', court: '#839ac2', outdoor: '#829cad', plaza: '#839ac2' })[kind] || '#7890b6';
       builder.prism(points, elevation - 0.92, top, paint);
       floor.frame.push(...points.map(p => isoWorld(p, elevation)));
       if (label) floor.labels.push({ text: label, point: isoWorld(isoCenter(points), top + 0.3) });
@@ -319,20 +319,35 @@ function buildIsometricVenue() {
   const connections = buildIsometricConnections(scene);
   let grid, gridStep;
   function updateGrid(zoom, elevation) {
-    const step = Math.max(4, Math.ceil(28 / zoom / 4) * 4);
+    let step = 4;
+    while (step < 28 / zoom) step *= 2;
     if (step !== gridStep) {
       if (grid) {
         scene.remove(grid);
         grid.geometry.dispose();
         grid.material.dispose();
       }
-      const builder = isoMeshBuilder();
-      const extent = 3500, width = step * 0.022;
-      for (let v = -Math.floor(extent / step) * step; v <= extent; v += step) {
-        builder.prism(isoSegment([v, -extent], [v, extent], width), 0, 0, '#465bd0');
-        builder.prism(isoSegment([-extent, v], [extent, v], width), 0, 0, '#465bd0');
+      const x0 = -1200, x1 = 2200, z0 = -1000, z1 = 2000, half = step * 0.011;
+      const nx = Math.floor((x1 - x0) / step) + 1, nz = Math.floor((z1 - z0) / step) + 1;
+      const positions = new Float32Array((nx + nz) * 18);
+      let ptr = 0;
+      const pushQuad = (ax, az, bx, bz, cx, cz, dx, dz) => {
+        positions[ptr++] = ax; positions[ptr++] = 0; positions[ptr++] = az;
+        positions[ptr++] = bx; positions[ptr++] = 0; positions[ptr++] = bz;
+        positions[ptr++] = cx; positions[ptr++] = 0; positions[ptr++] = cz;
+        positions[ptr++] = ax; positions[ptr++] = 0; positions[ptr++] = az;
+        positions[ptr++] = cx; positions[ptr++] = 0; positions[ptr++] = cz;
+        positions[ptr++] = dx; positions[ptr++] = 0; positions[ptr++] = dz;
+      };
+      for (let x = Math.ceil(x0 / step) * step; x <= x1; x += step) {
+        pushQuad(x - half, z0, x + half, z0, x + half, z1, x - half, z1);
       }
-      grid = builder.mesh();
+      for (let z = Math.ceil(z0 / step) * step; z <= z1; z += step) {
+        pushQuad(x0, z - half, x1, z - half, x1, z + half, x0, z + half);
+      }
+      const geometry = new T.BufferGeometry();
+      geometry.setAttribute('position', new T.BufferAttribute(positions.subarray(0, ptr), 3));
+      grid = new T.Mesh(geometry, new T.MeshBasicMaterial({ color: '#465bd0', side: T.DoubleSide }));
       gridStep = step;
       scene.add(grid);
     }

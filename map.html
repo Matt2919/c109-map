@@ -176,7 +176,8 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
     return `url(#${id})`;
   }
   function drawBands(bands) {
-    bandG.textContent = ''; lblG.textContent = ''; cats = {}; defs = null; patN = 0;
+    bandG.textContent = ''; lblG.textContent = ''; cats = {}; defs = null;
+    for (const k in picIds) delete picIds[k];
     // one sub-genre can have several patches in the data (hololive has a dozen); drawn apart, each gets its own fill and outline, and where two touch the outline doubles back on itself. Same label and colour: one area.
     if (bands) {
       const seen = new Map(), out = [];
@@ -384,7 +385,8 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
         const cx = pos + (partner ? side * (w / 2 + gp) : 0);
         return { x: cx - w / 2, y: t.y < 100 ? t.y + t.h + off : t.y - off - h, w, h };
       }
-      const left = t.x > 700;
+      const rightBlocked = isl.some((o) => o !== t && o.x >= t.x + t.w && o.x - (t.x + t.w) <= 30 && o.y < t.y + t.h && o.y + o.h > t.y);
+      const left = t.x > 700 || rightBlocked;
       let x;
       if (left) x = t.x - off - w - (partner && side === -1 ? w + gp : 0);
       else x = t.x + t.w + off + (partner && side === 1 ? w + gp : 0);
@@ -534,16 +536,6 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
     }
     for (const [x, y] of boxPts) { el('circle', { cx: x, cy: y, r: 6 * k, fill: '#ec407a', stroke: '#fff', 'stroke-width': 2 * k }, boxG); }
   }
-  // iOS caps maximum-scale at 10, so past that the layout is made k times wider and shown at 1/k: total zoom = 10 * k
-  let maxZ = 14;
-  window.setMaxZoom = (z) => {
-    maxZ = +z || 14;
-    const m = document.querySelector('meta[name=viewport]'); if (!m) return;
-    if (maxZ <= 10) { m.setAttribute('content', 'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=' + maxZ); return; }
-    const vv = window.visualViewport, dw = vv ? Math.round(vv.width * vv.scale) : screen.width, k = maxZ / 10;
-    m.setAttribute('content', 'width=' + Math.round(dw * k) + ', initial-scale=' + (1 / k).toFixed(4) + ', minimum-scale=' + (1 / k).toFixed(4) + ', maximum-scale=10');
-  };
-  window.addEventListener('orientationchange', () => setTimeout(() => window.setMaxZoom(maxZ), 300));
   window.setHold = (z) => { holdZoom = Math.max(1, +z || 8); if (svg) { size(); cull(); } };
   window.setBox = (on) => { boxOn = !!on; if (!on) window.clearBox(); };
   window.clearBox = () => { boxPts = []; if (boxG) boxG.textContent = ''; };
@@ -669,7 +661,7 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
   // backstop: catches up if a fling skipped its scroll events, or a zoom its resize events (skip when idle)
   let lastVpKey = '';
   setInterval(() => {
-    if (!svg) return;
+    if (!svg || document.hidden || !svg.getBoundingClientRect().width) return;
     if (Math.abs(zoomNow() / scaleNow - 1) > 0.02) { sizeSoon(); return; }
     const vpKey = `${vpEl.scrollLeft}|${vpEl.scrollTop}|${innerWidth}|${innerHeight}|${scaleNow.toFixed(3)}`;
     if (vpKey !== lastVpKey) { lastVpKey = vpKey; if (X.length) cull(); }
