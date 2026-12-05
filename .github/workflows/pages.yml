@@ -6,13 +6,16 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions: {}
+
 concurrency:
-  group: c109-pages
-  cancel-in-progress: false
+  group: c109-pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -26,12 +29,14 @@ jobs:
           echo '41b0c374bbe223d07382c4159bbca75469af401e9876dc238fbccc2ec6c1eb37  circle-cuts.zip' | sha256sum --check
       - run: python tools/build_site.py site --cut-source circle-cuts.zip
       - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           path: site
   deploy:
     needs: build
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       pages: write
       id-token: write

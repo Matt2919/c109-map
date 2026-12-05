@@ -184,7 +184,7 @@ const venueLevels = {
       ['locker', 710, 398, 'West Hall 3 entrance'],
       ['escalator', 740, 356, 'West rooftop entrance', ['2F']],
       ['wc', 834, 399, 'West Rooftop Exhibition Area'],
-      ['elevator', 805, 222, 'West–South link'],
+      ['elevator', 805, 222, 'West–South link', ['2F']],
       ['accessible', 861, 181, 'South Hall 3 concourse'],
       ['wc', 868, 143, 'South Halls concourse'],
       ['elevator', 870, 111, 'South Hall 4 concourse', ['2F', '5F']],

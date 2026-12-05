@@ -519,7 +519,9 @@ if (!TAGS.defs) TAGS.defs = {};
 if (!TAGS.items) TAGS.items = {};
 
 const msg = (t) => { $('#msg').textContent = t || ''; };
-const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const safeColor = (c, fb = '#3b82f6') => (typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c.trim()) ? c.trim() : fb);
 const HALL = { e123: 'East 1–3', e7: 'East 7', w12: 'West 1–2', s12: 'South 1–2' };
 const hallName = (lid) => HALL[lid.split('-')[1]] || lid;
 
@@ -597,7 +599,7 @@ const keyOfCircle = (a, l) => (a.wc > 0 ? 'wc:' + a.wc : 'bk:' + l + a.s);
 const isFav = (k) => !!k && FAV.has(k);
 const isVisited = (k) => !!k && VISITED.has(k);
 
-const tagList = () => Object.entries(TAGS.defs).filter(([, d]) => d && !d.d).sort((a, b) => ((a[1].order || 0) - (b[1].order || 0)) || a[1].name.localeCompare(b[1].name));
+const tagList = () => Object.entries(TAGS.defs).filter(([, d]) => d && !d.d).sort((a, b) => ((a[1].order || 0) - (b[1].order || 0)) || String(a[1].name || '').localeCompare(String(b[1].name || '')));
 function tagIds(k) { const it = TAGS.items[k]; if (!Array.isArray(it)) return []; return it.filter((t) => TAGS.defs[t] && !TAGS.defs[t].d); }
 function hasTag(k, id) { return id === FAV_TAG ? isFav(k) : tagIds(k).includes(id); }
 function passesTags(k) {
@@ -1137,7 +1139,9 @@ function fillGenres() {
 
 let drawn = '';
 function drawMap(updateList = true) {
-  const w = map.contentWindow; if (!w || !w.setMap || !D.pins) return;
+  if (!D.pins) return;
+  const w = map.contentWindow;
+  if (!useIso() && (!w || !w.setMap)) return;
   const {lid} = st;
   const p = D.pins[lid];
   if (!p || (catalog?.halls[lid] && !loadedHalls.has(lid))) return;
@@ -1212,7 +1216,7 @@ function globalHits() {
   return out;
 }
 
-const dots = (k) => tagIds(k).map((t) => `<i class="dot cdot" style="background:${esc(TAGS.defs[t].color)}" title="${esc(TAGS.defs[t].name)}"></i>`).join('');
+const dots = (k) => tagIds(k).map((t) => `<i class="dot cdot" style="background:${esc(safeColor(TAGS.defs[t].color))}" title="${esc(TAGS.defs[t].name)}"></i>`).join('');
 
 function cutSprite(booth, sharp = false) {
   if (!booth) return null;
@@ -1485,7 +1489,7 @@ function showDetail(s) {
   h += `<div>${esc(s)} · ${esc(hallName(row.lid))}</div>`;
   h += `<div class="actions"><button class="b${isFav(k) ? ' on' : ''}" data-h="${esc(k)}">${isFav(k) ? '★ Favorited' : '☆ Favorite'}</button><button class="b${isVisited(k) ? ' on' : ''}" data-v="${esc(k)}">${isVisited(k) ? '✓ Visited' : 'Mark Visited'}</button><button class="b" id="editgenre" data-edit="${esc(s)}">🏷 Edit Genre</button><button class="b" data-share="${esc(s)}" title="Copy link to this booth">🔗 Share</button></div>`;
   const favChip = `<span class="chip${isFav(k) ? ' on' : ''}" data-tag="${FAV_TAG}" data-k="${esc(k)}"><span style="color:#f5c400">★</span>Favorites</span>`;
-  const customChips = tagList().map(([id, t]) => `<span class="chip${tagIds(k).includes(id) ? ' on' : ''}" data-tag="${id}" data-k="${esc(k)}"><i class="dot" style="background:${esc(t.color)};margin:0"></i>${esc(t.name)}</span>`).join('');
+  const customChips = tagList().map(([id, t]) => `<span class="chip${tagIds(k).includes(id) ? ' on' : ''}" data-tag="${esc(id)}" data-k="${esc(k)}"><i class="dot" style="background:${esc(safeColor(t.color))};margin:0"></i>${esc(t.name)}</span>`).join('');
   h += '<div class="k">Tags (saved in browser)</div>' + favChip + customChips;
   const sp = cutSpriteStyle(row, true);
   if (sp) {
@@ -1632,7 +1636,7 @@ function fillTags() {
   html += `<button class="tpill${st.tags.has(FAV_TAG) ? ' on' : ''}" data-tf="${FAV_TAG}"><span style="color:#f5c400">★</span>Favorites${favCnt ? `<span class="tcnt">${favCnt}</span>` : ''}</button>`;
   for (const [id, t] of list) {
     const cnt = tagCount(id);
-    html += `<button class="tpill${st.tags.has(id) ? ' on' : ''}" data-tf="${esc(id)}"><i class="dot" style="background:${esc(t.color)}"></i>${esc(t.name)}${cnt ? `<span class="tcnt">${cnt}</span>` : ''}</button>`;
+    html += `<button class="tpill${st.tags.has(id) ? ' on' : ''}" data-tf="${esc(id)}"><i class="dot" style="background:${esc(safeColor(t.color))}"></i>${esc(t.name)}${cnt ? `<span class="tcnt">${cnt}</span>` : ''}</button>`;
   }
   if (st.tags.size >= 2) {
     html += `<button class="tmode${st.tagsAll ? ' on' : ''}" data-tm="1" title="Match any vs all selected tags">${st.tagsAll ? 'Match: All' : 'Match: Any'}</button>`;
@@ -1644,7 +1648,7 @@ function openTagMan() {
   const m = $('#tman'); m.style.display = 'flex';
   m.firstElementChild.innerHTML = '<b>Tags & Browser Storage</b><p style="color:var(--mut);font-size:12px;margin:4px 0 10px">Tags, favorites, and visited marks are saved only in this browser.</p>'
     + `<div class="tr"><span style="font-size:17px;color:#f5c400;width:36px;text-align:center">★</span><span style="flex:1;font-weight:600">Favorites <small style="color:var(--mut);font-weight:400">(${FAV.size})</small></span><span style="color:var(--mut);font-size:12px">Default</span></div>`
-    + tagList().map(([id, t]) => `<div class="tr" data-id="${id}"><input type="color" value="${esc(t.color)}" data-f="color"><input type="text" value="${esc(t.name)}" data-f="name"><button class="b" data-f="del">Delete</button></div>`).join('')
+    + tagList().map(([id, t]) => `<div class="tr" data-id="${esc(id)}"><input type="color" value="${esc(safeColor(t.color))}" data-f="color"><input type="text" value="${esc(t.name)}" data-f="name"><button class="b" data-f="del">Delete</button></div>`).join('')
     + `<div class="tr"><input type="text" id="newtag" placeholder="New tag name"><button class="b" data-f="add">Add</button></div>`
     + `<hr style="border:0;border-top:1px solid var(--line);margin:12px 0">`
     + `<div class="tr"><button class="b" data-f="export">Export Backup</button><label class="b" style="display:inline-block">Import Backup<input type="file" id="imp" accept="application/json" style="display:none"></label><button class="b" data-f="clear" style="color:#d33">Clear All</button></div>`
@@ -1658,12 +1662,26 @@ $('#tman').addEventListener('change', (e) => {
     reader.onload = () => {
       try {
         const d = JSON.parse(String(reader.result || '{}'));
-        if (Array.isArray(d.favs)) { d.favs.forEach((x) => FAV.add(String(x))); persistFavs(); }
-        if (Array.isArray(d.visited)) { d.visited.forEach((x) => VISITED.add(String(x))); persistVisited(); }
-        if (d.tags && typeof d.tags === 'object') {
-          Object.assign(TAGS.defs, d.tags.defs || {});
-          for (const [k, arr] of Object.entries(d.tags.items || {})) {
-            if (Array.isArray(arr)) TAGS.items[k] = [...new Set([...(TAGS.items[k] || []), ...arr])];
+        if (!d || typeof d !== 'object' || Array.isArray(d)) throw new Error('bad');
+        if (Array.isArray(d.favs)) { d.favs.forEach((x) => { if (typeof x === 'string' && x) FAV.add(x); }); persistFavs(); }
+        if (Array.isArray(d.visited)) { d.visited.forEach((x) => { if (typeof x === 'string' && x) VISITED.add(x); }); persistVisited(); }
+        if (d.tags && typeof d.tags === 'object' && !Array.isArray(d.tags)) {
+          if (d.tags.defs && typeof d.tags.defs === 'object' && !Array.isArray(d.tags.defs)) {
+            for (const [id, def] of Object.entries(d.tags.defs)) {
+              if (BAD_KEYS.has(id) || !/^[a-zA-Z0-9_-]{1,32}$/.test(id) || !def || typeof def !== 'object' || Array.isArray(def)) continue;
+              TAGS.defs[id] = {
+                name: String(def.name || '').trim().slice(0, 40) || id,
+                color: safeColor(def.color),
+                order: Number.isFinite(+def.order) ? +def.order : 0,
+                ...(def.d ? { d: true } : {}),
+              };
+            }
+          }
+          if (d.tags.items && typeof d.tags.items === 'object' && !Array.isArray(d.tags.items)) {
+            for (const [k, arr] of Object.entries(d.tags.items)) {
+              if (BAD_KEYS.has(k) || !Array.isArray(arr)) continue;
+              TAGS.items[k] = [...new Set([...(TAGS.items[k] || []), ...arr.filter((x) => typeof x === 'string' && !BAD_KEYS.has(x) && /^[a-zA-Z0-9_-]{1,32}$/.test(x))])];
+            }
           }
           persistTags();
         }
@@ -1702,6 +1720,7 @@ $('#tman').addEventListener('click', (e) => {
   } else if (f === 'export') {
     const blob = new Blob([JSON.stringify({ favs: [...FAV], visited: [...VISITED], tags: TAGS }, null, 2)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'c109-saved.json'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   } else if (f === 'clear') {
     if (confirm('Clear all saved favorites, tags, and visited marks in this browser?')) {
       FAV.clear(); VISITED.clear(); TAGS = { defs: {}, items: {} }; st.tags.clear();
@@ -1920,7 +1939,11 @@ function areaLabelFor(lid, o) {
 }
 function beforeForKey(k) {
   const day = k.slice(0, k.indexOf(':')), sp = k.slice(k.indexOf(':') + 1);
-  const lid = Object.keys(D.pins || {}).find((l) => l.startsWith('d' + day + '-') && D.pins[l].pins && D.pins[l].pins[sp]) || ('d' + day + '-e123');
+  const alt = (sp.endsWith('a') || sp.endsWith('b')) && !sp.endsWith('ab') ? sp.slice(0, -1) + 'ab' : '';
+  const dayLids = Object.keys(D.pins || {}).filter((l) => l.startsWith('d' + day + '-'));
+  const lid = dayLids.find((l) => BY_LID_SPACE[l]?.has(sp) || (alt && BY_LID_SPACE[l]?.has(alt)) || D.areas?.[l]?.cells?.[sp] || (alt && D.areas?.[l]?.cells?.[alt]))
+    || dayLids.find((l) => D.pins[l].pins && (D.pins[l].pins[sp] || (alt && D.pins[l].pins[alt])))
+    || ('d' + day + '-e123');
   const d0 = D.assign && D.assign[k];
   if (d0 && d0[0]) return { lid, label: areaLabelFor(lid, { g: d0[0], s: d0[1], ss: d0[2] }) };
   const a = D.areas && D.areas[lid];
@@ -1986,8 +2009,16 @@ function openPropose() {
     }
   };
   card.querySelector('#psend').onclick = async () => {
-    const url = ($('#pdurl').value || '').trim().replace(/\/+$/, '');
-    if (!url) return;
+    const raw = ($('#pdurl').value || '').trim().replace(/\/+$/, '');
+    if (!raw) return;
+    let parsed;
+    try { parsed = new URL(raw); } catch (e) { $('#pstatus').textContent = 'Invalid URL.'; return; }
+    const localHost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+    if (parsed.protocol !== 'https:' && !(localHost && parsed.protocol === 'http:')) {
+      $('#pstatus').textContent = 'Server URL must use https:// (or http:// for localhost).';
+      return;
+    }
+    const url = parsed.origin + parsed.pathname.replace(/\/+$/, '');
     saveLS(LS.directUrl, url);
     try {
       const r = await fetch(url + '/c109/proposals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(buildPayload()) });
@@ -2140,11 +2171,12 @@ async function load() {
     const params = new URLSearchParams(location.search);
     const hall = params.get('hall') || params.get('lid');
     const day = Number(params.get('day') || params.get('d'));
-    const initialHall = Object.hasOwn(pins, hall) ? hall : 'd' + ([1, 2, 3].includes(day) ? day : 1) + '-e123';
+    const validDay = [1, 2, 3].includes(day) ? day : 0;
+    const initialHall = Object.hasOwn(pins, hall) ? hall : 'd' + (validDay || 1) + '-e123';
     if (catalog) {
       await loadHall(initialHall);
       if (!hall && ['booth', 'b', 's'].some(key => params.has(key))) {
-        await Promise.all(Object.keys(catalog.halls).filter(h => !day || h.startsWith('d' + day + '-')).map(loadHall));
+        await Promise.all(Object.keys(catalog.halls).filter(h => !validDay || h.startsWith('d' + validDay + '-')).map(loadHall));
       }
     } else {
       // A plain static checkout can still use the original public exports.
@@ -2160,7 +2192,7 @@ async function load() {
     st.lid = target?.lid || initialHall;
     st.day = Number(st.lid.slice(1, st.lid.indexOf('-')));
     await loadHall(st.lid);
-    if (!map.contentWindow.setMap) await new Promise(resolve => map.addEventListener('load', resolve, {once: true}));
+    if (!useIso() && !map.contentWindow.setMap) await new Promise(resolve => map.addEventListener('load', resolve, {once: true}));
     for (const btn of document.querySelectorAll('#days button')) btn.classList.toggle('on', +btn.dataset.d === st.day);
     fillTags(); fillHalls(); fillGenres(); msg('');
     drawMap();
