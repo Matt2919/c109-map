@@ -126,7 +126,14 @@ def main(output, cut_source=None):
                  "venue.js", "site.js", "README.md", ".nojekyll"):
         shutil.copy2(ROOT / name, output / name)
     shutil.copytree(ROOT / "vendor", output / "vendor", dirs_exist_ok=True)
-    shutil.copytree(DATA, output / "data", dirs_exist_ok=True)
+    out_data = output / "data"
+    out_data.mkdir(exist_ok=True)
+    for name in ("venue_geometry.js", "venue_structure.js", "pinmaps.json", "pin_fix.json", "assignments.json"):
+        src = DATA / name
+        if src.exists():
+            shutil.copy2(src, out_data / name)
+    if (DATA / "chr").exists():
+        shutil.copytree(DATA / "chr", out_data / "chr", dirs_exist_ok=True)
     atlas = read_json("cuts_atlas.json")
     cut_size = FULL_SIZE if cut_source else (atlas["cw"], atlas["ch"])
     overviews, preview_slots = write_catalog(output, atlas, cut_size)
