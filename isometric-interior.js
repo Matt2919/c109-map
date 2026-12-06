@@ -23,7 +23,9 @@ function buildOutdoorLandmarks(site, exterior, outsideLabels) {
     exterior.box(x, 504, 0.7, 0.7, 0, 11.2, '#b9cce4', '#7a92ba');
   }
 
-  // 2. East 7–8 Link Space enclosed skybridge
+  // 2. East 7–8 Link Space enclosed atrium + connector to East Galleria
+  exterior.prism([[94, 495], [162, 495], [171, 468], [110, 468]], 9.2, 12.2, '#b8cde6', '#7290be');
+  exterior.strip([[112, 481.5], [164, 481.5]], 12, 12.5, '#8db8e2', 0.28);
   exterior.prism([[160, 462], [192, 462], [192, 506], [160, 506]], 10.2, 13.4, '#b8cde6', '#7290be');
   exterior.strip([[162, 484], [190, 484]], 12, 13.7, '#8db8e2', 0.28);
 
@@ -235,10 +237,14 @@ function buildGroundHallInterior(wing, groundPolys, interior) {
     interior.box(rx, ry, colR * 2, colR * 2, 0.42, wall ? 2.1 : 1.6, '#cad9ef', '#869ec7');
   }
   for (const points of detail.openings) {
-    interior.strip(points.map(remap), 1.0, 0.24, '#7be3d2', 0.04);
+    const mapped = points.map(remap);
+    if (mapped.every(insideAny)) interior.strip(mapped, 1.0, 0.24, '#7be3d2', 0.04);
   }
   for (const points of detail.structures) {
-    interior.prism(points.map(remap), 0.16, 0.24, '#8b9cb8', '#667ca6');
+    const mapped = points.map(remap);
+    const cx = mapped.reduce((s, p) => s + p[0], 0) / mapped.length;
+    const cy = mapped.reduce((s, p) => s + p[1], 0) / mapped.length;
+    if (insideAny([cx, cy])) interior.prism(mapped, 0.16, 0.24, '#8b9cb8', '#667ca6');
   }
 }
 

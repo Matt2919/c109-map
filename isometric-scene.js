@@ -343,17 +343,29 @@ function buildIsometricVenue() {
       roof.strip([...points, points[0]], 0.75, hTop * 0.48, '#7ea2d0', 1.1);
       const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
       const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      const clipSpan = (coord, axis) => {
+        const hits = [];
+        for (let i = 0; i < points.length; i++) {
+          const a = points[i], b = points[(i + 1) % points.length];
+          if ((a[axis] <= coord && b[axis] > coord) || (b[axis] <= coord && a[axis] > coord)) {
+            hits.push(a[1 - axis] + ((coord - a[axis]) / (b[axis] - a[axis])) * (b[1 - axis] - a[1 - axis]));
+          }
+        }
+        return hits.length >= 2 ? [Math.min(...hits) + 5, Math.max(...hits) - 5] : null;
+      };
       if (wing.key === 'e456') {
         for (let sx = x0 + 26; sx < x1 - 12; sx += 34) {
           cap.strip([[sx, y0 + 8], [sx + 16, y1 - 8]], 3.2, hTop + 0.18, '#667896', 0.12);
         }
       } else if (x1 - x0 >= y1 - y0) {
         for (let sx = x0 + 22; sx < x1 - 16; sx += 30) {
-          roof.strip([[sx, y0 + 6], [sx, y1 - 6]], 1.8, hTop + 0.26, '#b7cde8', 0.22);
+          const span = clipSpan(sx, 0);
+          if (span && span[1] - span[0] >= 10) roof.strip([[sx, span[0]], [sx, span[1]]], 1.8, hTop + 0.26, '#b7cde8', 0.22);
         }
       } else {
         for (let sy = y0 + 22; sy < y1 - 16; sy += 30) {
-          roof.strip([[x0 + 6, sy], [x1 - 6, sy]], 1.8, hTop + 0.26, '#b7cde8', 0.22);
+          const span = clipSpan(sy, 1);
+          if (span && span[1] - span[0] >= 10) roof.strip([[span[0], sy], [span[1], sy]], 1.8, hTop + 0.26, '#b7cde8', 0.22);
         }
       }
       lowerHalls.prism(points, -0.25, 0.16, '#4c659d', '#2d406d');

@@ -46,6 +46,7 @@ const firstFloor = [
       [0.71, 1],
       [0, 1],
     ],
+    entries: [[0.51, 1, 'E8']],
   },
   {
     key: 'w12',
@@ -980,13 +981,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         return [796.0 + ((py - y) / h) * 65.0, 47.0 + (1 - (px - x) / w) * 148.5];
       }
       if (key === 'e7') {
-        const v = 1 - (py - y) / h;
-        const gy = 499.0 + v * 121.0;
-        const xWall = 88.8 - 79.5 * ((gy - 495.6) / (623.9 - 495.6));
-        const xLeft = xWall + 3.0, xRight = 157.2;
-        const svgMaxX = w * (0.99 - 0.34 * Math.max(0, (py - y) / h - 0.54) / 0.46);
-        const tFromEast = Math.max(0, Math.min(1, (px - x) / svgMaxX));
-        return [xRight - tFromEast * (xRight - xLeft), gy];
+        return [157.5 - (px - x) * 0.228, 621.0 - (py - y) * 0.156];
       }
       if (key === 'w12') {
         const z = zone || ((py - y) < 389.6 ? 'top' : 'bot');
@@ -1030,8 +1025,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       point: isoWorld(place(+element.getAttribute('x'), +element.getAttribute('y')), 0.38),
     })).filter(({ text }) => key !== 'e7' || text !== 'A');
     if (key === 'e7') {
-      for (const [u, v] of [[0.37, 0.028], [0.043, 0.67], [0.84, 0.66]]) {
-        aisles.push({ text: 'A', point: isoWorld(place(x + u * w, y + v * h), 0.38) });
+      for (const [gx, gy] of [[96, 616], [153, 526], [68, 534]]) {
+        aisles.push({ text: 'A', point: isoWorld([gx, gy], 0.38) });
       }
     }
     cells = rows.flatMap(row => {
@@ -1039,6 +1034,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const [cx, cy, cw, ch] = area?.cells?.[row.s] || [row.px[0] - 3, row.px[1] - 2, 6, 4];
       const base = { x: cx, y: cy, w: cw, h: ch, s: row.s, key: row.key, preview: row.all.cutPreview };
       const edge = key === 'e7' && eastRowACell(row.s, w, h);
+      if (edge && /^A(0[1-9]|1[0-8])/i.test(row.s)) {
+        const gy = 621.0 - (edge.y + edge.h / 2) * 0.156;
+        const xWall = 88.8 - 79.5 * ((gy - 495.6) / (623.9 - 495.6));
+        const center = [xWall + 4.2, gy];
+        return { ...base, ...edge, center, point: isoWorld(center, 0.55), w: 2.4, h: Math.max(1.1, edge.h * 0.156) };
+      }
       return projectCell(edge ? { ...base, ...edge } : alignWestFront(base, x, y, w, h, key));
     });
     cellBySpace = new Map(cells.map(cell => [cell.s, cell]));
