@@ -103,8 +103,8 @@ const venueLevels = {
   '2F': {
     name: 'Entrances & concourses',
     rooms: [
-      venueWalk([[156, 460], [208, 451], [241, 459], [519, 459], [551, 477], [533, 505], [204, 501], [172, 512]], 'East Galleria'),
-      venueWalk([[523, 472], [555, 473], [601, 444], [630, 428], [664, 430], [669, 451], [632, 455], [578, 494], [536, 511]], 'North Concourse'),
+      venueWalk([[178, 457], [521, 457], [521, 507], [178, 507]], 'East Galleria'),
+      venueWalk([[488, 480], [582, 532], [634, 501], [666, 501], [644, 526], [584, 582], [563, 560], [486, 507]], 'North Concourse'),
       venueRoom(647, 411, 133, 49, 'Entrance Hall', 'walk'),
       // the deck in front of and under the Conference Tower, over the Central Terminal; its south part follows the
       // edge of the deck walkways in OpenStreetMap
@@ -112,10 +112,10 @@ const venueLevels = {
         [818, 551], [818, 578], [819, 588], [818, 602], [715, 601], [716, 528], [745, 528]], label: 'Entrance Plaza', kind: 'court' },
       // the covered deck east of the tower, as OpenStreetMap maps it
       { points: [[819, 447], [866, 448], [867, 502], [856, 502], [819, 503]], label: 'Event Plaza', kind: 'court' },
-      venueWalk([[682, 414], [712, 414], [740, 392], [747, 337], [771, 339], [765, 402], [787, 421], [773, 439], [735, 420], [713, 440], [682, 437]], 'South Concourse'),
-      venueWalk([[801, 441], [825, 444], [854, 384], [865, 316], [866, 203], [842, 194], [842, 166], [885, 170], [890, 319], [877, 392], [845, 462]], 'South Connecting Passage'),
-      venueRoom(784, 185, 64, 39, 'South 1–2 entrance', 'walk'),
-      venueRoom(860, 75, 40, 101, 'South Parking', 'room'),
+      venueWalk([[680, 412], [730, 412], [730, 382], [776, 382], [776, 424], [730, 424], [730, 446], [680, 446]], 'South Concourse'),
+      venueWalk([[868, 478], [879, 478], [879, 200], [868, 200]], 'South Connecting Passage'),
+      venueRoom(793, 199, 75, 21, 'South 1–2 entrance', 'walk'),
+      venueRoom(870, 57, 26, 142, 'South Parking', 'room'),
     ],
     facilities: [
       ['wc', 192, 484, 'East Galleria · Link Space end'],
@@ -176,8 +176,8 @@ const venueLevels = {
         points, label: `${id[0] === 'W' ? 'West' : 'South'} ${id[1]} · C109 company booths`, kind: 'hall',
       })),
       ...c109VenueGeometry.roofDecks.map(([label, points]) => venueWalk(points, label)),
-      venueRoom(856, 56, 24, 151, 'South Concourse', 'walk'),
-      venueRoom(782, 42, 98, 18, '', 'walk'),
+      venueRoom(865, 56, 15, 144, 'South Concourse', 'walk'),
+      venueRoom(792, 26, 88, 17, '', 'walk'),
     ],
     facilities: [
       ['elevator', 686, 398, 'West Hall 3 entrance', ['1F', '2F']],
@@ -197,7 +197,7 @@ const venueLevels = {
   },
   '5F': {
     name: 'South parking access',
-    rooms: [venueRoom(782, 32, 98, 30, 'South Parking', 'room'), venueRoom(856, 62, 24, 148, 'South 3–4 access', 'walk')],
+    rooms: [venueRoom(792, 18, 88, 25, 'South Parking', 'room'), venueRoom(865, 43, 15, 157, 'South 3–4 access', 'walk')],
     facilities: [
       ['parking', 809, 45, 'South Halls parking access · no parking for general visitors at C109 (come by public transport)'],
       ['accessible', 868, 69, 'South Halls parking access'],

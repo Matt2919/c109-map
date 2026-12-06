@@ -12,42 +12,42 @@ function isoDoorFrame(builder, center, dirX, dirY, width, low, high, jambPaint =
 }
 
 function buildOutdoorLandmarks(site, exterior, outsideLabels) {
-  // 1. East Galleria vaulted glass atrium roof + transverse steel arch ribs
-  const galleriaSpine = [[218, 477], [516, 477]];
-  exterior.strip(galleriaSpine, 26, 15.2, '#7ba9d6', 0.45);
-  exterior.strip(galleriaSpine, 15, 16.4, '#9ec7ea', 0.35);
-  exterior.strip(galleriaSpine, 29, 10.8, '#bfd3ea', 0.35);
-  for (let x = 228; x <= 510; x += 28) {
-    exterior.archSpan([x, 463], [x, 491], 11.0, 5.6, 0.85, 0.55, '#dce8f5', 6);
-    exterior.box(x, 463, 0.7, 0.7, 0, 11.2, '#b9cce4', '#7a92ba');
-    exterior.box(x, 491, 0.7, 0.7, 0, 11.2, '#b9cce4', '#7a92ba');
+  // 1. East Galleria vaulted glass atrium roof + transverse steel arch ribs (aligned between E1-3 and E4-6)
+  const galleriaSpine = [[192, 482.5], [518, 482.5]];
+  exterior.strip(galleriaSpine, 40, 15.2, '#7ba9d6', 0.45);
+  exterior.strip(galleriaSpine, 20, 16.4, '#9ec7ea', 0.35);
+  exterior.strip(galleriaSpine, 44, 10.8, '#bfd3ea', 0.35);
+  for (let x = 204; x <= 512; x += 28) {
+    exterior.archSpan([x, 461], [x, 504], 11.0, 5.6, 0.85, 0.55, '#dce8f5', 6);
+    exterior.box(x, 461, 0.7, 0.7, 0, 11.2, '#b9cce4', '#7a92ba');
+    exterior.box(x, 504, 0.7, 0.7, 0, 11.2, '#b9cce4', '#7a92ba');
   }
 
   // 2. East 7–8 Link Space enclosed skybridge
-  exterior.prism([[156, 452], [218, 458], [218, 496], [156, 498]], 10.2, 13.4, '#b8cde6', '#7290be');
-  exterior.strip([[160, 475], [214, 477]], 10, 13.7, '#8db8e2', 0.28);
+  exterior.prism([[160, 462], [192, 462], [192, 506], [160, 506]], 10.2, 13.4, '#b8cde6', '#7290be');
+  exterior.strip([[162, 484], [190, 484]], 12, 13.7, '#8db8e2', 0.28);
 
-  // 3. North Concourse enclosed skybridge + support columns
-  const northBridge = [[518, 479], [568, 468], [622, 444], [662, 434]];
-  exterior.strip(northBridge, 22, 13.8, '#b5cae4', 2.8);
+  // 3. North Concourse enclosed skybridge following 2F slabs[12] & [13] + support columns
+  const northBridge = [[498, 494], [580, 548], [648, 504]];
+  exterior.strip(northBridge, 24, 13.8, '#b5cae4', 2.8);
   exterior.strip(northBridge, 12, 14.3, '#8fb9e3', 0.38);
-  for (const [x, y] of [[545, 474], [588, 459], [634, 441]]) {
+  for (const [x, y] of [[530, 514], [580, 546], [620, 520]]) {
     exterior.cylinder(x - 6, y - 9, 0.75, 0, 11.2, '#9fb5d6', '#7087b0');
     exterior.cylinder(x + 6, y + 9, 0.75, 0, 11.2, '#9fb5d6', '#7087b0');
   }
 
-  // 4. South Connecting Passage elevated skywalk + piers
-  const southSkywalk = [[824, 446], [858, 390], [875, 320], [874, 202]];
-  exterior.strip(southSkywalk, 18, 12.8, '#b6cbe5', 2.6);
-  exterior.strip(southSkywalk, 9, 13.2, '#8eb8e1', 0.35);
-  for (const [x, y] of [[842, 418], [867, 355], [875, 275], [874, 220]]) {
-    exterior.cylinder(x, y, 0.9, 0, 10.2, '#9eb4d4', '#6d83ac');
+  // 4. South Connecting Passage elevated skywalk following 2F slabs[7] & [9] + piers
+  const southSkywalk = [[874, 476], [874, 200]];
+  exterior.strip(southSkywalk, 9.2, 12.8, '#b6cbe5', 2.6);
+  exterior.strip(southSkywalk, 5.2, 13.2, '#8eb8e1', 0.35);
+  for (let y = 450; y >= 220; y -= 55) {
+    exterior.cylinder(874, y, 0.85, 0, 10.2, '#9eb4d4', '#6d83ac');
   }
 
-  // 5. West Atrium glazed skylight connecting West 1 & West 2
-  exterior.box(745, 381, 76, 76, 17.5, 20.6, '#87b4e0', '#5a77a8');
-  for (let y = 348; y <= 414; y += 16) {
-    exterior.archSpan([708, y], [782, y], 20.6, 2.2, 0.9, 0.45, '#dce8f5', 6);
+  // 5. West Atrium glazed skylight over central atrium well (between W3 and Rooftop)
+  exterior.box(762, 350, 70, 74, 17.2, 19.6, '#87b4e0', '#5a77a8');
+  for (let y = 320; y <= 380; y += 15) {
+    exterior.archSpan([727, y], [797, y], 19.6, 2.0, 0.9, 0.45, '#dce8f5', 6);
   }
 
   // 6. Yagura Bridge twin iconic white arch trusses + abutments over main road
@@ -175,17 +175,24 @@ function buildGroundHallInterior(wing, groundPolys, interior) {
   }
   const detail = c109VenueGeometry.interiors[key];
   if (!detail) return;
+  const remap = ([px, py]) => {
+    if (!wing.interiorRect) return [px, py];
+    const [ox, oy, ow, oh] = wing.interiorRect;
+    const [nx, ny, nw, nh] = wing.rect;
+    return [nx + ((px - ox) / ow) * nw, ny + ((py - oy) / oh) * nh];
+  };
   for (const [px, py, wall] of detail.pillars) {
+    const [rx, ry] = remap([px, py]);
     const baseR = wall ? 0.45 : 0.65;
     const colR = wall ? 0.32 : 0.45;
-    interior.box(px, py, baseR * 2, baseR * 2, 0.18, 0.55, '#a4b7d6', '#6b82ae');
-    interior.box(px, py, colR * 2, colR * 2, 0.55, wall ? 1.85 : 2.75, '#cad9ef', '#869ec7');
+    interior.box(rx, ry, baseR * 2, baseR * 2, 0.18, 0.55, '#a4b7d6', '#6b82ae');
+    interior.box(rx, ry, colR * 2, colR * 2, 0.55, wall ? 1.85 : 2.75, '#cad9ef', '#869ec7');
   }
   for (const points of detail.openings) {
-    interior.strip(points, 1.0, 0.24, '#7be3d2', 0.04);
+    interior.strip(points.map(remap), 1.0, 0.24, '#7be3d2', 0.04);
   }
   for (const points of detail.structures) {
-    interior.prism(points, 0.18, 2.35, '#9cb0ce', '#667ca6');
+    interior.prism(points.map(remap), 0.18, 2.35, '#9cb0ce', '#667ca6');
   }
 }
 
@@ -232,12 +239,13 @@ function buildFloorInterior(level, elevation, builder) {
   }
 
   if (level === '2F') {
-    // Glass balustrades along concourses, plazas & skywalks
-    for (const room of venueLevels['2F'].rooms) {
-      if (room.kind === 'walk' || room.kind === 'court') {
-        builder.railing(room.points, elevation, 1.15, post, glass, rail, true);
-      }
-    }
+    // Glass balustrades along exposed outer edges of 2F plazas, concourses, and Yagura Bridge
+    builder.railing([[716, 528], [716, 602], [818, 602], [818, 551], [867, 551], [867, 447], [819, 447]], elevation, 1.15, post, glass, rail, false);
+    builder.railing([[186, 458], [518, 458]], elevation, 1.1, post, glass, rail, false);
+    builder.railing([[186, 506], [518, 506]], elevation, 1.1, post, glass, rail, false);
+    builder.railing([[878.5, 476], [878.5, 200]], elevation, 1.1, post, glass, rail, false);
+    builder.railing([[756, 651], [756, 700]], elevation, 1.15, post, glass, rail, false);
+    builder.railing([[783, 651], [783, 700]], elevation, 1.15, post, glass, rail, false);
     // Main Gate entrance gantry [756, 460]
     builder.box(745, 460, 1.6, 1.8, elevation, elevation + 4.3, '#dce8f8', '#6882b3');
     builder.box(767, 460, 1.6, 1.8, elevation, elevation + 4.3, '#dce8f8', '#6882b3');
@@ -258,11 +266,11 @@ function buildFloorInterior(level, elevation, builder) {
     // East Galleria 2F colonnade piers
     for (let x = 235; x <= 505; x += 38) {
       builder.box(x, 462, 0.85, 0.85, elevation, elevation + 2.9, '#cad9ef', '#768fb8');
-      builder.box(x, 498, 0.85, 0.85, elevation, elevation + 2.9, '#cad9ef', '#768fb8');
+      builder.box(x, 502, 0.85, 0.85, elevation, elevation + 2.9, '#cad9ef', '#768fb8');
     }
     // South 1-2 entrance hall & South Parking parapet
-    builder.wallRing(isoRect([784, 185, 64, 39]), elevation, elevation + 2.6, 0.6, wallTop, wallSide, [{ pt: [825, 210], halfWidth: 8 }]);
-    builder.wallRing(isoRect([860, 75, 40, 101]), elevation, elevation + 1.3, 0.55, '#a8bad6', '#566a94', [{ pt: [860, 155], halfWidth: 5 }]);
+    builder.wallRing(isoRect([793, 199, 75, 21]), elevation, elevation + 2.6, 0.6, wallTop, wallSide, [{ pt: [825, 210], halfWidth: 8 }]);
+    builder.wallRing(isoRect([870, 57, 26, 142]), elevation, elevation + 1.3, 0.55, '#a8bad6', '#566a94', [{ pt: [870, 155], halfWidth: 5 }]);
     return;
   }
 
@@ -308,17 +316,17 @@ function buildFloorInterior(level, elevation, builder) {
     for (const [, points] of c109VenueGeometry.roofDecks) {
       builder.railing(points, elevation, 1.15, post, glass, rail, true);
     }
-    builder.wallRing(isoRect([856, 56, 24, 151]), elevation, elevation + 1.8, 0.45, post, wallSide, [{ pt: [856, 130], halfWidth: 18 }]);
+    builder.wallRing(isoRect([865, 56, 15, 144]), elevation, elevation + 1.8, 0.45, post, wallSide, [{ pt: [865, 130], halfWidth: 18 }]);
     return;
   }
 
   if (level === '5F') {
-    builder.wallRing(isoRect([782, 32, 98, 30]), elevation, elevation + 1.25, 0.55, '#b2c2db', '#5c6f98', [{ pt: [865, 62], halfWidth: 6 }]);
-    for (let x = 794; x <= 868; x += 18) {
-      builder.box(x, 47, 1.0, 1.0, elevation, elevation + 2.6, '#c5d4e8', '#7388b0');
-      builder.strip([[x + 8, 35], [x + 8, 58]], 0.45, elevation + 0.04, '#dce6f5', 0.04);
+    builder.wallRing(isoRect([792, 18, 88, 25]), elevation, elevation + 1.25, 0.55, '#b2c2db', '#5c6f98', [{ pt: [872, 43], halfWidth: 6 }]);
+    for (let x = 804; x <= 872; x += 18) {
+      builder.box(x, 30, 1.0, 1.0, elevation, elevation + 2.6, '#c5d4e8', '#7388b0');
+      builder.strip([[x + 8, 21], [x + 8, 40]], 0.45, elevation + 0.04, '#dce6f5', 0.04);
     }
-    builder.railing(isoRect([856, 62, 24, 148]), elevation, 1.15, post, glass, rail, true);
+    builder.railing(isoRect([865, 43, 15, 157]), elevation, 1.15, post, glass, rail, true);
     return;
   }
 

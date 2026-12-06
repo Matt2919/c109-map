@@ -290,8 +290,7 @@ function buildIsometricVenue() {
   const towerShafts = c109VenueStructure.tower.filter(([low]) => low === 0);
   const towerParts = c109VenueStructure.tower.filter(([low]) => low > 0);
   const towerTierBuilders = new Map();
-  towerBase.box(765, 478, 116, 110, 0, 9.2, '#8eb8e2', '#5b78a8');
-  towerBase.strip([[707, 423], [823, 423], [823, 533], [707, 533], [707, 423]], 1.4, 9.5, '#dce8f6', 0.5);
+  towerBase.box(768, 500, 92, 68, 0, 5.8, '#8eb8e2', '#5b78a8');
   towerBase.wallRing([[718, 434], [812, 434], [812, 522], [718, 522]], 26.5, 27.5, 1.4, '#dce8f6', '#9eb4d4');
   for (const [level, height, footprint] of towerShafts) {
     towerBase.prism(footprint, level, height, '#edefea', '#d6d8d2');
@@ -362,7 +361,8 @@ function buildIsometricVenue() {
       if (key === 'w12' || key === 's12') {
         westSouthBase.prism(points, 0, hTop - 0.4, key === 'w12' ? '#7d684c' : '#68568e', '#35446f');
       }
-      interior.prism(points, -0.28, -0.02, '#5d75ab', '#344a7a');
+      interior.prism(points, -0.25, 0.16, '#3c55a4', '#263b7b');
+      interior.strip([...points, points[0]], 0.32, 0.21, '#abc3e4', 0.06);
       for (const [doorHall, center, w, h, exteriorDoor] of c109VenueGeometry.doors) {
         if (doorHall !== id || !exteriorDoor) continue;
         const nearest = points.map((a, i) => {
@@ -400,12 +400,6 @@ function buildIsometricVenue() {
     shell.add(roofMesh);
     wingShells.set(key, roofMesh);
     const [x, y, width, depth] = rect;
-    const shape = (outline || unitRectangle).map(([u, v]) => {
-      if (turn === 2) [u, v] = [1 - u, 1 - v];
-      return [x + u * width, y + v * depth];
-    });
-    interior.prism(shape, -0.25, 0.16, '#3c55a4', '#263b7b');
-    interior.strip([...shape, shape[0]], 0.32, 0.21, '#abc3e4', 0.06);
     if (wing.atrium) {
       interior.prism(wing.atrium.map(([u, v]) => [x + u * width, y + v * depth]), -0.22, 0.095, '#7f9db4');
     }

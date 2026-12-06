@@ -44,14 +44,23 @@ function buildIsometricConnections(scene) {
 
   function makeStair(kind, firstFloor, a, secondFloor, b, width, outdoor, title) {
     const pairs = [[firstFloor, a], [secondFloor, b]].sort((p, q) => isoHeight[p[0]] - isoHeight[q[0]]);
-    const [[lower, start], [upper, end]] = pairs;
-    const low = isoHeight[lower] + 0.05, high = isoHeight[upper] + 0.05;
-    const span = distance(start, end);
-    if (!span || high <= low) return null;
-    const model = makeModel(kind, pairs, title, outdoor);
+    const [[lower, rawStart], [upper, rawEnd]] = pairs;
+    const low = isoHeight[lower], high = isoHeight[upper], dh = high - low;
+    let start = rawStart, end = rawEnd;
+    let span = distance(start, end);
+    if (!span || dh <= 0) return null;
+    if (kind !== 'ramp' && span < dh * 1.05) {
+      const need = (dh * 1.2 - span) / 2;
+      const ux = (end[0] - start[0]) / span, uy = (end[1] - start[1]) / span;
+      start = [start[0] - ux * need, start[1] - uy * need];
+      end = [end[0] + ux * need, end[1] + uy * need];
+      span = distance(start, end);
+    }
+    const model = makeModel(kind, [[lower, start], [upper, end]], title, outdoor);
     const builder = isoMeshBuilder();
-    const rail = kind === 'escalator' ? '#b4d9ed' : '#c9dcef';
-    const stepPaint = kind === 'escalator' ? '#637295' : '#b9c9d9';
+    const isEsc = kind === 'escalator';
+    const rail = '#eef5fc';
+    const glass = '#98c4eb';
     const thickness = width * gridPerMetre;
     const direction = [(end[0] - start[0]) / span, (end[1] - start[1]) / span];
     const side = [-direction[1], direction[0]];
@@ -59,31 +68,57 @@ function buildIsometricConnections(scene) {
     if (kind === 'ramp') {
       builder.strip([start, end], thickness, [low, high], '#a9bfd2', 0.44);
     } else {
-      const count = Math.ceil((high - low) / (kind === 'escalator' ? 0.23 : 0.18));
-      const rise = (high - low) / count;
-      builder.strip([start, end], thickness * 0.72, [low - 0.29, high - 0.29], '#607995', 0.37);
+      const count = Math.max(10, Math.min(26, Math.round(dh / (isEsc ? 0.52 : 0.46))));
+      const hasMid = !isEsc && dh >= 11;
+      const midA = Math.floor(count * 0.44), midB = Math.ceil(count * 0.54);
+      const flatSteps = hasMid ? midB - midA : 0;
+      const riseSteps = count - flatSteps;
+      const rise = dh / riseSteps;
+      const stepY = idx => {
+        if (!hasMid || idx <= midA) return low + idx * rise;
+        if (idx <= midB) return low + midA * rise;
+        return low + (idx - flatSteps) * rise;
+      };
+      builder.strip([start, end], thickness * 0.82, [low - 0.35, high - 0.35], '#556c96', 0.45);
+      for (const sign of [-1, 1]) {
+        const stringer = [start, end].map(pt => pt.map((v, axis) => v + side[axis] * sign * (thickness / 2 - 0.14)));
+        builder.strip(stringer, 0.34, [low + 0.25, high + 0.25], isEsc ? '#3c5076' : '#9ab2d6', 0.72);
+      }
+      const treadPaint = isEsc ? '#7d92b8' : '#edf4fc';
+      const riserPaint = isEsc ? '#33466b' : '#4d6594';
       for (let i = 0; i < count; i++) {
-        const top = low + rise * i;
-        const tread = isoSegment(between(start, end, i / count), between(start, end, (i + 1) / count), thickness);
-        const paint = kind === 'escalator' && i % 2 ? '#7789a5' : stepPaint;
-        builder.prism(tread, top - rise - 0.12, top, paint, '#8299ae');
+        if (hasMid && i > midA && i <= midB) continue;
+        const t0 = i / count;
+        const t1 = (hasMid && i === midA ? midB + 1 : i + 1) / count;
+        const yBot = stepY(i), yTop = hasMid && i === midA ? yBot : stepY(i + 1);
+        const tread = isoSegment(between(start, end, t0), between(start, end, t1), thickness - 0.32);
+        builder.prism(tread, Math.max(low - 0.2, yBot - 0.18), yTop + 0.04, treadPaint, riserPaint);
+        if (!isEsc && !(hasMid && i === midA)) {
+          const nose = isoSegment(between(start, end, Math.max(t0, t1 - 0.015)), between(start, end, t1), thickness - 0.34);
+          builder.prism(nose, yTop + 0.04, yTop + 0.08, '#2f4573', '#2f4573');
+        }
       }
     }
     for (const sign of [-1, 1]) {
-      const offset = point => point.map((value, axis) => value + side[axis] * sign * (thickness / 2 - 0.17));
+      const offset = point => point.map((value, axis) => value + side[axis] * sign * (thickness / 2 - 0.14));
       const handrail = [offset(start), offset(end)];
-      builder.strip(handrail, 0.17, [low + 1.06, high + 1.06], rail, 0.15);
+      builder.strip(handrail, 0.12, [low + 0.92, high + 0.92], glass, 0.82);
+      builder.strip(handrail, 0.22, [low + 1.08, high + 1.08], rail, 0.16);
       const posts = Math.max(2, Math.ceil(span / 3.7));
       for (let i = 0; i <= posts; i++) {
-        const t = i / posts, [x, y] = between(...handrail, t), h = low + t * (high - low);
-        builder.prism(rectAt(x, y, 0.16, 0.16), h, h + 1.03, rail, '#8fa6c3');
+        const t = i / posts, [x, y] = between(...handrail, t), h = low + t * dh;
+        builder.prism(rectAt(x, y, 0.16, 0.16), h, h + 1.06, rail, '#8fa6c3');
       }
     }
     addPart(model, builder, [lower, upper]);
-    for (const [i, [floor, point]] of pairs.entries()) {
-      const landing = isoMeshBuilder(), h = isoHeight[floor] + 0.045;
-      const tip = point.map((value, axis) => value + direction[axis] * 1.6 * (i ? 1 : -1));
-      landing.strip([point, tip], thickness, h, '#b5c7dc', 0.32);
+    for (const [i, [floor, point]] of [[lower, start], [upper, end]].entries()) {
+      const landing = isoMeshBuilder(), h = isoHeight[floor] + 0.06;
+      const tip = point.map((value, axis) => value + direction[axis] * 2.6 * (i ? 1 : -1));
+      landing.strip([point, tip], thickness, h, isEsc ? '#b8cde6' : '#dce8f7', 0.24);
+      if (isEsc) {
+        const comb = point.map((value, axis) => value + direction[axis] * 0.55 * (i ? 1 : -1));
+        landing.strip([point, comb], thickness - 0.28, h + 0.03, '#e6c85c', 0.06);
+      }
       addPart(model, landing, [floor]);
     }
     return model;
@@ -106,8 +141,12 @@ function buildIsometricConnections(scene) {
         .filter(candidate => candidate.score <= (peer ? 56 : 23))
         .sort((a, b) => a.score - b.score)[0]?.model;
       if (byFacility.get(marker.entry)?.some(model => model.stops.has(next))) continue;
-      const length = Math.max(9, 1.8 * Math.abs(isoHeight[floor] - isoHeight[next]));
-      const endpoint = peer && distance(peer.point, point) >= 5 ? peer.point : [point[0] + (isoHeight[next] > isoHeight[floor] ? 1 : -1) * length, point[1]];
+      const dh = Math.abs(isoHeight[floor] - isoHeight[next]);
+      const upSign = isoHeight[next] > isoHeight[floor] ? 1 : -1;
+      const alongY = (point[0] > 845 && point[1] < 230) || (point[0] > 720 && point[0] < 818 && point[1] > 310 && point[1] < 425);
+      const dir = alongY ? [0, -upSign] : [upSign, 0];
+      const minRun = Math.max(12, 1.35 * dh);
+      const endpoint = peer && distance(peer.point, point) >= minRun * 0.75 ? peer.point : [point[0] + dir[0] * minRun, point[1] + dir[1] * minRun];
       const model = found || makeStair(kind, floor, point, next, endpoint, kind === 'stairs' ? 3.4 : 2.3, false, place);
       if (!model) continue;
       linkMarker(model, marker);

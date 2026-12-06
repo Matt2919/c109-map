@@ -12,74 +12,78 @@ const firstFloor = [
   {
     key: 'e123',
     name: 'East 1–3',
-    rect: [235, 364, 280, 96],
+    rect: [231, 344, 287, 114],
+    interiorRect: [235, 364, 280, 96],
     color: '#287e87',
     entries: [
       [0.16, 1, 'E3'],
       [0.5, 1, 'E2'],
-      [0.84, 1, 'E1'],
+      [0.86, 1, 'E1'],
     ],
   },
-  { key: 'e456', name: 'East 4–6', rect: [188, 505, 282, 94], color: '#39678c', closed: true, note: 'Closed at C109 (renovation)' },
+  { key: 'e456', name: 'East 4–6', rect: [179, 507, 288, 96], color: '#39678c', closed: true, note: 'Closed at C109 (renovation)' },
   {
     key: 'e7',
     name: 'East 7',
-    rect: [12, 474, 151, 147],
+    rect: [11, 496, 149, 134],
+    interiorRect: [12, 474, 151, 147],
     color: '#568653',
     turn: 2,
     outline: east7Outline,
     service: [[0, 0.365, 0.019, 0.055]],
-    entries: [[0.88, 0.46, 'E7']],
+    entries: [[0.10, 0.99, 'E7']],
   },
   {
     key: 'e8',
     name: 'East 8',
-    rect: [78, 385, 126, 72],
+    rect: [106, 391, 91, 77],
     color: '#4a647c',
     closed: true,
     note: 'C109 cosplay area',
     outline: [
-      [0.43, 0],
+      [0.52, 0],
       [1, 0],
-      [0.8, 1],
+      [0.71, 1],
       [0, 1],
     ],
   },
   {
     key: 'w12',
     name: 'West 1–2',
-    rect: [655, 261, 207, 159],
+    rect: [667, 246, 204, 165],
+    interiorRect: [655, 261, 207, 159],
     color: '#9a7849',
     outline: [
       [0, 0],
       [1, 0],
       [1, 1],
-      [0.615, 1],
-      [0.615, 0.494],
-      [0.26, 0.494],
-      [0.26, 1],
+      [0.74, 1],
+      [0.74, 0.40],
+      [0.28, 0.40],
+      [0.28, 1],
       [0, 1],
     ],
     atrium: [
-      [0.26, 0.494],
-      [0.615, 0.494],
-      [0.615, 1],
-      [0.26, 1],
+      [0.28, 0.40],
+      [0.74, 0.40],
+      [0.74, 1],
+      [0.28, 1],
     ],
     entries: [
-      [0.33, 0.49, 'W1'],
-      [0.57, 0.49, 'W2'],
+      [0.28, 0.66, 'W1'],
+      [0.74, 0.66, 'W2'],
     ],
   },
   {
     key: 's12',
     name: 'South 1–2',
-    rect: [782, 60, 74, 145],
+    rect: [793, 44, 71, 155],
+    interiorRect: [782, 60, 74, 145],
     color: '#7559a3',
     turn: 1,
     entries: [
-      [0.21, 1, 'S1'],
-      [0.72, 1, 'S2'],
+      [0, 0.63, 'S1'],
+      [0.70, 1, 'S2'],
     ],
   },
 ];
@@ -401,14 +405,14 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const active = model === selectedConnection;
       for (const [floor, mesh] of model.landings) {
         const floorIdx = venueFloorOrder.indexOf(floor);
-        const opacity = outside ? 1 : strictlyBelow ? 0.42 : floor === level ? 1 : floorIdx < index ? 0.58 : active ? 0.74 : 0.28 * above;
+        const opacity = outside ? 1 : strictlyBelow ? 0.55 : floor === level ? 1 : floorIdx < index ? 0.65 : active ? 0.78 : 0.3 * above;
         showAtOpacity(mesh, opacity);
         mesh.material.color.setHex(active ? 0xffda94 : 0xffffff);
       }
       for (const { mesh, floors: served, highIdx } of model.flights) {
-        const opacity = outside ? 1 : strictlyBelow ? 0.42 :
-          served.includes(level) ? (active || model.kind !== 'elevator' ? 1 : 0.72) :
-          highIdx <= index ? 0.52 : 0;
+        const opacity = outside ? 1 : strictlyBelow ? 0.55 :
+          served.includes(level) ? (active || model.kind === 'elevator' ? 0.86 : highIdx === index ? 1 : 0.42 * above + 0.22) :
+          highIdx <= index ? 0.58 : 0;
         showAtOpacity(mesh, opacity);
         mesh.material.color.setHex(active ? 0xffda94 : 0xffffff);
       }
@@ -969,6 +973,19 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       let u = (px - x) / w, v = (py - y) / h;
       if (hallInfo.turn === 1) [u, v] = [v, 1 - u];
       else if (hallInfo.turn === 2) [u, v] = [1 - u, 1 - v];
+      if (key === 'e7') {
+        const gy = 499 + v * 121;
+        const xMin = 89.5 - 78.5 * Math.max(0, (gy - 496) / 127) + 2.5;
+        const rowMaxU = v < 0.46 ? 1 : 0.35 + 0.65 * ((1 - v) / 0.54);
+        const relU = Math.max(0, Math.min(1, (u - (1 - rowMaxU)) / Math.max(0.2, rowMaxU)));
+        return [xMin + relU * (158 - xMin), gy];
+      }
+      if (key === 'w12') {
+        const gy = 249 + v * 153;
+        if (gy < 311) return [684 + u * 184, gy];
+        if (u < 0.5) return [669 + (u / 0.5) * 53, gy];
+        return [820 + ((u - 0.5) / 0.5) * 48, gy];
+      }
       return [left + u * venueWidth, top + v * venueDepth];
     }
     function projectCell(cell) {
@@ -1196,6 +1213,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     pointers.clear();
     moved = ignoreClick = false;
     safariScale = null;
+    const previous = level;
     level = next;
     wing = null;
     reveal = 0;
@@ -1213,7 +1231,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     onHallView(null);
     onFloor(level);
     onFacility(null);
-    fit();
+    if (width && height) {
+      target.y += (isoHeight[next] - isoHeight[previous]) * gridPerMetre;
+      autoFit = false;
+      schedule();
+    } else {
+      fit();
+    }
   }
   function changeWing(key, direct = false) {
     openDirectly = direct;
