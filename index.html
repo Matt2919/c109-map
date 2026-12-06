@@ -161,7 +161,11 @@ span.acct{color:var(--mut)}
 @media(pointer:coarse){#venue-stack{right:8px}#venue-stack button{min-height:33px;min-width:40px}}
 body.detail-open #venue-stack{display:none}
 #venue-tools{position:absolute;left:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:5;max-width:calc(100% - 72px);color:#eaf0ff}
-#venue-controls,#venue-info{background:#192768;border:1px solid #8499ed;border-radius:10px;padding:6px;box-shadow:0 2px 10px #0002}
+#venue-controls,#venue-info,#venue-quick{background:#192768;border:1px solid #8499ed;border-radius:10px;padding:6px;box-shadow:0 2px 10px #0002}
+#venue-quick{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px;background:#192768e8}
+#venue-quick button{font:600 11px system-ui;background:#25367e;color:#e4edff;border:1px solid #8499ed;border-radius:999px;padding:3px 8px;cursor:pointer;white-space:nowrap;flex-shrink:0}
+#venue-quick button[aria-pressed=true]{background:#e7fa85;color:#1b2853;border-color:#e7fa85}
+#venue-quick button:focus-visible{outline:2px solid #e7fa85;outline-offset:1px}
 #venue-controls{display:flex;gap:6px;flex-wrap:wrap}
 #venue-controls select,#venue-info button{font:600 12px system-ui;background:#25367e;color:#fff;border:1px solid #8499ed;border-radius:6px;padding:6px 8px;max-width:100%}
 #venue-facility,#venue-route{width:min(190px,45vw)}
@@ -236,6 +240,14 @@ body.detail-open #venue-tools{display:none}
      </div>
     </details>
    </section>
+   <div id="venue-quick" role="group" aria-label="Quick wayfinding highlights">
+    <button type="button" data-cat="move" aria-pressed="false">Stairs &amp; Lifts</button>
+    <button type="button" data-cat="wc" aria-pressed="false">Restrooms</button>
+    <button type="button" data-cat="entry" aria-pressed="false">Entrances</button>
+    <button type="button" data-cat="help" aria-pressed="false">C109 Help</button>
+    <button type="button" data-cat="food" aria-pressed="false">Food &amp; Lockers</button>
+    <button type="button" data-cat="cosplay" aria-pressed="false">Cosplay</button>
+   </div>
    <div id="venue-controls">
     <select id="venue-floor" aria-label="Venue floor"></select>
     <select id="venue-facility" aria-label="Find a facility"></select>
@@ -250,13 +262,14 @@ body.detail-open #venue-tools{display:none}
  <div id="circles"></div>
 </div>
 <script src="data/venue_geometry.js?v=1"></script>
-<script src="venue.js?v=15"></script>
+<script src="venue.js?v=16"></script>
 <script src="site.js?v=5"></script>
 <script src="data/venue_structure.js?v=2"></script>
 <script src="vendor/three-r185.min.js"></script>
-<script src="isometric-scene.js?v=4"></script>
-<script src="isometric-connections.js?v=1"></script>
-<script src="isometric.js?v=57"></script>
+<script src="isometric-scene.js?v=5"></script>
+<script src="isometric-interior.js?v=1"></script>
+<script src="isometric-connections.js?v=2"></script>
+<script src="isometric.js?v=58"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {
@@ -350,10 +363,20 @@ function showFacility(facility, index) {
   if (!facility) return;
   if (st.picked) pick('');
   const [type, , , place, links] = facility;
-  const [label, icon] = venueFacilityTypes[type];
-  $('#venue-info-name').textContent = `${icon} · ${label}`;
-  $('#venue-info-location').textContent = `${venueFloor} · ${place}`;
-  $('#venue-info-source').parentElement.hidden = $('#venue-info-source').hidden = !C109_ENTRY_HELP.has(type);
+  if (type === 'room') {
+    $('#venue-info-name').textContent = `📍 · ${place}`;
+    $('#venue-info-location').textContent = hallTitle(venueFloor) + (links?.length ? ' · Nearby stairs/lifts:' : '');
+    $('#venue-info-source').parentElement.hidden = $('#venue-info-source').hidden = true;
+  } else if (type === 'empty-cat') {
+    $('#venue-info-name').textContent = place;
+    $('#venue-info-location').textContent = links?.length ? 'Available on:' : '';
+    $('#venue-info-source').parentElement.hidden = $('#venue-info-source').hidden = true;
+  } else {
+    const [label, icon] = venueFacilityTypes[type];
+    $('#venue-info-name').textContent = `${icon} · ${label}`;
+    $('#venue-info-location').textContent = `${venueFloor} · ${place}`;
+    $('#venue-info-source').parentElement.hidden = $('#venue-info-source').hidden = !C109_ENTRY_HELP.has(type);
+  }
   const targets = $('#venue-info-links');
   targets.replaceChildren();
   targets.hidden = !links;
@@ -403,7 +426,31 @@ facilitySelect.onchange = () => {
 $('#venue-close').onclick = () => { isoMap.focusFacility(null); facilitySelect.focus(); };
 $('#venue-info-links').onclick = (e) => {
   const button = e.target.closest('button[data-floor]');
-  if (button) { isoMap.followFacilityFloor(button.dataset.floor); floorSelect.focus(); }
+  if (!button) return;
+  if ($('#venue-info-name').textContent.startsWith('📍') || $('#venue-info-name').textContent.startsWith('No ')) {
+    isoMap.setFloor(button.dataset.floor);
+    floorSelect.focus();
+  } else {
+    isoMap.followFacilityFloor(button.dataset.floor);
+    floorSelect.focus();
+  }
+};
+let activeQuickCat = '';
+$('#venue-quick').onclick = (e) => {
+  const button = e.target.closest('button[data-cat]');
+  if (!button || !isoMap) return;
+  const cat = button.dataset.cat;
+  activeQuickCat = activeQuickCat === cat ? '' : cat;
+  for (const b of $('#venue-quick').querySelectorAll('button[data-cat]')) {
+    b.setAttribute('aria-pressed', b.dataset.cat === activeQuickCat);
+  }
+  const count = isoMap.setHighlightCategory(activeQuickCat);
+  if (activeQuickCat && !count) {
+    const floors = isoMap.getCategoryFloors(activeQuickCat);
+    showFacility(['empty-cat', 0, 0, `No ${button.textContent} on ${venueFloor}`, floors], null);
+  } else if (!activeQuickCat && $('#venue-info-name').textContent.startsWith('No ')) {
+    showFacility(null);
+  }
 };
 fillFacilities();
 // Walking routes: from either station to a hall block, drawn on the map and listed step by step.

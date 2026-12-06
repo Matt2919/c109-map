@@ -95,7 +95,7 @@ const venueLevels = {
       ['intl', 758, 342, 'International Desk · West Atrium, between West 1 and 2 · Help in English, Chinese and Korean (position approximate)'],
       ['hq', 843, 117, 'C109 information · South 2 Hall · lost and found Days 1–2 8:00–16:00, Day 3 8:00–15:00', null, 'Info'],
       ['hq', 845, 194, 'C109 South Area HQ · South 1 Hall, entrance end', null, 'HQ'],
-      ['cosplay', 192, 446, 'C109 cosplay area · East 8, inside and outside the hall · Days 1–2 10:30–16:30, Day 3 10:30–16:00', null, 'Cosplay'],
+      ['cosplay', 156, 430, 'C109 cosplay area · East 8, inside and outside the hall · Days 1–2 10:30–16:30, Day 3 10:30–16:00', null, 'Cosplay'],
       ['cosplay', 4, 648, 'C109 cosplay area · "antenna site" outside East 7 · Days 1–3 13:00–16:00 (position approximate)', null, 'Cosplay'],
       ['cosplay', 672, 556, 'C109 cosplay area · garden outside the Conference Tower 1F (its north side) · Days 1–2 10:30–16:30, Day 3 10:30–16:00 (position approximate)', null, 'Cosplay'],
     ],
@@ -103,19 +103,19 @@ const venueLevels = {
   '2F': {
     name: 'Entrances & concourses',
     rooms: [
-      venueWalk([[156, 460], [208, 451], [241, 459], [519, 459], [551, 477], [533, 505], [204, 501], [172, 512]], 'East Galleria'),
-      venueWalk([[523, 472], [555, 473], [601, 444], [630, 428], [664, 430], [669, 451], [632, 455], [578, 494], [536, 511]], 'North Concourse'),
-      venueRoom(647, 411, 133, 49, 'Entrance Hall', 'walk'),
+      venueWalk([[178, 457], [521, 457], [521, 507], [178, 507]], 'East Galleria'),
+      venueWalk([[488, 480], [582, 532], [634, 501], [666, 501], [644, 526], [584, 582], [563, 560], [486, 507]], 'North Concourse'),
+      venueRoom(604, 447, 134, 61, 'Entrance Hall', 'walk'),
       // the deck in front of and under the Conference Tower, over the Central Terminal; its south part follows the
       // edge of the deck walkways in OpenStreetMap
       { points: [[745, 459], [780, 459], [780, 424], [819, 424], [819, 503], [856, 502], [855, 508], [861, 514], [867, 514], [867, 547], [865, 550], [859, 552],
         [818, 551], [818, 578], [819, 588], [818, 602], [715, 601], [716, 528], [745, 528]], label: 'Entrance Plaza', kind: 'court' },
       // the covered deck east of the tower, as OpenStreetMap maps it
       { points: [[819, 447], [866, 448], [867, 502], [856, 502], [819, 503]], label: 'Event Plaza', kind: 'court' },
-      venueWalk([[682, 414], [712, 414], [740, 392], [747, 337], [771, 339], [765, 402], [787, 421], [773, 439], [735, 420], [713, 440], [682, 437]], 'South Concourse'),
-      venueWalk([[801, 441], [825, 444], [854, 384], [865, 316], [866, 203], [842, 194], [842, 166], [885, 170], [890, 319], [877, 392], [845, 462]], 'South Connecting Passage'),
-      venueRoom(784, 185, 64, 39, 'South 1–2 entrance', 'walk'),
-      venueRoom(860, 75, 40, 101, 'South Parking', 'room'),
+      venueWalk([[680, 412], [730, 412], [730, 382], [776, 382], [776, 424], [730, 424], [730, 446], [680, 446]], 'South Concourse'),
+      venueWalk([[868, 478], [879, 478], [879, 200], [868, 200]], 'South Connecting Passage'),
+      venueRoom(793, 199, 75, 21, 'South 1–2 entrance', 'walk'),
+      venueRoom(870, 57, 26, 142, 'South Parking', 'room'),
     ],
     facilities: [
       ['wc', 192, 484, 'East Galleria · Link Space end'],
@@ -176,8 +176,8 @@ const venueLevels = {
         points, label: `${id[0] === 'W' ? 'West' : 'South'} ${id[1]} · C109 company booths`, kind: 'hall',
       })),
       ...c109VenueGeometry.roofDecks.map(([label, points]) => venueWalk(points, label)),
-      venueRoom(856, 56, 24, 151, 'South Concourse', 'walk'),
-      venueRoom(782, 42, 98, 18, '', 'walk'),
+      venueRoom(865, 56, 15, 144, 'South Concourse', 'walk'),
+      venueRoom(792, 26, 88, 17, '', 'walk'),
     ],
     facilities: [
       ['elevator', 686, 398, 'West Hall 3 entrance', ['1F', '2F']],
@@ -197,7 +197,7 @@ const venueLevels = {
   },
   '5F': {
     name: 'South parking access',
-    rooms: [venueRoom(782, 32, 98, 30, 'South Parking', 'room'), venueRoom(856, 62, 24, 148, 'South 3–4 access', 'walk')],
+    rooms: [venueRoom(792, 18, 88, 25, 'South Parking', 'room'), venueRoom(865, 43, 15, 157, 'South 3–4 access', 'walk')],
     facilities: [
       ['parking', 809, 45, 'South Halls parking access · no parking for general visitors at C109 (come by public transport)'],
       ['accessible', 868, 69, 'South Halls parking access'],
@@ -250,7 +250,7 @@ const venueLevels = {
       ['entry', 764, 390, 'West Exhibition Halls entrance', ['1F'], 'West'],
       ['entry', 843, 231, 'South Exhibition Halls entrance', ['1F'], 'South'],
       ['entry', 500, 476, 'East Galleria · Access to East 1–3. East 4–6 are closed during C109.', ['1F', '2F'], 'East 1–3'],
-      ['entry', 140, 466, 'East 7–8 Link Space entrance (approximate)', ['1F'], 'East 7–8'],
+      ['entry', 140, 482, 'East 7–8 Link Space entrance (approximate)', ['1F'], 'East 7–8'],
       ['station', 958, 663, 'Yurikamome · Tokyo Big Sight Station (U-11, formerly Kokusai-tenjijo-seimon) · elevated, 3 min walk on the deck to the 2F Entrance Plaza'],
       ['station', 519, 987, 'Yurikamome · Ariake Station'],
       ['station', 653, 1062, 'Rinkai Line · Kokusai-tenjijo Station (R03, underground) · about 7 min via the East Promenade. Comiket recommends this station for C109.'],
@@ -266,7 +266,7 @@ const venueLevels = {
       ['cloak', 1098, 800, 'C109 paid cloakroom · TFT West wing 2F · 8:30–16:30, Day 3 until 16:00 · ¥500 an item', null, 'Cloak'],
       ['queue', -130, 750, 'C109 East-area reception and waiting area · East parking lot (temporary outdoor lot past East 7) · early entry with an East-area ticket: reception from 8:00, wait here, in at 10:30 · morning entry (from 11:00) can choose to wait here instead of Promenade Park · from 12:00, East-area tickets enter through the West–South area (position approximate)', null, 'East reception'],
       ['ticket', 758, 1042, 'eplus QR exchange · Near Kokusai-tenjijo Station · Same-day exchange from 8:00 to 12:30. After 12:30, use the Entrance Plaza exchange (position approximate).'],
-      ['cosplay', 192, 446, 'C109 cosplay area · East 8, inside and outside the hall · Days 1–2 10:30–16:30, Day 3 10:30–16:00', null, 'Cosplay'],
+      ['cosplay', 156, 430, 'C109 cosplay area · East 8, inside and outside the hall · Days 1–2 10:30–16:30, Day 3 10:30–16:00', null, 'Cosplay'],
       ['cosplay', 4, 648, 'C109 cosplay area · "antenna site" outside East 7 · Days 1–3 13:00–16:00 (position approximate)', null, 'Cosplay'],
       ['cosplay', 672, 556, 'C109 cosplay area · garden outside the Conference Tower 1F (its north side) · Days 1–2 10:30–16:30, Day 3 10:30–16:00 (position approximate)', null, 'Cosplay'],
     ],
