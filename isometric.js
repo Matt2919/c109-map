@@ -132,8 +132,8 @@ const rectangle = ([x, y, w, h]) => [
   [x, y + h],
 ];
 const unitRectangle = rectangle([0, 0, 1, 1]);
-// Keep all East 7 Row A table strips matching the flat plan.
-const eastRowAStrips = new Set();
+// These catalog strips are replaced by individual East 7 Row A booth cells.
+const eastRowAStrips = new Set(['20,20,480,10', '0,420,10,330', '420,460,10,160']);
 function eastRowACell(space, planW = 540, planH = 780) {
   const match = /^A(\d{2})(a|b|ab)?$/i.exec(space);
   if (!match) return null;
@@ -241,10 +241,6 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   const mapRight = new T.Vector3(1, 0, -0.83);
   const mapUp = new T.Vector3(-0.24, 4.6 / (5 * gridPerMetre), -0.49);
   const angle = new T.Vector3().crossVectors(mapRight, mapUp).normalize();
-  const artRight = new T.Vector3(0.49, 0, -0.24);
-  artRight.divideScalar(artRight.dot(mapRight));
-  const artUp = new T.Vector3(-0.83 * 0.36, 1.0, -0.36);
-  artUp.divideScalar(artUp.dot(mapUp));
   const right = mapRight.clone().normalize();
   const up = new T.Vector3().crossVectors(angle, right);
   const horizontalScale = mapRight.length();
@@ -1015,7 +1011,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     aisles = [...svg.querySelectorAll('.isle-label')].map(element => ({
       text: element.textContent.trim(),
       point: isoWorld(place(+element.getAttribute('x'), +element.getAttribute('y')), 0.38),
-    }));
+    })).filter(({ text }) => key !== 'e7' || text !== 'A');
+    if (key === 'e7') {
+      for (const [u, v] of [[0.37, 0.028], [0.043, 0.67], [0.84, 0.66]]) {
+        aisles.push({ text: 'A', point: isoWorld(place(x + u * w, y + v * h), 0.38) });
+      }
+    }
     cells = rows.flatMap(row => {
       if (!row.px && !area?.cells?.[row.s]) return [];
       const [cx, cy, cw, ch] = area?.cells?.[row.s] || [row.px[0] - 3, row.px[1] - 2, 6, 4];
@@ -1144,23 +1145,31 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     function appendArt(cell, graphic, { texture: image, readyAt }, detail) {
       if (!byFile.has(graphic.file)) byFile.set(graphic.file, { image, readyAt: detail ? readyAt : -Infinity, vertices: [], texCoords: [] });
       const { vertices, texCoords } = byFile.get(graphic.file);
-      const y = cell.s === selected ? 0.56 : 0.45;
+      const y = (cell.s === selected ? 0.56 : 0.445) + (detail ? 0.015 : 0);
+      const [x, z] = cell.center;
       const ratio = (image.image.width / graphic.cols) / (image.image.height / graphic.rows);
-      const spanX = cell.w * Math.abs(mapRight.x) + cell.h * Math.abs(mapRight.z);
-      const boost = cell.s === selected ? 1.18 : 1;
-      let W = Math.min(spanX * 0.84, Math.max(cell.w, cell.h) * 0.96) * boost;
-      let H = W / ratio;
-      const maxH = Math.max(2.6, Math.max(cell.w, cell.h) * 1.45) * boost;
-      if (H > maxH) { H = maxH; W = H * ratio; }
-      const base = isoWorld(cell.center, y).addScaledVector(angle, detail ? 0.05 : 0);
-      const p0 = base.clone().addScaledVector(artRight, -W / 2);
-      const p1 = base.clone().addScaledVector(artRight, W / 2);
-      const p2 = p1.clone().addScaledVector(artUp, H);
-      const p3 = p0.clone().addScaledVector(artUp, H);
       const left = (graphic.col + 0.025) / graphic.cols, rightUV = (graphic.col + 0.975) / graphic.cols;
       const top = 1 - (graphic.row + 0.025) / graphic.rows, bottom = 1 - (graphic.row + 0.975) / graphic.rows;
-      vertices.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z,
-        p0.x, p0.y, p0.z, p2.x, p2.y, p2.z, p3.x, p3.y, p3.z);
+      let pBL, pBR, pTR, pTL;
+      if (cell.w > cell.h) {
+        let halfH = cell.w * 0.48, halfW = cell.h * 0.48;
+        if (halfW / halfH > ratio) halfW = halfH * ratio;
+        else halfH = halfW / ratio;
+        pBL = isoWorld([x + halfH, z + halfW], y);
+        pBR = isoWorld([x + halfH, z - halfW], y);
+        pTR = isoWorld([x - halfH, z - halfW], y);
+        pTL = isoWorld([x - halfH, z + halfW], y);
+      } else {
+        let halfW = cell.w * 0.48, halfH = cell.h * 0.48;
+        if (halfW / halfH > ratio) halfW = halfH * ratio;
+        else halfH = halfW / ratio;
+        pBL = isoWorld([x - halfW, z + halfH], y);
+        pBR = isoWorld([x + halfW, z + halfH], y);
+        pTR = isoWorld([x + halfW, z - halfH], y);
+        pTL = isoWorld([x - halfW, z - halfH], y);
+      }
+      vertices.push(pBL.x, pBL.y, pBL.z, pBR.x, pBR.y, pBR.z, pTR.x, pTR.y, pTR.z,
+        pBL.x, pBL.y, pBL.z, pTR.x, pTR.y, pTR.z, pTL.x, pTL.y, pTL.z);
       texCoords.push(left, bottom, rightUV, bottom, rightUV, top, left, bottom, rightUV, top, left, top);
     }
     for (const { image, readyAt, vertices, texCoords } of byFile.values()) {
