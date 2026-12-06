@@ -292,6 +292,15 @@ function buildFloorInterior(level, elevation, builder) {
     builder.railing([[486, 507], [584, 580], [664, 502]], elevation, 1.1, post, glass, rail, false);
     builder.railing([[358, 459], [399, 459], [399, 474], [358, 474]], elevation, 1.05, post, glass, rail, true);
     builder.railing([[461, 458], [474, 458], [474, 471], [461, 471]], elevation, 1.05, post, glass, rail, true);
+    for (let i = 13; i < c109VenueStructure.stairs.length; i++) {
+      if (i === 14 || i === 17 || i === 18) continue;
+      const [, fA, pA, fB, pB, w] = c109VenueStructure.stairs[i];
+      if (fA !== '2F' || fB !== '1F' || pA[0] > 515) continue;
+      const halfW = (w * gridPerMetre) / 2 + 0.38;
+      const xTop = pA[0], xBot = pB[0];
+      const y0 = pA[1] - halfW, y1 = pA[1] + halfW;
+      builder.railing([[xTop, y0], [xBot, y0], [xBot, y1], [xTop, y1]], elevation, 1.05, post, glass, rail, false);
+    }
     builder.railing([[878.5, 476], [878.5, 200]], elevation, 1.1, post, glass, rail, false);
     builder.railing([[756, 651], [756, 700]], elevation, 1.15, post, glass, rail, false);
     builder.railing([[783, 651], [783, 700]], elevation, 1.15, post, glass, rail, false);

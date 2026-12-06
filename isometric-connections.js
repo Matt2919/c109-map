@@ -124,9 +124,18 @@ function buildIsometricConnections(scene) {
     return model;
   }
 
-  const reference = c109VenueStructure.stairs.map(([kind, a, p, b, q, width, outside]) =>
+  const exteriorEastStairs = [
+    ['stairs', '2F', [488, 599], '1F', [488, 632], 5.2, true],
+    ['stairs', '2F', [539, 599], '1F', [539, 622], 4.8, true],
+    ['stairs', '2F', [585, 599], '1F', [571, 613], 4.8, true],
+    ['stairs', '2F', [662, 598], '1F', [644, 606], 4.8, true],
+    ['stairs', '2F', [645, 528], '1F', [632, 543], 4.6, true],
+  ];
+  const reference = [...c109VenueStructure.stairs, ...exteriorEastStairs].map(([kind, a, p, b, q, width, outside]) =>
     makeStair(kind, a, p, b, q, width, outside, ({
-      stairs: 'Venue stairs', escalator: 'Venue escalator', ramp: 'Venue ramp',
+      stairs: outside ? 'East Halls exterior stairs' : 'Venue stairs',
+      escalator: 'Venue escalator',
+      ramp: 'Venue ramp',
     })[kind])).filter(Boolean);
   const stairMarkers = markers.filter(({ entry }) => entry[0] !== 'elevator');
   for (const marker of stairMarkers) {

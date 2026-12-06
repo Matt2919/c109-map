@@ -398,7 +398,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       }
       for (const { mesh, floors: served, highIdx } of model.flights) {
         const opacity = outside ? 1 : strictlyBelow ? 0.55 :
-          served.includes(level) ? (active || model.kind === 'elevator' ? 0.86 : highIdx === index ? 1 : 0.42 * above + 0.22) :
+          served.includes(level) ? (active || model.kind === 'elevator' ? 0.86 : highIdx === index ? 1 : highIdx === index + 1 ? 0.85 : 0.42 * above + 0.22) :
           highIdx <= index ? 0.58 : 0;
         showAtOpacity(mesh, opacity);
         mesh.material.color.setHex(active ? 0xffda94 : 0xffffff);

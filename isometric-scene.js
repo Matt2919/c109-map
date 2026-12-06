@@ -25,25 +25,41 @@ function isoMeshBuilder() {
     triangle(a, b, c, paint, shade);
     triangle(a, c, d, paint, shade);
   }
-  function prism(points, low, high, paint, wallPaint = paint, end = high, cap = true) {
-    const ring = points.filter((point, i) => !i || point[0] !== points[i - 1][0] || point[1] !== points[i - 1][1]);
-    if (ring.length > 1 && ring[0][0] === ring.at(-1)[0] && ring[0][1] === ring.at(-1)[1]) ring.pop();
+  function prism(points, low, high, paint, wallPaint = paint, end = high, cap = true, holes = []) {
+    const clean = pts => {
+      const r = pts.filter((point, i) => !i || point[0] !== pts[i - 1][0] || point[1] !== pts[i - 1][1]);
+      if (r.length > 1 && r[0][0] === r.at(-1)[0] && r[0][1] === r.at(-1)[1]) r.pop();
+      return r;
+    };
+    const ring = clean(points);
     if (ring.length < 3) return;
+    const cleanHoles = holes.map(clean).filter(h => h.length >= 3);
     const top = ring.map((p, i) => isoWorld(p, i === 1 || i === 2 ? end : high));
     const base = ring.map((p, i) => isoWorld(p, low + (i === 1 || i === 2 ? end - high : 0)));
-    const faces = T.ShapeUtils.triangulateShape(ring.map(([x, y]) => new T.Vector2(x, y)), []);
+    const holeTops = cleanHoles.map(h => h.map(p => isoWorld(p, high)));
+    const holeBases = cleanHoles.map(h => h.map(p => isoWorld(p, low)));
+    const allTop = [...top, ...holeTops.flat()], allBase = [...base, ...holeBases.flat()];
+    const faces = T.ShapeUtils.triangulateShape(
+      ring.map(([x, y]) => new T.Vector2(x, y)),
+      cleanHoles.map(h => h.map(([x, y]) => new T.Vector2(x, y))),
+    );
     for (const [a, b, c] of faces) {
-      if (cap) triangle(top[a], top[b], top[c], paint);
-      if (low !== high) triangle(base[a], base[b], base[c], wallPaint, 0.64);
+      if (cap) triangle(allTop[a], allTop[b], allTop[c], paint);
+      if (low !== high) triangle(allBase[a], allBase[b], allBase[c], wallPaint, 0.64);
     }
     if (low === high) return;
-    const clockwise = T.ShapeUtils.isClockWise(ring.map(([x, y]) => new T.Vector2(x, y)));
-    for (let i = 0; i < ring.length; i++) {
-      const j = (i + 1) % ring.length;
-      const dx = ring[j][0] - ring[i][0], dy = ring[j][1] - ring[i][1];
-      const light = (clockwise ? -1 : 1) * (0.55 * dx + 0.83 * dy) / Math.hypot(dx, dy);
-      quad(base[i], base[j], top[j], top[i], wallPaint, 0.78 + light * 0.16);
-    }
+    const emitWalls = (r, rTop, rBase, invert = false) => {
+      const cw = T.ShapeUtils.isClockWise(r.map(([x, y]) => new T.Vector2(x, y)));
+      const sign = (cw ? -1 : 1) * (invert ? -1 : 1);
+      for (let i = 0; i < r.length; i++) {
+        const j = (i + 1) % r.length;
+        const dx = r[j][0] - r[i][0], dy = r[j][1] - r[i][1];
+        const light = sign * (0.55 * dx + 0.83 * dy) / (Math.hypot(dx, dy) || 1);
+        quad(rBase[i], rBase[j], rTop[j], rTop[i], wallPaint, 0.78 + light * 0.16);
+      }
+    };
+    emitWalls(ring, top, base, false);
+    cleanHoles.forEach((h, idx) => emitWalls(h, holeTops[idx], holeBases[idx], true));
   }
   function strip(points, width, height, paint, thickness = 0.07) {
     for (let i = 1; i < points.length; i++) {
@@ -441,12 +457,31 @@ function buildIsometricVenue() {
     let order = 0;
     // Registered slabs anchor 2F to the drawn venue. Named rooms remain the selectable wayfinding layer.
     if (level === '2F') {
+      const insideSlab = ([px, py], P) => {
+        let c = false;
+        for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+          const [xi, yi] = P[i], [xj, yj] = P[j];
+          if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) c = !c;
+        }
+        return c;
+      };
       for (const [n, points] of c109VenueStructure.slabs) if (n === 2) {
         const ys = points.map(p => p[1]), xs = points.map(p => p[0]);
-        const maxY = Math.max(...ys), minY = Math.min(...ys), minX = Math.min(...xs);
+        const maxY = Math.max(...ys), minY = Math.min(...ys), minX = Math.min(...xs), maxX = Math.max(...xs);
         const plaza = minY >= 650 || (minX >= 820 && maxY <= 506) || (maxY > 565 && minX >= 710);
+        const holes = [];
+        if (minX < 200 && maxX > 500) {
+          for (const [, fA, pA, fB, pB, w] of c109VenueStructure.stairs) {
+            if (fA !== '2F' || fB !== '1F' || pA[0] > 515) continue;
+            const halfW = (w * gridPerMetre) / 2 + 0.35;
+            const x0 = Math.min(pA[0], pB[0]) - 0.2, x1 = Math.max(pA[0], pB[0]) + 0.2;
+            const y0 = Math.min(pA[1], pB[1]) - halfW, y1 = Math.max(pA[1], pB[1]) + halfW;
+            const rect = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+            if (rect.every(pt => insideSlab(pt, points))) holes.push(rect);
+          }
+        }
         const top = elevation + (plaza ? 0.01 : 0) + order++ * 0.001;
-        builder.prism(points, top - 0.85, top, plaza ? '#c9bc9a' : '#7894c4', plaza ? '#7d7055' : '#496290');
+        builder.prism(points, top - 0.85, top, plaza ? '#c9bc9a' : '#7894c4', plaza ? '#7d7055' : '#496290', undefined, true, holes);
         floor.frame.push(...points.map(p => isoWorld(p, elevation)));
       }
       for (const [layer, , points] of venueSite.walks) {
