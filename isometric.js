@@ -146,8 +146,8 @@ const rectangle = ([x, y, w, h]) => [
   [x, y + h],
 ];
 const unitRectangle = rectangle([0, 0, 1, 1]);
-// These catalog strips are replaced by individual East 7 Row A booth cells.
-const eastRowAStrips = new Set(['20,20,480,10', '0,420,10,330', '420,460,10,160']);
+// Only the diagonal-wall A01–A18 strip is clamped inward; south and east strips match the flat plan.
+const eastRowAStrips = new Set(['420,460,10,160']);
 function eastRowACell(space, planW = 540, planH = 780) {
   const match = /^A(\d{2})(a|b|ab)?$/i.exec(space);
   if (!match) return null;
@@ -986,14 +986,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       if (key === 'w12') {
         const z = zone || ((py - y) < 389.6 ? 'top' : 'bot');
         const sx = px - x, sy = py - y;
-        if (z === 'top') {
-          const gy = 256.5 + Math.max(0, Math.min(1, (sy - 10) / 379.6)) * 53.0;
-          if (sx < 500) return [684.0 + Math.max(0, Math.min(1, sx / 460)) * 86.5, gy];
-          return [776.5 + Math.max(0, Math.min(1, (sx - 540) / 450)) * 91.5, gy];
-        }
-        const gy = 314.0 + Math.max(0, Math.min(1, (sy - 389.6) / 380.4)) * 88.5;
-        if (sx < 500) return [669.5 + Math.max(0, Math.min(1, sx / 230)) * 51.5, gy];
-        return [820.5 + Math.max(0, Math.min(1, (sx - 640) / 350)) * 48.0, gy];
+        const gy = z === 'top'
+          ? 256.5 + Math.max(0, Math.min(1, (sy - 10) / 379.6)) * 53.0
+          : 314.0 + Math.max(0, Math.min(1, (sy - 389.6) / 380.4)) * 88.5;
+        if (sx < 500) return [682.5 + sx * 0.178, gy];
+        return [870.0 - (990 - sx) * 0.145, gy];
       }
       let u = (px - x) / w, v = (py - y) / h;
       if (hallInfo.turn === 1) [u, v] = [v, 1 - u];
@@ -1023,24 +1020,21 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     aisles = [...svg.querySelectorAll('.isle-label')].map(element => ({
       text: element.textContent.trim(),
       point: isoWorld(place(+element.getAttribute('x'), +element.getAttribute('y')), 0.38),
-    })).filter(({ text }) => key !== 'e7' || text !== 'A');
-    if (key === 'e7') {
-      for (const [gx, gy] of [[96, 616], [153, 526], [68, 534]]) {
-        aisles.push({ text: 'A', point: isoWorld([gx, gy], 0.38) });
-      }
-    }
+    }));
     cells = rows.flatMap(row => {
       if (!row.px && !area?.cells?.[row.s]) return [];
       const [cx, cy, cw, ch] = area?.cells?.[row.s] || [row.px[0] - 3, row.px[1] - 2, 6, 4];
       const base = { x: cx, y: cy, w: cw, h: ch, s: row.s, key: row.key, preview: row.all.cutPreview };
-      const edge = key === 'e7' && eastRowACell(row.s, w, h);
-      if (edge && /^A(0[1-9]|1[0-8])/i.test(row.s)) {
-        const gy = 621.0 - (edge.y + edge.h / 2) * 0.156;
-        const xWall = 88.8 - 79.5 * ((gy - 495.6) / (623.9 - 495.6));
-        const center = [xWall + 4.2, gy];
-        return { ...base, ...edge, center, point: isoWorld(center, 0.55), w: 2.4, h: Math.max(1.1, edge.h * 0.156) };
+      const cell = projectCell(alignWestFront(base, x, y, w, h, key));
+      if (key === 'e7' && /^A(0[1-9]|1[0-8])/i.test(row.s)) {
+        const xWall = 88.8 - 79.5 * ((cell.center[1] - 495.6) / (623.9 - 495.6));
+        const minX = xWall + cell.w / 2 + 2.5;
+        if (cell.center[0] < minX) {
+          cell.center = [minX, cell.center[1]];
+          cell.point = isoWorld(cell.center, 0.55);
+        }
       }
-      return projectCell(edge ? { ...base, ...edge } : alignWestFront(base, x, y, w, h, key));
+      return cell;
     });
     cellBySpace = new Map(cells.map(cell => [cell.s, cell]));
     if (boothMesh) {
