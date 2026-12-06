@@ -155,8 +155,22 @@ function buildGroundHallInterior(wing, groundPolys, interior) {
   const { key } = wing;
   const wallCap = wing.closed ? '#99acc8' : '#cadbf0';
   const wallSide = wing.closed ? '#4c5f87' : '#5a73a6';
+  const ptSegDist = (p, a, b) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], len2 = dx * dx + dy * dy;
+    if (!len2) return Math.hypot(p[0] - a[0], p[1] - a[1]);
+    const u = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2));
+    return Math.hypot(p[0] - (a[0] + dx * u), p[1] - (a[1] + dy * u));
+  };
+  const insideAny = (pt) => groundPolys.some(([, , , P]) => {
+    let c = false;
+    for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+      const [xi, yi] = P[i], [xj, yj] = P[j];
+      if (yi > pt[1] !== yj > pt[1] && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  });
   for (const [id, , , points] of groundPolys) {
-    const gaps = [];
+    const gaps = key === 'w12' ? [{ pt: [773.6, 280], halfWidth: 14 }] : [];
     for (const [doorHall, center, w, h, exteriorDoor] of c109VenueGeometry.doors) {
       if (doorHall !== id) continue;
       const nearest = points.map((a, i) => {
@@ -171,7 +185,38 @@ function buildGroundHallInterior(wing, groundPolys, interior) {
       isoDoorFrame(interior, center, nearest[1], nearest[2], w, 0.16, Math.min(3.4, h || 3.1),
         exteriorDoor ? '#d9e7fa' : '#9ee8dc', exteriorDoor ? '#9ab6e0' : '#65d9c6');
     }
-    interior.wallRing(points, 0.16, 2.75, 0.72, wallCap, wallSide, gaps);
+    const others = groundPolys.filter(([oid]) => oid !== id).map(([, , , P]) => P);
+    for (let i = 0; i < points.length; i++) {
+      const a = points[i], b = points[(i + 1) % points.length];
+      if (key !== 'w12' && others.length) {
+        const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        const shared = others.some(P => P.some((p, k) => ptSegDist(mid, p, P[(k + 1) % P.length]) < 3.0));
+        if (shared) continue;
+      }
+      const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+      if (len < 0.4) continue;
+      const cuts = [];
+      for (const gap of gaps) {
+        const u = ((gap.pt[0] - a[0]) * dx + (gap.pt[1] - a[1]) * dy) / (len * len);
+        if (u < -0.02 || u > 1.02) continue;
+        if (ptSegDist(gap.pt, a, b) > 5.2) continue;
+        const half = (gap.halfWidth || 2.5) / len;
+        cuts.push([Math.max(0, u - half), Math.min(1, u + half)]);
+      }
+      cuts.sort((p, q) => p[0] - q[0]);
+      const merged = [];
+      for (const c of cuts) {
+        if (merged.length && c[0] <= merged.at(-1)[1]) merged.at(-1)[1] = Math.max(merged.at(-1)[1], c[1]);
+        else merged.push([...c]);
+      }
+      let cursor = 0;
+      const emit = (t0, t1) => {
+        if ((t1 - t0) * len < 0.4) return;
+        interior.wallSegment([a[0] + dx * t0, a[1] + dy * t0], [a[0] + dx * t1, a[1] + dy * t1], 0.16, 2.75, 0.72, wallCap, wallSide);
+      };
+      for (const [t0, t1] of merged) { emit(cursor, t0); cursor = t1; }
+      emit(cursor, 1);
+    }
   }
   const detail = c109VenueGeometry.interiors[key];
   if (!detail) return;
@@ -183,16 +228,17 @@ function buildGroundHallInterior(wing, groundPolys, interior) {
   };
   for (const [px, py, wall] of detail.pillars) {
     const [rx, ry] = remap([px, py]);
-    const baseR = wall ? 0.45 : 0.65;
-    const colR = wall ? 0.32 : 0.45;
-    interior.box(rx, ry, baseR * 2, baseR * 2, 0.18, 0.55, '#a4b7d6', '#6b82ae');
-    interior.box(rx, ry, colR * 2, colR * 2, 0.55, wall ? 1.85 : 2.75, '#cad9ef', '#869ec7');
+    if (!insideAny([rx, ry])) continue;
+    const baseR = wall ? 0.42 : 0.34;
+    const colR = wall ? 0.30 : 0.25;
+    interior.box(rx, ry, baseR * 2, baseR * 2, 0.18, 0.42, '#a4b7d6', '#6b82ae');
+    interior.box(rx, ry, colR * 2, colR * 2, 0.42, wall ? 2.1 : 1.6, '#cad9ef', '#869ec7');
   }
   for (const points of detail.openings) {
     interior.strip(points.map(remap), 1.0, 0.24, '#7be3d2', 0.04);
   }
   for (const points of detail.structures) {
-    interior.prism(points.map(remap), 0.18, 2.35, '#9cb0ce', '#667ca6');
+    interior.prism(points.map(remap), 0.16, 0.24, '#8b9cb8', '#667ca6');
   }
 }
 

@@ -400,6 +400,9 @@ function buildIsometricVenue() {
     shell.add(roofMesh);
     wingShells.set(key, roofMesh);
     const [x, y, width, depth] = rect;
+    if (key === 'e123') {
+      interior.prism([[229.3, 343], [519.1, 343], [519.4, 458.5], [229.3, 458.5]], -0.25, 0.16, '#3c55a4', '#263b7b');
+    }
     if (wing.atrium) {
       interior.prism(wing.atrium.map(([u, v]) => [x + u * width, y + v * depth]), -0.22, 0.095, '#7f9db4');
     }

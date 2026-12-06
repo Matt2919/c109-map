@@ -959,9 +959,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   }
   function alignWestFront(cell, x, y, w, h, key) {
     if (key !== 'w12' || cell.y < y + h - 20) return cell;
-    const left = cell.x < x + w / 2;
-    const start = left ? 0 : 0.625, source = left ? 0 : 0.5, squeeze = left ? 0.5 : 0.75;
-    return { ...cell, x: x + w * start + (cell.x - x - w * source) * squeeze, w: cell.w * squeeze };
+    if (cell.x < x + w / 2) {
+      const squeeze = 230 / 440;
+      return { ...cell, x: x + (cell.x - x) * squeeze, w: cell.w * squeeze };
+    }
+    const squeeze = 350 / 450;
+    return { ...cell, x: x + 640 + (cell.x - x - 540) * squeeze, w: cell.w * squeeze };
   }
   function applyHall(id, geometry, area, rows) {
     const key = id.split('-')[1];
@@ -969,29 +972,44 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const svg = new DOMParser().parseFromString(geometry.svg, 'image/svg+xml');
     const [x, y, w, h] = svg.documentElement.getAttribute('viewBox').trim().split(/\s+/).map(Number);
     const [left, top, venueWidth, venueDepth] = hallInfo.rect;
-    function place(px, py) {
+    function place(px, py, zone) {
+      if (key === 'e123') {
+        return [232.5 + ((px - x) / w) * 283.5, 346.5 + ((py - y - 10) / (h - 20)) * 108.0];
+      }
+      if (key === 's12') {
+        return [796.0 + ((py - y) / h) * 65.0, 47.0 + (1 - (px - x) / w) * 148.5];
+      }
+      if (key === 'e7') {
+        const v = 1 - (py - y) / h;
+        const gy = 499.0 + v * 121.0;
+        const xWall = 88.8 - 79.5 * ((gy - 495.6) / (623.9 - 495.6));
+        const xLeft = xWall + 3.0, xRight = 157.2;
+        const svgMaxX = w * (0.99 - 0.34 * Math.max(0, (py - y) / h - 0.54) / 0.46);
+        const tFromEast = Math.max(0, Math.min(1, (px - x) / svgMaxX));
+        return [xRight - tFromEast * (xRight - xLeft), gy];
+      }
+      if (key === 'w12') {
+        const z = zone || ((py - y) < 389.6 ? 'top' : 'bot');
+        const sx = px - x, sy = py - y;
+        if (z === 'top') {
+          const gy = 256.5 + Math.max(0, Math.min(1, (sy - 10) / 379.6)) * 53.0;
+          if (sx < 500) return [684.0 + Math.max(0, Math.min(1, sx / 460)) * 86.5, gy];
+          return [776.5 + Math.max(0, Math.min(1, (sx - 540) / 450)) * 91.5, gy];
+        }
+        const gy = 314.0 + Math.max(0, Math.min(1, (sy - 389.6) / 380.4)) * 88.5;
+        if (sx < 500) return [669.5 + Math.max(0, Math.min(1, sx / 230)) * 51.5, gy];
+        return [820.5 + Math.max(0, Math.min(1, (sx - 640) / 350)) * 48.0, gy];
+      }
       let u = (px - x) / w, v = (py - y) / h;
       if (hallInfo.turn === 1) [u, v] = [v, 1 - u];
       else if (hallInfo.turn === 2) [u, v] = [1 - u, 1 - v];
-      if (key === 'e7') {
-        const gy = 499 + v * 121;
-        const xMin = 89.5 - 78.5 * Math.max(0, (gy - 496) / 127) + 2.5;
-        const rowMaxU = v < 0.46 ? 1 : 0.35 + 0.65 * ((1 - v) / 0.54);
-        const relU = Math.max(0, Math.min(1, (u - (1 - rowMaxU)) / Math.max(0.2, rowMaxU)));
-        return [xMin + relU * (158 - xMin), gy];
-      }
-      if (key === 'w12') {
-        const gy = 249 + v * 153;
-        if (gy < 311) return [684 + u * 184, gy];
-        if (u < 0.5) return [669 + (u / 0.5) * 53, gy];
-        return [820 + ((u - 0.5) / 0.5) * 48, gy];
-      }
       return [left + u * venueWidth, top + v * venueDepth];
     }
     function projectCell(cell) {
-      const a = place(cell.x, cell.y), b = place(cell.x + cell.w, cell.y + cell.h);
+      const zone = key === 'w12' ? ((cell.y + cell.h / 2 - y) < 389.6 ? 'top' : 'bot') : null;
+      const a = place(cell.x, cell.y, zone), b = place(cell.x + cell.w, cell.y + cell.h, zone);
       const center = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-      return { ...cell, center, point: isoWorld(center, 0.55), w: Math.abs(b[0] - a[0]), h: Math.abs(b[1] - a[1]) };
+      return { ...cell, center, point: isoWorld(center, 0.55), w: Math.max(0.4, Math.abs(b[0] - a[0])), h: Math.max(0.4, Math.abs(b[1] - a[1])) };
     }
     if (houseTables) {
       booths.remove(houseTables);
