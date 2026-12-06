@@ -105,7 +105,7 @@ const venueLevels = {
     rooms: [
       venueWalk([[178, 457], [521, 457], [521, 507], [178, 507]], 'East Galleria'),
       venueWalk([[488, 480], [582, 532], [634, 501], [666, 501], [644, 526], [584, 582], [563, 560], [486, 507]], 'North Concourse'),
-      venueRoom(647, 411, 133, 49, 'Entrance Hall', 'walk'),
+      venueRoom(604, 447, 134, 61, 'Entrance Hall', 'walk'),
       // the deck in front of and under the Conference Tower, over the Central Terminal; its south part follows the
       // edge of the deck walkways in OpenStreetMap
       { points: [[745, 459], [780, 459], [780, 424], [819, 424], [819, 503], [856, 502], [855, 508], [861, 514], [867, 514], [867, 547], [865, 550], [859, 552],

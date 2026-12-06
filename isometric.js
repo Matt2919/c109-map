@@ -103,20 +103,6 @@ const floorConnections = [
     [156, 490],
   ],
   [
-    [506, 474],
-    [551, 472],
-    [587, 452],
-    [622, 418],
-    [647, 380],
-    [654, 340],
-    [682, 344],
-    [675, 397],
-    [660, 437],
-    [623, 471],
-    [571, 513],
-    [535, 514],
-  ],
-  [
     [643, 414],
     [687, 420],
     [709, 420],
@@ -146,8 +132,8 @@ const rectangle = ([x, y, w, h]) => [
   [x, y + h],
 ];
 const unitRectangle = rectangle([0, 0, 1, 1]);
-// Only the diagonal-wall A01–A18 strip is clamped inward; south and east strips match the flat plan.
-const eastRowAStrips = new Set(['420,460,10,160']);
+// Keep all East 7 Row A table strips matching the flat plan.
+const eastRowAStrips = new Set();
 function eastRowACell(space, planW = 540, planH = 780) {
   const match = /^A(\d{2})(a|b|ab)?$/i.exec(space);
   if (!match) return null;
@@ -255,6 +241,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   const mapRight = new T.Vector3(1, 0, -0.83);
   const mapUp = new T.Vector3(-0.24, 4.6 / (5 * gridPerMetre), -0.49);
   const angle = new T.Vector3().crossVectors(mapRight, mapUp).normalize();
+  const artRight = new T.Vector3(0.49, 0, -0.24);
+  artRight.divideScalar(artRight.dot(mapRight));
+  const artUp = new T.Vector3(-0.83 * 0.36, 1.0, -0.36);
+  artUp.divideScalar(artUp.dot(mapUp));
   const right = mapRight.clone().normalize();
   const up = new T.Vector3().crossVectors(angle, right);
   const horizontalScale = mapRight.length();
@@ -560,9 +550,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       [[770, 934], [643, 940], [548, 919], [537, 690], [490, 644], [44, 652], [-48, 718], [-130, 750]],
     ],
     '2F': [
-      [[756, 495], [756, 460], [740, 440], [664, 440], [600, 458], [520, 482], [311, 482], [185, 482]],
-      [[745, 440], [735, 420], [752, 395], [755, 345]],
-      [[756, 462], [820, 450], [855, 400], [875, 318], [868, 220], [825, 205]],
+      [[756, 495], [756, 458], [712, 468], [645, 502], [579, 542], [497, 491], [350, 483], [185, 483]],
+      [[738, 445], [735, 420], [752, 395], [755, 345]],
+      [[756, 462], [835, 468], [874, 468], [874, 210], [825, 208]],
     ],
     '1F': [
       [[163, 484], [240, 484], [380, 484], [520, 484], [600, 465], [665, 440], [748, 390], [748, 355]],
@@ -866,9 +856,14 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }
     // Hover tooltip
     if (hoverPos && (hoveredChip || hoveredRoom)) {
-      const tip = hoveredChip
-        ? `${venueFacilityTypes[hoveredChip.entry[0]][0]} · ${hoveredChip.entry[3].split(' · ').slice(0, 2).join(' · ')}`
-        : `${hoveredRoom.label} · Click for info`;
+      let tip;
+      if (hoveredChip) {
+        const baseTip = `${venueFacilityTypes[hoveredChip.entry[0]][0]} · ${hoveredChip.entry[3].split(' · ').slice(0, 2).join(' · ')}`;
+        const dests = hoveredChip.model ? [...hoveredChip.model.stops.keys()].filter(f => f !== level) : [];
+        tip = dests.length === 1 && hoveredChip.model.kind !== 'elevator' ? `${baseTip} · Click for ${dests[0]}` : baseTip;
+      } else {
+        tip = `${hoveredRoom.label} · Click for info`;
+      }
       ink.save();
       ink.font = '600 11px system-ui, sans-serif';
       const tw = Math.min(260, ink.measureText(tip).width + 16);
@@ -981,7 +976,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         return [796.0 + ((py - y) / h) * 65.0, 47.0 + (1 - (px - x) / w) * 148.5];
       }
       if (key === 'e7') {
-        return [157.5 - (px - x) * 0.228, 621.0 - (py - y) * 0.156];
+        return [158.0 - (px - x) * 0.205, 622.0 - (py - y) * 0.145];
       }
       if (key === 'w12') {
         const z = zone || ((py - y) < 389.6 ? 'top' : 'bot');
@@ -1025,16 +1020,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       if (!row.px && !area?.cells?.[row.s]) return [];
       const [cx, cy, cw, ch] = area?.cells?.[row.s] || [row.px[0] - 3, row.px[1] - 2, 6, 4];
       const base = { x: cx, y: cy, w: cw, h: ch, s: row.s, key: row.key, preview: row.all.cutPreview };
-      const cell = projectCell(alignWestFront(base, x, y, w, h, key));
-      if (key === 'e7' && /^A(0[1-9]|1[0-8])/i.test(row.s)) {
-        const xWall = 88.8 - 79.5 * ((cell.center[1] - 495.6) / (623.9 - 495.6));
-        const minX = xWall + cell.w / 2 + 2.5;
-        if (cell.center[0] < minX) {
-          cell.center = [minX, cell.center[1]];
-          cell.point = isoWorld(cell.center, 0.55);
-        }
-      }
-      return cell;
+      return projectCell(alignWestFront(base, x, y, w, h, key));
     });
     cellBySpace = new Map(cells.map(cell => [cell.s, cell]));
     if (boothMesh) {
@@ -1158,17 +1144,24 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     function appendArt(cell, graphic, { texture: image, readyAt }, detail) {
       if (!byFile.has(graphic.file)) byFile.set(graphic.file, { image, readyAt: detail ? readyAt : -Infinity, vertices: [], texCoords: [] });
       const { vertices, texCoords } = byFile.get(graphic.file);
-      const y = (cell.s === selected ? 0.59 : 0.47) + (detail ? 0.018 : 0);
-      let dx = cell.w * 0.5, dz = cell.h * 0.5;
-      const [x, z] = cell.center;
+      const y = cell.s === selected ? 0.56 : 0.45;
       const ratio = (image.image.width / graphic.cols) / (image.image.height / graphic.rows);
-      if (dx / dz > ratio) dx = dz * ratio;
-      else dz = dx / ratio;
+      const spanX = cell.w * Math.abs(mapRight.x) + cell.h * Math.abs(mapRight.z);
+      const boost = cell.s === selected ? 1.18 : 1;
+      let W = Math.min(spanX * 0.84, Math.max(cell.w, cell.h) * 0.96) * boost;
+      let H = W / ratio;
+      const maxH = Math.max(2.6, Math.max(cell.w, cell.h) * 1.45) * boost;
+      if (H > maxH) { H = maxH; W = H * ratio; }
+      const base = isoWorld(cell.center, y).addScaledVector(angle, detail ? 0.05 : 0);
+      const p0 = base.clone().addScaledVector(artRight, -W / 2);
+      const p1 = base.clone().addScaledVector(artRight, W / 2);
+      const p2 = p1.clone().addScaledVector(artUp, H);
+      const p3 = p0.clone().addScaledVector(artUp, H);
       const left = (graphic.col + 0.025) / graphic.cols, rightUV = (graphic.col + 0.975) / graphic.cols;
       const top = 1 - (graphic.row + 0.025) / graphic.rows, bottom = 1 - (graphic.row + 0.975) / graphic.rows;
-      vertices.push(...isoWorld([x - dx, z + dz], y), ...isoWorld([x + dx, z + dz], y), ...isoWorld([x + dx, z - dz], y),
-        ...isoWorld([x - dx, z + dz], y), ...isoWorld([x + dx, z - dz], y), ...isoWorld([x - dx, z - dz], y));
-      texCoords.push(left, top, rightUV, top, rightUV, bottom, left, top, rightUV, bottom, left, bottom);
+      vertices.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z,
+        p0.x, p0.y, p0.z, p2.x, p2.y, p2.z, p3.x, p3.y, p3.z);
+      texCoords.push(left, bottom, rightUV, bottom, rightUV, top, left, bottom, rightUV, top, left, top);
     }
     for (const { image, readyAt, vertices, texCoords } of byFile.values()) {
       const geometry = new T.BufferGeometry();
@@ -1322,7 +1315,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   function followFacilityFloor(next) {
     const model = facilityConnections.find(choice => choice.stops.has(next));
     setFloor(next);
-    if (model) focusConnection(model, true);
+    if (model) focusConnection(model, false);
   }
   function resetView() {
     focusFacility(null, false);
@@ -1361,6 +1354,17 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   function tap(x, y) {
     const facility = overlayHits.find(({ hit: [a, b, w, h] }) => x >= a && x <= a + w && y >= b && y <= b + h);
     if (facility) {
+      const models = world.connections.byFacility.get(facility.entry);
+      if (models?.length) {
+        const dests = [...new Set(models.flatMap(m => [...m.stops.keys()]))].filter(f => f !== level);
+        if (dests.length === 1) {
+          const dest = dests[0];
+          const targetModel = models.find(m => m.stops.has(dest));
+          setFloor(dest);
+          if (targetModel) focusConnection(targetModel, false);
+          return;
+        }
+      }
       focusFacility(facility.index, false);
       return;
     }
@@ -1373,6 +1377,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       }
     }
     if (connection) {
+      const dests = [...connection.stops.keys()].filter(f => f !== level);
+      const dest = level === 'OUT' && dests.includes('2F') ? '2F' : dests.length === 1 ? dests[0] : null;
+      if (dest) {
+        setFloor(dest);
+        focusConnection(connection, false);
+        return;
+      }
       focusConnection(connection, false);
       return;
     }

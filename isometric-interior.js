@@ -275,13 +275,6 @@ function buildFloorInterior(level, elevation, builder) {
       builder.box(x - 5.5, 558, 0.45, 0.45, elevation + 0.28, elevation + 2.7, '#b5c7e0', '#7c92ba');
       builder.box(x + 5.5, 558, 0.45, 0.45, elevation + 0.28, elevation + 2.7, '#b5c7e0', '#7c92ba');
     }
-    // Moving Walkways from site.js indoor['1F'].paths
-    for (const [, name, points] of venueSite.indoor?.['1F']?.paths || []) {
-      if (name !== 'Moving Walkway' || points.length < 2) continue;
-      builder.strip(points, 2.6, elevation + 0.12, '#4a608a', 0.12);
-      builder.strip(points, 3.2, elevation + 0.06, '#9cb5d8', 0.08);
-      builder.railing(points, elevation + 0.08, 0.95, post, glass, rail);
-    }
     // Red Ball & Green Ball meeting sculptures
     builder.cylinder(500, 474, 2.2, elevation, elevation + 0.7, '#b5c4dc', '#7488ae');
     builder.cylinder(500, 474, 1.7, elevation + 0.7, elevation + 3.2, '#e04f4f', '#b53434');
@@ -291,24 +284,32 @@ function buildFloorInterior(level, elevation, builder) {
   }
 
   if (level === '2F') {
-    // Glass balustrades along exposed outer edges of 2F plazas, concourses, and Yagura Bridge
+    // Glass balustrades along exposed outer edges of 2F plazas, concourses, Connecting Bridge, and Yagura Bridge
     builder.railing([[716, 528], [716, 602], [818, 602], [818, 551], [867, 551], [867, 447], [819, 447]], elevation, 1.15, post, glass, rail, false);
     builder.railing([[186, 458], [518, 458]], elevation, 1.1, post, glass, rail, false);
     builder.railing([[186, 506], [518, 506]], elevation, 1.1, post, glass, rail, false);
+    builder.railing([[490, 478], [580, 532], [648, 502]], elevation, 1.1, post, glass, rail, false);
+    builder.railing([[486, 507], [584, 580], [664, 502]], elevation, 1.1, post, glass, rail, false);
+    builder.railing([[358, 459], [399, 459], [399, 474], [358, 474]], elevation, 1.05, post, glass, rail, true);
+    builder.railing([[461, 458], [474, 458], [474, 471], [461, 471]], elevation, 1.05, post, glass, rail, true);
     builder.railing([[878.5, 476], [878.5, 200]], elevation, 1.1, post, glass, rail, false);
     builder.railing([[756, 651], [756, 700]], elevation, 1.15, post, glass, rail, false);
     builder.railing([[783, 651], [783, 700]], elevation, 1.15, post, glass, rail, false);
-    // Main Gate entrance gantry [756, 460]
-    builder.box(745, 460, 1.6, 1.8, elevation, elevation + 4.3, '#dce8f8', '#6882b3');
-    builder.box(767, 460, 1.6, 1.8, elevation, elevation + 4.3, '#dce8f8', '#6882b3');
-    builder.wallSegment([745, 460], [767, 460], elevation + 3.5, elevation + 4.6, 2.2, '#e9f2fc', '#2a437c');
-    for (let x = 748.5; x <= 763.5; x += 3.7) {
-      builder.box(x, 460, 0.35, 1.8, elevation, elevation + 1.05, '#c8d9ee', '#6e84ad');
+    // Moving Walkways on the 2F Connecting Bridge (two parallel lanes from site.js)
+    for (const lane of [[[501, 500], [573, 544]], [[507, 491], [579, 535]]]) {
+      builder.strip(lane, 3.4, elevation + 0.14, '#9cb5d8', 0.12);
+      builder.strip(lane, 2.4, elevation + 0.19, '#3a4f78', 0.08);
+      builder.railing(lane, elevation + 0.10, 0.95, post, glass, rail);
     }
-    // Entrance Hall cutaway walls + info desk
-    builder.wallRing(isoRect([647, 411, 133, 49]), elevation, elevation + 2.8, 0.65, wallTop, wallSide, [
-      { pt: [756, 460], halfWidth: 11 }, { pt: [647, 436], halfWidth: 10 }, { pt: [712, 411], halfWidth: 12 },
-    ]);
+    // Main Gate entrance gantry [756, 458] & open glazed facade flanks
+    builder.box(745, 458, 1.6, 1.8, elevation, elevation + 4.3, '#dce8f8', '#6882b3');
+    builder.box(767, 458, 1.6, 1.8, elevation, elevation + 4.3, '#dce8f8', '#6882b3');
+    builder.wallSegment([745, 458], [767, 458], elevation + 3.5, elevation + 4.6, 2.2, '#e9f2fc', '#2a437c');
+    builder.wallSegment([718, 458], [737, 458], elevation, elevation + 2.8, 0.55, wallTop, glass);
+    builder.wallSegment([800, 458], [820, 458], elevation, elevation + 2.8, 0.55, wallTop, glass);
+    for (let x = 748.5; x <= 763.5; x += 3.7) {
+      builder.box(x, 458, 0.35, 1.8, elevation, elevation + 1.05, '#c8d9ee', '#6e84ad');
+    }
     // Event Plaza big LED screen wall + W-S reception canopy
     builder.wallSegment([822, 450], [838, 450], elevation, elevation + 5.8, 1.1, '#cbd9ef', '#1d2a4d');
     builder.box(800, 485, 11, 6, elevation + 2.6, elevation + 3.1, '#f2e3c2', '#c0641d');

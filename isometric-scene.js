@@ -442,8 +442,11 @@ function buildIsometricVenue() {
     // Registered slabs anchor 2F to the drawn venue. Named rooms remain the selectable wayfinding layer.
     if (level === '2F') {
       for (const [n, points] of c109VenueStructure.slabs) if (n === 2) {
-        const top = elevation - 0.17 + order++ * 0.001;
-        builder.prism(points, top - 0.8, top, '#6681b3');
+        const ys = points.map(p => p[1]), xs = points.map(p => p[0]);
+        const maxY = Math.max(...ys), minY = Math.min(...ys), minX = Math.min(...xs);
+        const plaza = minY >= 650 || (minX >= 820 && maxY <= 506) || (maxY > 565 && minX >= 710);
+        const top = elevation + (plaza ? 0.01 : 0) + order++ * 0.001;
+        builder.prism(points, top - 0.85, top, plaza ? '#c9bc9a' : '#7894c4', plaza ? '#7d7055' : '#496290');
         floor.frame.push(...points.map(p => isoWorld(p, elevation)));
       }
       for (const [layer, , points] of venueSite.walks) {
@@ -463,8 +466,10 @@ function buildIsometricVenue() {
     }
     for (const { points, label, kind } of venueLevels[level].rooms) {
       const top = elevation + order++ * 0.003;
-      const paint = ({ walk: '#7898bb', hall: '#577aaa', room: '#6d86b4', court: '#839ac2', outdoor: '#829cad', plaza: '#839ac2' })[kind] || '#7890b6';
-      builder.prism(points, elevation - 0.92, top, paint);
+      if (level !== '2F' || label === 'South Parking') {
+        const paint = ({ walk: '#7898bb', hall: '#577aaa', room: '#6d86b4', court: '#839ac2', outdoor: '#829cad', plaza: '#839ac2' })[kind] || '#7890b6';
+        builder.prism(points, elevation - 0.92, top, paint);
+      }
       floor.frame.push(...points.map(p => isoWorld(p, elevation)));
       if (label) floor.labels.push({ text: label, point: isoWorld(isoCenter(points), top + 0.3) });
     }
