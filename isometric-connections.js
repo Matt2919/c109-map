@@ -13,7 +13,10 @@ function buildIsometricConnections(scene) {
   function makeModel(kind, points, title, outdoor = false) {
     const group = new T.Group();
     const stops = new Map(points);
-    const model = { kind, title, group, stops, entries: new Map(), landings: new Map(), flights: [], outdoor };
+    const idxs = [...stops.keys()].map(f => venueFloorOrder.indexOf(f)).filter(i => i >= 0);
+    const minFloorIdx = idxs.length ? Math.min(...idxs) : -1;
+    const maxFloorIdx = idxs.length ? Math.max(...idxs) : -1;
+    const model = { kind, title, group, stops, entries: new Map(), landings: new Map(), flights: [], outdoor, minFloorIdx, maxFloorIdx };
     models.push(model);
     for (const floor of stops.keys()) {
       if (!byFloor.has(floor)) byFloor.set(floor, []);
@@ -33,7 +36,10 @@ function buildIsometricConnections(scene) {
     mesh.userData.connection = model;
     model.group.add(mesh);
     if (floors.length === 1) model.landings.set(floors[0], mesh);
-    else model.flights.push({ mesh, floors });
+    else {
+      const idxs = floors.map(f => venueFloorOrder.indexOf(f));
+      model.flights.push({ mesh, floors, lowIdx: Math.min(...idxs), highIdx: Math.max(...idxs) });
+    }
   }
 
   function makeStair(kind, firstFloor, a, secondFloor, b, width, outdoor, title) {

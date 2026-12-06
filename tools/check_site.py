@@ -26,8 +26,9 @@ def main() -> int:
 
     check_js(ROOT / "index.html", index_html, node)
     check_js(ROOT / "map.html", map_html, node)
-    scripts = [ROOT / name for name in ("isometric.js", "isometric-scene.js", "isometric-connections.js", "venue.js",
-                                       "site.js", "data/venue_geometry.js", "data/venue_structure.js", "tools/osm_site.mjs")]
+    scripts = [ROOT / name for name in ("isometric.js", "isometric-scene.js", "isometric-interior.js",
+                                       "isometric-connections.js", "venue.js", "site.js",
+                                       "data/venue_geometry.js", "data/venue_structure.js", "tools/osm_site.mjs")]
     for script in scripts:
         subprocess.run([node, "--check", str(script)], check=True)
 

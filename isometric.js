@@ -271,6 +271,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   let cells = [], matching = new Set(), filtered = false, style = {}, aisles = [], genreLabels = [];
   let facilityIndex = null, route = null, routeOutside = null, routeByFloor = new Map();
   let selectedConnection = null, facilityConnections = [];
+  let highlightCategory = '', hoveredChip = null, hoveredRoom = null, hoverPos = null;
   const connectionObstructions = new Set();
   let width = 0, height = 0, ratio = 0, scale = 1, frame = 0, autoFit = true;
   let houseTables = null, boothMesh = null, artStamp = '';
@@ -363,12 +364,24 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const index = venueFloorOrder.indexOf(level);
     const [fadeFrom, fadeTo] = level === 'B1' ? [0.8, 1.4] : [1.2, 2.3];
     const above = (1 - easeOpacity((ratio - fadeFrom) / (fadeTo - fadeFrom))) * (1 - reveal);
-    const far = 1 - easeOpacity((ratio - 0.75) / 0.25);
-    fadeContext(world.tower, outside ? 1 : first ? 0.72 * above : 0, dt);
+    fadeContext(world.lowerHalls, !outside && index >= 2 ? (index === 2 ? 0.82 : index <= 4 ? 0.62 : 0.48) : 0, dt);
+    fadeContext(world.westSouthBase, level === '4F' || level === '5F' ? 0.72 : 0, dt);
+    fadeContext(world.towerBase, outside ? 1 : first ? 0.72 * above : index >= 2 ? 0.78 : 0, dt);
+    for (const tier of world.towerTiers) {
+      const showTier = outside ? 1 : first ? 0.72 * above : index >= 2 && tier.high <= isoHeight[level] + 1.2 ? 0.74 : 0;
+      fadeContext(tier.mesh, showTier, dt);
+    }
     venueFloorOrder.forEach((key, i) => {
       const relative = i - index;
-      const opacity = outside ? Number(key === '1F') :
-        relative <= 0 && relative >= -1 ? 1 : relative === 1 ? 0.55 * above : 0.45 * far;
+      let opacity = 0;
+      if (outside) opacity = Number(key === '1F');
+      else if (level === 'B1') opacity = key === 'B1' ? 1 : key === '1F' ? 0.36 * above : 0;
+      else if (key === 'B1') opacity = 0;
+      else if (relative === 0) opacity = 1;
+      else if (relative === -1) opacity = 0.78;
+      else if (relative === -2) opacity = 0.58;
+      else if (relative <= -3) opacity = 0.44;
+      else if (relative === 1) opacity = 0.28 * above;
       fadeContext(floors[key].group, opacity, dt);
     });
     for (const [key, mesh] of wingShells) {
@@ -381,15 +394,21 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     showAtOpacity(booths, activeWing ? reveal : 0);
     artwork.visible = booths.visible;
     for (const model of world.connections.models) {
-      model.group.visible = outside ? model.outdoor : model.stops.has(level);
+      const servesActive = model.stops.has(level);
+      const strictlyBelow = !outside && !servesActive && model.maxFloorIdx >= 0 && model.maxFloorIdx <= index && model.minFloorIdx >= (index === 0 ? 0 : 1);
+      model.group.visible = outside ? model.outdoor : servesActive || strictlyBelow;
       if (!model.group.visible) continue;
       const active = model === selectedConnection;
       for (const [floor, mesh] of model.landings) {
-        showAtOpacity(mesh, outside || floor === level ? 1 : active ? 0.74 : 0.38);
+        const floorIdx = venueFloorOrder.indexOf(floor);
+        const opacity = outside ? 1 : strictlyBelow ? 0.42 : floor === level ? 1 : floorIdx < index ? 0.58 : active ? 0.74 : 0.28 * above;
+        showAtOpacity(mesh, opacity);
         mesh.material.color.setHex(active ? 0xffda94 : 0xffffff);
       }
-      for (const { mesh, floors: served } of model.flights) {
-        const opacity = outside ? 1 : served.includes(level) ? (active || model.kind !== 'elevator' ? 1 : 0.62) : 0;
+      for (const { mesh, floors: served, highIdx } of model.flights) {
+        const opacity = outside ? 1 : strictlyBelow ? 0.42 :
+          served.includes(level) ? (active || model.kind !== 'elevator' ? 1 : 0.72) :
+          highIdx <= index ? 0.52 : 0;
         showAtOpacity(mesh, opacity);
         mesh.material.color.setHex(active ? 0xffda94 : 0xffffff);
       }
@@ -520,6 +539,44 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     return intersections(x, y, false)[0]?.object.userData.venueHall;
   }
 
+  const wayfindingCategories = {
+    move: new Set(['stairs', 'escalator', 'elevator', 'ramp']),
+    wc: new Set(['wc', 'accessible']),
+    entry: new Set(['entry', 'station', 'bus', 'ferry']),
+    help: new Set(['hq', 'info', 'intl', 'aid', 'queue', 'ticket']),
+    food: new Set(['food', 'shop', 'locker', 'atm']),
+    cosplay: new Set(['cosplay', 'changing', 'cloak']),
+  };
+  const wayfindingSpines = {
+    OUT: [
+      [[699, 1048], [770, 1032], [769, 845], [767, 726], [760, 560], [756, 462]],
+      [[958, 663], [903, 660], [873, 633], [817, 578], [756, 462]],
+      [[917, 516], [855, 514], [818, 514], [756, 462]],
+      [[770, 934], [643, 940], [548, 919], [537, 690], [490, 644], [44, 652], [-48, 718], [-130, 750]],
+    ],
+    '2F': [
+      [[756, 495], [756, 460], [740, 440], [664, 440], [600, 458], [520, 482], [311, 482], [185, 482]],
+      [[745, 440], [735, 420], [752, 395], [755, 345]],
+      [[756, 462], [820, 450], [855, 400], [875, 318], [868, 220], [825, 205]],
+    ],
+    '1F': [
+      [[163, 484], [240, 484], [380, 484], [520, 484], [600, 465], [665, 440], [748, 390], [748, 355]],
+      [[842, 205], [842, 115]],
+    ],
+    '4F': [
+      [[740, 356], [710, 398], [686, 398]],
+      [[740, 356], [835, 340], [840, 260], [805, 222], [860, 195], [868, 95]],
+    ],
+  };
+  function connectionBadge(kind, links, model, floor) {
+    const prefix = venueFacilityTypes[kind]?.[1] || '';
+    const stops = model ? [...model.stops.keys()] : (links || []);
+    const others = stops.filter(f => f !== floor && Object.hasOwn(isoHeight, f)).sort((a, b) => isoHeight[a] - isoHeight[b]);
+    if (!others.length) return prefix;
+    if (others.length === 1) return `${prefix} →${others[0]}`;
+    return `${prefix} ${others[0]}–${others.at(-1)}`;
+  }
+
   function paintedLabel(text, at, priority = 0, color = '#e6eeff', size = 11, note, opacity = 1) {
     if (!text || opacity <= 0.01) return;
     drawLabels.push({ text, at, priority, color, size, note, opacity });
@@ -527,10 +584,15 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   function drawOverlay(dt) {
     ink.clearRect(0, 0, width, height);
     drawLabels.length = overlayHits.length = 0;
+    const floorIdx = venueFloorOrder.indexOf(level);
     if (level === 'OUT') {
       const detail = easeOpacity((zoomRatio() - 0.9) / 0.4);
       paintedLabel('Tokyo Bay', isoWorld([980, 250]), 0, '#cfe4ff', 11, undefined, detail);
       paintedLabel('Rinkai Line (underground)', isoWorld([300, 1062]), 0, '#e3ebff', 10, undefined, detail);
+      for (const item of world.outsideLabels) {
+        const show = item.priority >= 1 || zoomRatio() > 1.05;
+        if (show) paintedLabel(item.text, item.point, item.priority, '#f1f6ff', item.priority >= 1 ? 11 : 10, item.note, item.priority >= 1 ? 1 : detail);
+      }
     }
     if (level === 'OUT' || level === '1F') {
       for (const label of world.labels) {
@@ -551,9 +613,18 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       for (const label of floors[level].labels) {
         paintedLabel(label.text, label.point, 0, undefined, undefined, undefined, label.detail ? detail : 1);
       }
-      const index = venueFloorOrder.indexOf(level);
+      if (floorIdx >= 2) {
+        for (const [bx, by, btext] of [[375, 412, 'East 1–3 · 1F'], [90, 548, 'East 7 · 1F'], [758, 336, 'West 1–2 · 1F'], [819, 132, 'South 1–2 · 1F']]) {
+          paintedLabel(btext, isoWorld([bx, by], 2), -1, '#9cb6eb', 10, undefined, 0.72);
+        }
+        if (floorIdx >= 3) paintedLabel('Entrance Plaza · 2F', isoWorld([772, 540], 7.3), -1, '#9cb6eb', 10, undefined, 0.68);
+        if (level === '5F') {
+          paintedLabel('West 3–4 · 4F', isoWorld([758, 340], 20.5), -1, '#9cb6eb', 10, undefined, 0.68);
+          paintedLabel('South 3–4 · 4F', isoWorld([819, 132], 20.5), -1, '#9cb6eb', 10, undefined, 0.68);
+        }
+      }
       for (const direction of [-1, 1]) {
-        const neighbor = venueFloorOrder[index + direction];
+        const neighbor = venueFloorOrder[floorIdx + direction];
         const floor = floors[neighbor];
         if (!floor?.group.visible) continue;
         const opacity = contextOpacity.get(floor.group);
@@ -569,6 +640,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       }
     }
     const occupied = [];
+    const compassTop = document.querySelector('#boxbar')?.style.display === 'flex' ? 104 : 74;
+    if (width > 340) occupied.push([12, compassTop - 22, width > 440 ? 228 : 48, 44]);
+    if (width > 560) occupied.push([width - 56, Math.max(0, height / 2 - 150), 56, 300]);
     function available(x, y, w, h, forced = false) {
       if (x + w < 0 || y + h < 0 || x > width || y > height) return false;
       if (!forced && occupied.some(([a, b, c, d]) => a < x + w + 3 && a + c + 3 > x && b < y + h + 3 && b + d + 3 > y)) return false;
@@ -592,13 +666,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       } else if (!fits) return null;
       if (opacity <= 0.01) return null;
       ink.save();
-      ink.globalAlpha = opacity;
+      ink.globalAlpha = opacity * (opts.alpha ?? 1);
       ink.beginPath();
       ink.roundRect(left, top, w, h, 4);
       ink.fillStyle = color;
       ink.fill();
-      ink.lineWidth = 1;
-      ink.strokeStyle = '#ffffff';
+      ink.lineWidth = opts.ring ? 2 : 1;
+      ink.strokeStyle = opts.ring || '#ffffff';
       ink.stroke();
       ink.textAlign = 'center';
       ink.textBaseline = 'middle';
@@ -606,6 +680,39 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       ink.fillText(text, x, top + h / 2);
       ink.restore();
       return fits && opacity >= 0.4 ? [left, top, w, h] : null;
+    }
+    // Pedestrian wayfinding spines (always visible to aid self-navigation without Walking Routes)
+    const spines = wayfindingSpines[level];
+    if (spines && !wing) {
+      ink.save();
+      ink.globalAlpha = route ? 0.16 : 0.44;
+      ink.strokeStyle = '#e7fa85';
+      ink.lineWidth = 2.2;
+      ink.setLineDash([5, 6]);
+      const elev = level === 'OUT' ? 0.5 : isoHeight[level] + 0.35;
+      for (const line of spines) {
+        const pts = line.map(p => screen(isoWorld(p, level === 'OUT' && p[1] < 680 && p[0] > 740 ? 7.2 : elev)));
+        ink.beginPath();
+        ink.moveTo(...pts[0]);
+        for (const pt of pts.slice(1)) ink.lineTo(...pt);
+        ink.stroke();
+      }
+      ink.setLineDash([]);
+      ink.restore();
+    }
+    // Hall gate badges (E1-E3, E7, W1-W2, S1-S2)
+    if ((level === '1F' && (!wing || scale < 3.5)) || level === '2F') {
+      for (const w of firstFloor) {
+        if (!w.entries) continue;
+        const [rx, ry, rw, rh] = w.rect;
+        for (let [u, v, gate] of w.entries) {
+          if (w.turn === 1) [u, v] = [v, 1 - u];
+          else if (w.turn === 2) [u, v] = [1 - u, 1 - v];
+          chip(gate, isoWorld([rx + u * rw, ry + v * rh], 0.7), '#1f3478', {
+            ink: '#84e6d8', ring: '#84e6d8', height: 15, size: 9, offset: 2,
+          });
+        }
+      }
     }
     if (route) {
       const legs = level === 'OUT' ? route.legs : route.legs.filter(leg => leg.floor === level);
@@ -643,16 +750,20 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       ink.fillStyle = '#c6d3f2';
       ink.fillText('Surroundings © OpenStreetMap contributors', width / 2, 12);
     }
+    const catSet = highlightCategory ? wayfindingCategories[highlightCategory] : null;
     const facilities = venueLevels[level].facilities.map((entry, index) => ({ entry, index }));
     facilities.sort((a, b) => facilityPriority(b) - facilityPriority(a));
     function facilityPriority({ entry, index }) {
       if (index === facilityIndex) return 9;
+      if (catSet?.has(entry[0])) return 8;
       if (C109_ENTRY_HELP.has(entry[0])) return 5;
       return ['entry', 'station', 'aid', 'cosplay', 'accessible'].includes(entry[0]) ? 3 : 1;
     }
     for (const item of facilities) {
       const { entry: [kind, x, y, place, links, short], index } = item;
       const active = index === facilityIndex;
+      const catMatch = !!catSet?.has(kind);
+      const hovered = hoveredChip?.index === index;
       const info = venueFacilityTypes[kind];
       if (!info) continue;
       const deck = level === 'OUT' && (links?.length === 1 && links[0] === '2F' || kind === 'station' && place.startsWith('Yurikamome'));
@@ -660,11 +771,18 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const stop = model?.stops.get(level);
       const rise = model?.kind === 'elevator' ? 3 : stop ? 1.1 : 0.3;
       const point = isoWorld(stop || [x, y], (deck ? 7 : isoHeight[level]) + rise);
-      const label = active ? (short || info[1]) : (scale > 1.4 && short || info[1]);
-      const hit = chip(label, point, active ? '#f2c747' : info[2], {
-        ink: active ? '#233845' : '#fff', forced: active, index, hide: wing && scale > 5 && !active,
+      const isConn = wayfindingCategories.move.has(kind);
+      const baseLabel = active ? (short || info[1]) :
+        (isConn && (scale > 1.25 || catMatch || hovered) ? connectionBadge(kind, links, model, level) : (scale > 1.4 && short || info[1]));
+      const hit = chip(baseLabel, point, active ? '#f2c747' : info[2], {
+        ink: active ? '#233845' : '#fff',
+        ring: catMatch || hovered ? '#e7fa85' : undefined,
+        alpha: catSet && !catMatch && !active ? 0.28 : 1,
+        forced: active || catMatch,
+        index,
+        hide: wing && scale > 5 && !active,
       });
-      if (hit) overlayHits.push({ hit, index });
+      if (hit) overlayHits.push({ hit, index, entry: item.entry, model });
     }
     if (booths.visible) {
       for (const cell of cells) {
@@ -685,7 +803,85 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         for (const cell of cells) if (matching.has(cell.s)) paintedLabel(cell.s, cell.point, 0, '#f4f7ff', 9, undefined, reveal);
       }
     }
-    paintLabels(0, 2);
+    paintLabels(-1, 2);
+    // Compass Rose & Current Floor Context Badge
+    if (width > 340) {
+      const [ox, oy] = screen(isoWorld([500, 500], 0));
+      const [nx, ny] = screen(isoWorld([500 - 54.76, 500 + 83.68], 0));
+      const nAngle = Math.atan2(ny - oy, nx - ox);
+      const cx = 30, cy = compassTop;
+      ink.save();
+      ink.beginPath();
+      ink.arc(cx, cy, 17, 0, Math.PI * 2);
+      ink.fillStyle = '#192768e0';
+      ink.fill();
+      ink.lineWidth = 1.2;
+      ink.strokeStyle = '#8499ed';
+      ink.stroke();
+      ink.translate(cx, cy);
+      ink.rotate(nAngle + Math.PI / 2);
+      ink.beginPath();
+      ink.moveTo(0, -11); ink.lineTo(4, 0); ink.lineTo(-4, 0); ink.closePath();
+      ink.fillStyle = '#ff6b6b';
+      ink.fill();
+      ink.beginPath();
+      ink.moveTo(0, 11); ink.lineTo(4, 0); ink.lineTo(-4, 0); ink.closePath();
+      ink.fillStyle = '#9bb3e6';
+      ink.fill();
+      ink.restore();
+      ink.save();
+      ink.font = '700 9px system-ui, sans-serif';
+      ink.fillStyle = '#ffffff';
+      ink.textAlign = 'center';
+      ink.textBaseline = 'middle';
+      ink.fillText('N', cx + Math.cos(nAngle) * 12, cy + Math.sin(nAngle) * 12);
+      if (width > 440) {
+        const sub = floorIdx >= 2 ? (floorIdx >= 5 ? 'Lower tower & 1F–2F below' : floorIdx >= 4 ? 'Showing 1F–3F below' : 'Showing 1F halls below') : '';
+        const title = `${level} · ${venueLevels[level].name}`;
+        ink.font = '700 11px system-ui, sans-serif';
+        const bw = Math.min(220, Math.max(ink.measureText(title).width, sub ? ink.measureText(sub).width : 0) + 18);
+        const bh = sub ? 34 : 22;
+        ink.beginPath();
+        ink.roundRect(54, cy - bh / 2, bw, bh, 8);
+        ink.fillStyle = '#192768e0';
+        ink.fill();
+        ink.strokeStyle = '#8499ed';
+        ink.lineWidth = 1;
+        ink.stroke();
+        ink.textAlign = 'left';
+        ink.fillStyle = '#edf2ff';
+        ink.fillText(title, 63, cy - (sub ? 6 : 0), bw - 16);
+        if (sub) {
+          ink.font = '600 9px system-ui, sans-serif';
+          ink.fillStyle = '#a9c1f5';
+          ink.fillText(sub, 63, cy + 8, bw - 16);
+        }
+      }
+      ink.restore();
+    }
+    // Hover tooltip
+    if (hoverPos && (hoveredChip || hoveredRoom)) {
+      const tip = hoveredChip
+        ? `${venueFacilityTypes[hoveredChip.entry[0]][0]} · ${hoveredChip.entry[3].split(' · ').slice(0, 2).join(' · ')}`
+        : `${hoveredRoom.label} · Click for info`;
+      ink.save();
+      ink.font = '600 11px system-ui, sans-serif';
+      const tw = Math.min(260, ink.measureText(tip).width + 16);
+      const tx = Math.max(8, Math.min(width - tw - 8, hoverPos[0] + 12));
+      const ty = Math.max(8, hoverPos[1] - 30);
+      ink.beginPath();
+      ink.roundRect(tx, ty, tw, 22, 6);
+      ink.fillStyle = '#101a4ae8';
+      ink.fill();
+      ink.strokeStyle = '#e7fa85';
+      ink.lineWidth = 1;
+      ink.stroke();
+      ink.fillStyle = '#f4f7ff';
+      ink.textAlign = 'left';
+      ink.textBaseline = 'middle';
+      ink.fillText(tip, tx + 8, ty + 11, tw - 16);
+      ink.restore();
+    }
     function paintLabels(minimum, maximum = Infinity) {
       const visible = drawLabels.filter(label => label.priority >= minimum && label.priority < maximum);
       visible.sort((a, b) => b.priority - a.priority);
@@ -1008,6 +1204,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     chipOpacity.clear();
     selected = '';
     facilityIndex = null;
+    hoveredChip = hoveredRoom = hoverPos = null;
     selectedConnection = null;
     facilityConnections = [];
     connectionObstructions.clear();
@@ -1095,6 +1292,35 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (wing) changeWing(null);
     fit();
   }
+  function pointInRing([x, y], poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i], [xj, yj] = poly[j];
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  function polyArea(poly) {
+    let a = 0;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      a += poly[j][0] * poly[i][1] - poly[i][0] * poly[j][1];
+    }
+    return Math.abs(a / 2);
+  }
+  function roomUnderPointer(x, y) {
+    if (level === 'OUT' || (wing && scale > 3.5)) return null;
+    updateCamera();
+    raycaster.setFromCamera(ndc.set(x / width * 2 - 1, 1 - y / height * 2), camera);
+    const planeY = isoHeight[level] * gridPerMetre;
+    if (Math.abs(raycaster.ray.direction.y) < 1e-4) return null;
+    const t = (planeY - raycaster.ray.origin.y) / raycaster.ray.direction.y;
+    if (t <= 0) return null;
+    const wx = raycaster.ray.origin.x + raycaster.ray.direction.x * t;
+    const wz = raycaster.ray.origin.z + raycaster.ray.direction.z * t;
+    return venueLevels[level].rooms
+      .filter(r => r.label && pointInRing([wx, wz], r.points))
+      .sort((a, b) => polyArea(a.points) - polyArea(b.points))[0] || null;
+  }
   function tap(x, y) {
     const facility = overlayHits.find(({ hit: [a, b, w, h] }) => x >= a && x <= a + w && y >= b && y <= b + h);
     if (facility) {
@@ -1120,6 +1346,20 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }
     if (nearest?.object.userData.venueHall) {
       focusHall(nearest.object.userData.venueHall);
+      return;
+    }
+    const room = roomUnderPointer(x, y);
+    if (room) {
+      const [cx, cy] = isoCenter(room.points);
+      const links = [...new Set(venueLevels[level].facilities
+        .filter(([k, fx, fy]) => wayfindingCategories.move.has(k) && Math.hypot(fx - cx, fy - cy) < 85)
+        .flatMap(([, , , , fl]) => fl || []))].filter(f => f !== level && Object.hasOwn(isoHeight, f))
+        .sort((a, b) => isoHeight[a] - isoHeight[b]);
+      selectedConnection = null;
+      facilityConnections = [];
+      facilityIndex = null;
+      onFacility(['room', cx, cy, room.label, links.length ? links : undefined], null);
+      schedule();
       return;
     }
     if (facilityIndex !== null || selectedConnection) focusFacility(null, false);
@@ -1158,9 +1398,21 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     pointers.set(event.pointerId, point);
   });
   canvas.addEventListener('pointermove', event => {
-    const previous = pointers.get(event.pointerId);
-    if (!previous) return;
     const point = local(event);
+    const previous = pointers.get(event.pointerId);
+    if (!previous) {
+      if (event.pointerType !== 'touch' && !pointers.size) {
+        const chipHit = overlayHits.find(({ hit: [a, b, w, h] }) => point[0] >= a && point[0] <= a + w && point[1] >= b && point[1] <= b + h) || null;
+        const roomHit = chipHit ? null : roomUnderPointer(...point);
+        const changed = chipHit?.index !== hoveredChip?.index || roomHit !== hoveredRoom;
+        hoveredChip = chipHit;
+        hoveredRoom = roomHit;
+        hoverPos = chipHit || roomHit ? point : null;
+        canvas.style.cursor = chipHit || roomHit ? 'pointer' : 'grab';
+        if (changed || hoverPos) schedule();
+      }
+      return;
+    }
     if (pointers.size === 2) {
       const [x, y, distance] = gesture();
       pointers.set(event.pointerId, point);
@@ -1184,8 +1436,19 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (!pointers.delete(event.pointerId)) return;
     if (!moved && !ignoreClick) tap(...local(event));
   });
-  for (const type of ['pointercancel', 'lostpointercapture']) {
-    canvas.addEventListener(type, event => { flushPinchQueue(); pointers.delete(event.pointerId); });
+  for (const type of ['pointercancel', 'lostpointercapture', 'pointerleave']) {
+    canvas.addEventListener(type, event => {
+      if (type === 'pointerleave') {
+        if (hoveredChip || hoveredRoom) {
+          hoveredChip = hoveredRoom = hoverPos = null;
+          canvas.style.cursor = 'grab';
+          schedule();
+        }
+        return;
+      }
+      flushPinchQueue();
+      pointers.delete(event.pointerId);
+    });
   }
   canvas.addEventListener('wheel', event => {
     event.preventDefault();
@@ -1237,6 +1500,16 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   return {
     setData, setFloor, setRoute, focusFacility, focusHall, select, zoomBy,
     followFacilityFloor,
+    setHighlightCategory(cat) {
+      highlightCategory = cat && wayfindingCategories[cat] ? cat : '';
+      schedule();
+      return highlightCategory ? venueLevels[level].facilities.filter(([k]) => wayfindingCategories[highlightCategory].has(k)).length : 0;
+    },
+    getCategoryFloors(cat) {
+      const set = wayfindingCategories[cat];
+      if (!set) return [];
+      return [...venueFloorOrder, 'OUT'].filter(f => venueLevels[f].facilities.some(([k]) => set.has(k)));
+    },
     expectHall(id) {
       if (requestedHall === id) return;
       requestedHall = id;
