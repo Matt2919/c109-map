@@ -734,7 +734,7 @@ window.webkit = { messageHandlers: { pick: { postMessage: (m) => { try { parent.
 // desktop zoom and pan (the app gets these from WKWebView's scroll view): wheel zooms about the cursor, drag pans
 let Z = 1; const BASE = 'calc((100vh - 6px) * ';
 function setZ(z, cx, cy) {
-  z = Math.max(1, Math.min(14, z)); if (!svg || z === Z) return;
+  z = Math.max(1, Math.min(32, z)); if (!svg || z === Z) return;
   const r = svg.getBoundingClientRect(), fx = (cx - r.left) / r.width, fy = (cy - r.top) / r.height;
   Z = z; svg.style.height = BASE + Z + ')';
   const n = svg.getBoundingClientRect();
@@ -831,7 +831,7 @@ let pinch = null, pinchRaf = 0, pinchPending = null, pan = null, glideRaf = 0, t
 const touchDist = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
 const stopGlide = () => { if (glideRaf) { cancelAnimationFrame(glideRaf); glideRaf = 0; } };
 function applyPinch(z, fx, fy, mx, my) {
-  z = Math.max(1, Math.min(14, z));
+  z = Math.max(1, Math.min(32, z));
   if (!svg || z === Z) return;
   Z = z;
   svg.style.height = BASE + Z + ')';
@@ -929,7 +929,7 @@ vpEl.addEventListener('touchend', (e) => {
       if (t - tapLast.t < 280 && Math.hypot(x - tapLast.x, y - tapLast.y) < 26 && !boothAt(x, y)) {
         tapLast.t = 0;
         if (Z >= 5) window.zoomReset();
-        else setZ(Math.min(14, Z * 2.2), x, y);
+        else setZ(Math.min(32, Z * 2.2), x, y);
       } else {
         tapLast = { t, x, y };
         if (touchPrevented) {

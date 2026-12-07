@@ -148,18 +148,21 @@ span.acct{color:var(--mut)}
 .iso-mode #map-style button{color:#dce6ff}
 .iso-mode #map-style button[aria-pressed=true]{background:#e7fa85;color:#1b2853}
 .iso-mode #boxbtn,.iso-mode #cuts{display:none}
-#table-cuts[hidden],#venue-tools[hidden],#venue-info[hidden],#venue-stack[hidden]{display:none}
-#venue-stack{position:absolute;right:12px;top:50%;transform:translateY(-50%);z-index:4;display:grid;gap:2px;padding:4px;border:1px solid #8499ed;border-radius:10px;background:#192768e8;max-height:calc(100% - 156px);overflow:auto;scrollbar-width:thin}
-#venue-stack button{display:flex;align-items:center;justify-content:space-between;gap:5px;min-width:38px;min-height:24px;border:0;border-radius:5px;padding:0 5px;background:transparent;color:#e4edff;font:700 10px system-ui;cursor:pointer}
-#venue-stack button::before{content:"";width:9px;height:6px;transform:skewY(-17deg);border:1px solid #a7bdea;border-bottom-width:2px;border-radius:1px;background:#3f578f}
-#venue-stack button[data-floor=OUT]{margin-top:5px;border-top:1px solid #8499ed;border-radius:0 0 5px 5px;padding-top:2px}
-#venue-stack button[data-floor=OUT]::before{transform:none;height:3px;border-radius:2px;background:#4a8a6a}
-#venue-stack button:hover{background:#334782}
-#venue-stack button[aria-current=true]{background:#e7fa85;color:#1b2853}
-#venue-stack button[aria-current=true]::before{border-color:#243467;background:#859b4a}
-#venue-stack button:focus-visible{outline:2px solid #e7fa85;outline-offset:-2px}
-@media(pointer:coarse){#venue-stack{right:8px}#venue-stack button{min-height:33px;min-width:40px}}
-body.detail-open #venue-stack{display:none}
+#table-cuts[hidden],#venue-tools[hidden],#venue-info[hidden],#venue-floor-menu[hidden]{display:none}
+#venue-floor-wrap{position:relative}
+#venue-floor-btn{font:600 12px system-ui;background:#25367e;color:#fff;border:1px solid #8499ed;border-radius:6px;padding:6px 10px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;white-space:nowrap}
+#venue-floor-btn:hover{background:#334782}
+#venue-floor-btn:focus-visible{outline:2px solid #e7fa85;outline-offset:2px}
+#venue-floor-menu{position:absolute;left:0;bottom:calc(100% + 6px);z-index:8;display:grid;gap:2px;min-width:210px;max-height:min(360px,55vh);overflow:auto;padding:5px;border:1px solid #8499ed;border-radius:10px;background:#192768f4;box-shadow:0 6px 20px #0006;scrollbar-width:thin}
+#venue-floor-menu button{display:flex;align-items:center;gap:8px;width:100%;min-height:28px;border:0;border-radius:6px;padding:4px 8px;background:transparent;color:#e4edff;font:600 12px system-ui;text-align:left;cursor:pointer}
+#venue-floor-menu .fl-code{min-width:28px;font-weight:800}
+#venue-floor-menu .fl-name{color:#c9d6f7;font-weight:500;font-size:11px}
+#venue-floor-menu button[data-floor=OUT]{margin-top:4px;padding-top:6px;border-top:1px solid #8499ed66;border-radius:0 0 6px 6px}
+#venue-floor-menu button:hover{background:#334782}
+#venue-floor-menu button[aria-selected=true]{background:#e7fa85;color:#1b2853}
+#venue-floor-menu button[aria-selected=true] .fl-name{color:#263770}
+#venue-floor-menu button:focus-visible{outline:2px solid #e7fa85;outline-offset:-2px}
+@media(pointer:coarse){#venue-floor-btn{min-height:36px}}
 #venue-tools{position:absolute;left:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:5;max-width:calc(100% - 72px);color:#eaf0ff}
 #venue-controls,#venue-info,#venue-quick{background:#192768;border:1px solid #8499ed;border-radius:10px;padding:6px;box-shadow:0 2px 10px #0002}
 #venue-quick{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px;background:#192768e8}
@@ -188,11 +191,11 @@ body.detail-open #venue-tools{display:none}
 .venue-upper #table-cuts,.venue-upper #hdr-filters,.venue-upper #q,.venue-upper #fltbtn{display:none}
 @media(pointer:coarse){#venue-controls select,#venue-info button{min-height:36px}}
 @media(max-width:560px){
-  #venue-stack{display:none}
   #venue-tools{width:min(320px,calc(100% - 72px))}
   #venue-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   #venue-controls select{width:100%}
-  #venue-floor{grid-column:1/-1}
+  #venue-floor-wrap{grid-column:1/-1}
+  #venue-floor-btn{width:100%}
   #venue-steps-body,#venue-info{max-height:28vh;overflow:auto}
   #venue-steps summary,#venue-steps-close{min-height:24px}
 }
@@ -217,7 +220,7 @@ body.detail-open #venue-tools{display:none}
 <div id="amod" class="mbackdrop"><div class="mcard"></div></div>
 <div id="pmod" class="mbackdrop"><div class="mcard"></div></div>
 <div id="main">
- <div id="mapv"><iframe id="map" title="Interactive hall map" src="map.html?v=15"></iframe>
+ <div id="mapv"><iframe id="map" title="Interactive hall map" src="map.html?v=16"></iframe>
   <canvas id="axon" hidden tabindex="0" aria-label="Isometric venue map. Select a hall to see its booths. Keys 1 to 4 open booth halls. Home fits the current floor. Use arrows to pan and plus or minus to zoom."></canvas>
   <canvas id="axon-labels" hidden aria-hidden="true"></canvas>
   <div id="map-style" role="group" aria-label="Map view"><button data-view="plan" aria-pressed="true">Plan</button><button data-view="iso" aria-pressed="false">Isometric</button><button id="table-cuts" hidden aria-pressed="false" title="Show circle cuts on the tables">Cuts</button></div>
@@ -249,12 +252,14 @@ body.detail-open #venue-tools{display:none}
     <button type="button" data-cat="cosplay" aria-pressed="false">Cosplay</button>
    </div>
    <div id="venue-controls">
-    <select id="venue-floor" aria-label="Venue floor"></select>
+    <div id="venue-floor-wrap">
+     <button id="venue-floor-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="venue-floor-menu" title="Change floor"></button>
+     <div id="venue-floor-menu" role="listbox" aria-label="Venue floor" hidden></div>
+    </div>
     <select id="venue-facility" aria-label="Find a facility"></select>
     <select id="venue-route" aria-label="Walking route"></select>
    </div>
   </div>
-  <nav id="venue-stack" aria-label="Venue floor stack" hidden></nav>
   <div id="zoom"><button aria-label="Zoom in" onclick="activeCamera().zoomBy(1.5)">+</button><button aria-label="Zoom out" onclick="activeCamera().zoomBy(1/1.5)">−</button><button onclick="activeCamera().zoomReset()" title="Fit">⤢</button></div>
   <div id="detail"></div></div>
  <div id="sideback"></div>
@@ -269,7 +274,7 @@ body.detail-open #venue-tools{display:none}
 <script src="isometric-scene.js?v=5"></script>
 <script src="isometric-interior.js?v=1"></script>
 <script src="isometric-connections.js?v=2"></script>
-<script src="isometric.js?v=58"></script>
+<script src="isometric.js?v=59"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {
@@ -299,36 +304,47 @@ let isoMap = null, isoHall = '', venueFloor = '1F';
 let mapView = loadLS(LS.view, loadLS('c109_isometric_v1', false) === true ? 'iso' : 'plan');
 if (!['plan', 'iso'].includes(mapView)) mapView = 'plan';
 const useIso = () => mapView === 'iso';
-let tableCuts = loadLS('c109_table_cuts_v1', false) === true;
+let tableCuts = loadLS('c109_table_cuts_v1', true) !== false;
 const activeCamera = () => useIso() ? isoMap : map.contentWindow;
 const venueOnly = () => useIso() && venueFloor !== '1F';
 const hallTitle = (level) => `${level} · ${venueLevels[level].name}`;
-const floorSelect = $('#venue-floor'), facilitySelect = $('#venue-facility'), floorStack = $('#venue-stack');
+const floorWrap = $('#venue-floor-wrap'), floorBtn = $('#venue-floor-btn'), floorMenu = $('#venue-floor-menu'), facilitySelect = $('#venue-facility');
 for (const id of ['#venue-info-source', '#venue-steps-source']) $(id).href = C109_INFO_MAP;
-floorSelect.replaceChildren(...[...venueFloorOrder, 'OUT'].map(level => new Option(hallTitle(level), level)));
-for (const level of [...venueFloorOrder].reverse()) {
+for (const level of [...[...venueFloorOrder].reverse(), 'OUT']) {
   const button = document.createElement('button');
   button.type = 'button';
+  button.setAttribute('role', 'option');
   button.dataset.floor = level;
-  button.textContent = level;
-  button.title = hallTitle(level);
-  button.setAttribute('aria-label', button.title);
-  floorStack.append(button);
+  const code = document.createElement('span');
+  code.className = 'fl-code';
+  code.textContent = level;
+  const name = document.createElement('span');
+  name.className = 'fl-name';
+  name.textContent = venueLevels[level].name;
+  button.append(code, name);
+  floorMenu.append(button);
 }
-// The outdoor view is the site around the building, not a floor, so it sits apart at the bottom of the stack.
-{
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.dataset.floor = 'OUT';
-  button.textContent = 'OUT';
-  button.title = hallTitle('OUT');
-  button.setAttribute('aria-label', button.title);
-  floorStack.append(button);
+function setFloorMenuOpen(open) {
+  floorMenu.hidden = !open;
+  floorBtn.setAttribute('aria-expanded', String(open));
 }
-floorStack.onclick = (e) => {
+floorBtn.onclick = () => setFloorMenuOpen(floorMenu.hidden);
+floorMenu.onclick = (e) => {
   const button = e.target.closest('button[data-floor]');
-  if (button) isoMap.setFloor(button.dataset.floor);
+  if (!button) return;
+  setFloorMenuOpen(false);
+  isoMap.setFloor(button.dataset.floor);
+  floorBtn.focus();
 };
+document.addEventListener('pointerdown', (e) => {
+  if (!floorMenu.hidden && !floorWrap.contains(e.target)) setFloorMenuOpen(false);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !floorMenu.hidden) {
+    setFloorMenuOpen(false);
+    floorBtn.focus();
+  }
+});
 function fillFacilities() {
   facilitySelect.replaceChildren(new Option('Find a facility…', ''));
   const addOption = (group, place, level, index) => {
@@ -401,12 +417,14 @@ function setIsometricHall(key) {
 }
 function syncVenueControls() {
   document.body.classList.toggle('venue-upper', venueOnly() && st.tab === 'map');
-  $('#venue-tools').hidden = floorStack.hidden = !useIso();
-  for (const button of floorStack.children) button.setAttribute('aria-current', button.dataset.floor === venueFloor);
-  floorSelect.value = venueFloor;
+  $('#venue-tools').hidden = !useIso();
+  if (!useIso()) setFloorMenuOpen(false);
+  for (const button of floorMenu.children) button.setAttribute('aria-selected', String(button.dataset.floor === venueFloor));
+  floorBtn.textContent = hallTitle(venueFloor) + ' ▾';
+  floorBtn.setAttribute('aria-label', 'Floor: ' + hallTitle(venueFloor));
   syncHallPicker();
   const fit = $('#zoom button:last-child');
-  fit.textContent = useIso() ? venueFloor : '⤢';
+  fit.textContent = '⤢';
   fit.title = useIso() ? `Fit ${hallTitle(venueFloor)}` : 'Fit hall';
   fit.setAttribute('aria-label', fit.title);
 }
@@ -417,7 +435,6 @@ function setVenueFloor(level) {
   fillFacilities();
   applySidebar(false);
 }
-floorSelect.onchange = () => isoMap.setFloor(floorSelect.value);
 facilitySelect.onchange = () => {
   const [level, index] = facilitySelect.value.split(':');
   if (level) isoMap.focusFacilityOnFloor(level, Number(index));
@@ -429,10 +446,10 @@ $('#venue-info-links').onclick = (e) => {
   if (!button) return;
   if ($('#venue-info-name').textContent.startsWith('📍') || $('#venue-info-name').textContent.startsWith('No ')) {
     isoMap.setFloor(button.dataset.floor);
-    floorSelect.focus();
+    floorBtn.focus();
   } else {
     isoMap.followFacilityFloor(button.dataset.floor);
-    floorSelect.focus();
+    floorBtn.focus();
   }
 };
 let activeQuickCat = '';

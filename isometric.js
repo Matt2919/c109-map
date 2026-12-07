@@ -484,7 +484,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (!syncViewport() || !Number.isFinite(factor) || factor <= 0) return;
     const previous = scale;
     const [, , home] = frameBounds(level === 'OUT' ? world.outsideFrame : floors[level].frame);
-    scale = Math.max(Math.min(0.3, home * 0.72), Math.min(34, scale * factor));
+    scale = Math.max(Math.min(0.3, home * 0.72), Math.min(140, scale * factor));
     const difference = 1 / previous - 1 / scale;
     autoFit = false;
     moveTarget((x - width / 2) * difference, (height / 2 - y) * difference);
@@ -633,7 +633,6 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const occupied = [];
     const compassTop = document.querySelector('#boxbar')?.style.display === 'flex' ? 104 : 74;
     if (width > 340) occupied.push([12, compassTop - 22, width > 440 ? 228 : 48, 44]);
-    if (width > 560) occupied.push([width - 56, Math.max(0, height / 2 - 150), 56, 300]);
     function available(x, y, w, h, forced = false) {
       if (x + w < 0 || y + h < 0 || x > width || y > height) return false;
       if (!forced && occupied.some(([a, b, c, d]) => a < x + w + 3 && a + c + 3 > x && b < y + h + 3 && b + d + 3 > y)) return false;
@@ -791,7 +790,14 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         for (const { point, text } of genreLabels) paintedLabel(text, point, 0, '#edf5ff', 10, undefined, reveal);
       }
       if (scale >= 7) {
-        for (const cell of cells) if (matching.has(cell.s)) paintedLabel(cell.s, cell.point, 0, '#f4f7ff', 9, undefined, reveal);
+        const offsetForArt = !!style.cut && scale >= 16;
+        for (const cell of cells) {
+          if (!matching.has(cell.s)) continue;
+          const at = offsetForArt
+            ? isoWorld([cell.center[0] + (cell.w > cell.h ? cell.w * 0.48 : 0), cell.center[1] + (cell.w > cell.h ? 0 : cell.h * 0.48)], 0.55)
+            : cell.point;
+          paintedLabel(cell.s, at, 0, '#f4f7ff', 9, undefined, reveal);
+        }
       }
     }
     paintLabels(-1, 2);
@@ -1100,6 +1106,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         }
         image.colorSpace = T.SRGBColorSpace;
         image.minFilter = T.LinearFilter;
+        image.magFilter = T.LinearFilter;
         image.generateMipmaps = false;
         entry.texture = image;
         entry.readyAt = performance.now();
@@ -1114,14 +1121,17 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   }
   function updateArtwork(now) {
     const canShow = !!style.cut && scale >= 1.3;
-    const tier = canShow ? scale >= 7 ? 'close' : 'overview' : 'off';
+    const tier = canShow ? scale >= 16 ? 'full' : scale >= 7 ? 'close' : 'overview' : 'off';
+    const detailed = tier === 'close' || tier === 'full';
+    const full = tier === 'full';
     let nearby = [];
-    if (tier === 'close') {
+    if (detailed) {
+      const pad = Math.min(260, Math.max(30, scale * 2.2));
       nearby = cells.filter(cell => {
         if (!matching.has(cell.s)) return false;
         if (cell.s === selected) return true;
         const [x, y] = screen(cell.point);
-        return x > -30 && x < width + 30 && y > -30 && y < height + 30;
+        return x > -pad && x < width + pad && y > -pad && y < height + pad;
       });
     }
     const stamp = hall + ':' + tier + ':' + selected + ':' + nearby.map(cell => cell.s).join(',');
@@ -1130,15 +1140,22 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     dispose(artwork);
     if (!canShow) return;
     const byFile = new Map();
-    const visible = tier === 'close' ? nearby : cells.filter(cell => matching.has(cell.s));
+    const visible = detailed ? nearby : cells.filter(cell => matching.has(cell.s));
     for (const cell of visible) {
       const overview = style.overview;
-      const high = tier === 'close';
-      const sprite = high || !overview ? style.cut(cell.s, high && cell.s === selected) : null;
+      const wantHi = full || (detailed && cell.s === selected);
+      const sprite = detailed || !overview ? style.cut(cell.s, wantHi) : null;
       const tile = sprite && texture(sprite.file);
-      if ((!tile?.texture || !reducedMotion.matches && now - tile.readyAt < 220) && overview && cell.preview != null) {
-        const { file, cols, rows } = overview, preview = texture(file);
-        if (preview.texture) appendArt(cell, { file, cols, rows, col: cell.preview % cols, row: Math.floor(cell.preview / cols) }, preview, false);
+      const needsFallback = !tile?.texture || (!reducedMotion.matches && now - tile.readyAt < 220);
+      if (needsFallback) {
+        const medium = wantHi ? style.cut(cell.s, false) : null;
+        const cachedMedium = medium && medium.file !== sprite?.file ? textureCache.get(medium.file) : null;
+        if (cachedMedium?.texture) {
+          appendArt(cell, medium, cachedMedium, false);
+        } else if (overview && cell.preview != null) {
+          const { file, cols, rows } = overview, preview = texture(file);
+          if (preview.texture) appendArt(cell, { file, cols, rows, col: cell.preview % cols, row: Math.floor(cell.preview / cols) }, preview, false);
+        }
       }
       if (tile?.texture) appendArt(cell, sprite, tile, true);
     }
@@ -1181,7 +1198,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       artwork.add(mesh);
     }
     for (const [file, entry] of textureCache) {
-      if (textureCache.size <= 32) break;
+      if (textureCache.size <= 64) break;
       if (byFile.has(file) || !entry.texture) continue;
       entry.texture.dispose();
       textureCache.delete(file);
