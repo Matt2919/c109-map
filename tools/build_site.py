@@ -128,7 +128,7 @@ def main(output, cut_source=None):
     shutil.copytree(ROOT / "vendor", output / "vendor", dirs_exist_ok=True)
     out_data = output / "data"
     out_data.mkdir(exist_ok=True)
-    for name in ("venue_geometry.js", "venue_structure.js", "outdoor_trees.js", "pinmaps.json", "pin_fix.json", "assignments.json"):
+    for name in ("venue_geometry.js", "venue_structure.js", "outdoor_trees.js", "venue_interior.js", "pinmaps.json", "pin_fix.json", "assignments.json"):
         src = DATA / name
         if src.exists():
             shutil.copy2(src, out_data / name)

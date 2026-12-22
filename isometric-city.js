@@ -112,10 +112,14 @@ function isoShapes(b) {
   }
   // White canopy on posts along a line, as around the plaza and the Symbol Promenade
   function canopy(points, width, height, paint = '#f4f6f8', posts = 9, foot = 0) {
+    const ground = typeof foot === 'function' ? foot : () => foot;
     const heights = Array.isArray(height) ? height : points.map(() => height);
     b.strip(points, width, heights.map(h => h), paint, 0.35);
     b.strip(points, width * 0.3, heights.map(h => h + 0.45), '#ffffff', 0.45);
-    for (const { at } of isoAlong(points, posts, posts / 2)) b.box(at[0], at[1], 0.35, 0.35, foot, Math.min(...heights), '#dfe5ec');
+    for (let i = 1; i < points.length; i++) {
+      const [p, q] = [points[i - 1], points[i]], n = Math.max(1, Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / posts));
+      for (let k = 0; k < n; k++) { const t = (k + 0.5) / n, x = p[0] + (q[0] - p[0]) * t, y = p[1] + (q[1] - p[1]) * t; b.box(x, y, 0.35, 0.35, ground(x, y), heights[i - 1] + (heights[i] - heights[i - 1]) * t - 0.36, '#dfe5ec'); }
+    }
   }
   // The pointed white sails at the corners of the decks
   function sail(x, y, base, size = 4.2, high = 6) {
@@ -128,21 +132,36 @@ function isoShapes(b) {
 // ---- Hall roofs (part of each hall's shell, so they also show on 1F) ----
 const isoRoofGrey = '#dcdfdd';
 // The East halls' roofs: a square, a square turned by 45 degrees, a smaller square and a pyramid, each raised over a dark band
-function isoSteppedRoof(b, cx, cy, half, eave, paint) {
+function isoSteppedRoof(b, cx, cy, halfX, halfY, eave, paint) {
   const { plane, pyramid } = isoShapes(b), dark = '#55617f', ridge = isoMix(paint, '#ffffff', 0.5);
-  const square = r => isoBox(cx - r, cy - r, cx + r, cy + r), wall = (ring, low, high) => b.prism(ring, low, high, dark, dark, high, false);
-  const inner = half / 2, [d1, s1, d2, s2, peak] = [eave + 2.2, eave + 5, eave + 6.8, eave + 8.4, eave + 15];
-  const big = isoTurned(cx, cy, half), small = isoTurned(cx, cy, inner);
-  square(half).forEach((corner, i) => plane([[...corner, eave], [...big[(i + 3) % 4], eave + 0.5], [...big[i], eave + 0.5]], paint));
+  const square = r => isoBox(cx - halfX * r, cy - halfY * r, cx + halfX * r, cy + halfY * r), turned = r => [[cx, cy - halfY * r], [cx + halfX * r, cy], [cx, cy + halfY * r], [cx - halfX * r, cy]];
+  const wall = (ring, low, high) => b.prism(ring, low, high, dark, dark, high, false);
+  const [d1, s1, d2, s2, peak] = [eave + 2.2, eave + 5, eave + 6.8, eave + 8.4, eave + 15], big = turned(1), small = turned(0.5), mid = square(0.5);
+  square(1).forEach((corner, i) => plane([[...corner, eave], [...big[(i + 3) % 4], eave + 0.5], [...big[i], eave + 0.5]], paint));
   wall(big, eave + 0.4, d1);
-  const mid = square(inner);
   big.forEach((tip, i) => plane([[...tip, d1], [...mid[i], s1], [...mid[(i + 1) % 4], s1]], paint));
   wall(mid, s1 - 0.4, s1 + 1.6);
   mid.forEach((corner, i) => plane([[...corner, s1 + 1.6], [...small[(i + 3) % 4], d2 + 0.4], [...small[i], d2 + 0.4]], paint));
   wall(small, d2 + 0.2, s2 + 0.2);
   pyramid(small, s2 + 0.2, [cx, cy], peak, paint);
-  for (const [ring, h] of [[square(half), eave + 0.25], [big, d1 + 0.15], [mid, s1 + 1.75], [small, s2 + 0.35]]) b.strip([...ring, ring[0]], 0.65, h, ridge, 0.3);
+  for (const [ring, h] of [[square(1), eave + 0.25], [big, d1 + 0.15], [mid, s1 + 1.75], [small, s2 + 0.35]]) b.strip([...ring, ring[0]], 0.65, h, ridge, 0.3);
 }
+// The outer walls of the halls as the venue's plan draws them. The booth plan's own hall outlines are a little smaller.
+const isoHallWalls = {
+  e7: [[[20, 619.8], [20, 600], [95, 478.4], [160.8, 478.4], [160.8, 619.8]]],
+  e8: [[[95.8, 477.2], [148, 387], [191.8, 387], [170.4, 468.4], [161, 477.2]]],
+  w12: [[[661.3, 248.3], [767, 248.3], [767, 311.2], [723.3, 311.2], [723.3, 408.6], [661.3, 408.6]], [[767, 248.3], [771, 248.3], [784, 254.8], [861, 254.8], [871.2, 259.8], [871.2, 407.2], [818.6, 408.4], [809.8, 399.2], [809.8, 311.2], [767, 311.2]]],
+  s12: [[[782.8, 206.4], [858.2, 206.4], [846.8, 217.4], [846.8, 231.2], [782.8, 231.2]]],
+  // 4F
+  w12up: [[[661.3, 248.3], [771, 248.3], [786, 254.4], [824.2, 255.8], [824.2, 302.2], [816.4, 310.6], [723.3, 310.6], [723.3, 404.6], [718, 411.8], [661.3, 411.8]]],
+  s12up: [[[782.8, 36.8], [876, 36.8], [876, 206], [782.8, 206]]],
+};
+const isoHallShells = {
+  ...isoHallWalls,
+  s12: [[[782.8, 36.8], [876, 36.8], [876, 206.4], [858.2, 206.4], [846.8, 217.4], [846.8, 231.2], [782.8, 231.2]]],
+  e123: [[[226, 341], [523, 341], [523, 452.6], [226, 452.6]]],
+  e456: [[[176, 508.8], [471.4, 508.8], [471.4, 603], [176, 603]]],
+};
 function isoHallRoof(b, wing, ground, upper, heights, upperTop) {
   const shapes = isoShapes(b), { plane, pyramid, facade } = shapes, { key, color } = wing;
   const tint = isoMix(isoRoofGrey, color, key === 'e456' ? 0.1 : 0.16), concrete = '#bfc5cf', edge = isoMix(color, '#ffffff', 0.12);
@@ -150,8 +169,8 @@ function isoHallRoof(b, wing, ground, upper, heights, upperTop) {
   if (key === 'e123' || key === 'e456') {
     for (const [, , , points] of ground) {
       const xs = points.map(p => p[0]), ys = points.map(p => p[1]), [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-      const main = key === 'e123' ? isoBox(x0 + 0.6, 350.5, x1 - 0.6, 446) : isoBox(x0 + 0.6, 497, x1 - 0.6, 591.5);
-      const low = key === 'e123' ? [isoBox(x0 + 3, y0, x1 - 3, 350.5), isoBox(x0 + 3, 446, x1 - 3, y1)] : [isoBox(x0 + 3, 591.5, x1 - 3, y1)];
+      const main = key === 'e123' ? isoBox(x0 + 0.6, 350.5, x1 - 0.6, 446) : isoBox(x0 + 0.6, 508.8, x1 - 0.6, 591.5);
+      const low = key === 'e123' ? [isoBox(x0 + 3, y0, x1 - 3, 350), isoBox(x0 + 3, 446.4, x1 - 3, 452.6)] : [isoBox(x0 + 3, 592, x1 - 3, y1)];
       // The freight side: low blocks with shutters and a gap in the middle
       for (const ring of low) {
         const [[ax, ay], , [bx, by]] = ring, gap = (ax + bx) / 2;
@@ -164,11 +183,11 @@ function isoHallRoof(b, wing, ground, upper, heights, upperTop) {
       }
       facade(main, -0.2, heights, { wall: concrete, glass: '#93a2bd', storey: 6.2, share: 0.16, fins: 12, fin: '#a9b1c0' });
       b.strip([...main, main[0]], 0.9, heights - 1.2, edge, 1.3);
-      isoSteppedRoof(b, (main[0][0] + main[1][0]) / 2, (main[0][1] + main[2][1]) / 2, (main[2][1] - main[0][1]) / 2 - 0.2, heights, tint);
+      isoSteppedRoof(b, (main[0][0] + main[1][0]) / 2, (main[0][1] + main[2][1]) / 2, (main[1][0] - main[0][0]) / 2 - 0.4, (main[2][1] - main[0][1]) / 2 - 0.4, heights, tint);
     }
   } else if (key === 'e7' || key === 'e8') {
     // One long white roof over East 7, the Link Space and East 8, almost flat
-    for (const [, , , points] of ground) {
+    for (const points of isoHallWalls[key]) {
       facade(points, -0.2, heights, { wall: '#c9ced7', glass: '#9fb0c8', storey: 5, share: 0.2, fins: 13, fin: '#b2bac8' });
       b.prism(points, heights, heights, isoMix('#edf1f1', color, 0.2));
       b.strip([...points, points[0]], 1, heights + 0.9, '#ffffff', 1);
@@ -180,12 +199,12 @@ function isoHallRoof(b, wing, ground, upper, heights, upperTop) {
       }
     }
   } else {
-    for (const [, , , points] of ground) facade(points, -0.2, heights, { wall: '#c3c7ce', glass: '#8fa3bf', storey: 6, share: 0.3, fins: 12, fin: '#b0b7c4', roof: annex });
+    for (const points of isoHallWalls[key]) facade(points, -0.2, heights, { wall: '#c3c7ce', glass: '#8fa3bf', storey: 6, share: 0.3, fins: 12, fin: '#b0b7c4', roof: annex });
     if (key === 'w12') {
       // West 3-4: five square bays, each with a raised pyramid turned by 45 degrees, around the skylight of the atrium
       const eave = upperTop - 4;
-      for (const [, , , points] of upper) {
-        facade(points, 20, eave - 1.5, { wall: '#c8c8c6', glass: '#8fa3bf', storey: 5, share: 0.25, fins: 12, fin: '#b5b8bd', roof: annex });
+      for (const points of isoHallWalls.w12up) {
+        facade(points, 18.84, eave - 1.5, { wall: '#c8c8c6', glass: '#8fa3bf', storey: 5, share: 0.25, fins: 12, fin: '#b5b8bd', roof: annex });
         b.strip([...points, points[0]], 0.8, eave - 2.6, edge, 1.2);
       }
       for (const [cx, cy] of [[696, 279], [745, 279], [793, 279], [695.5, 328], [695, 376.5]]) {
@@ -199,7 +218,7 @@ function isoHallRoof(b, wing, ground, upper, heights, upperTop) {
     } else {
       // South 3-4: solar panels on two flat pyramids in a white frame
       const top = upperTop, panel = isoMix('#6f7f99', color, 0.08), frame = '#e6ebee';
-      for (const [, , , points] of upper) facade(points, 20, top - 1, { wall: '#eceff2', glass: '#6fa3cc', storey: 4.6, share: 0.5 });
+      for (const points of isoHallWalls.s12up) facade(points, -0.2, top - 1, { wall: '#eceff2', glass: '#6fa3cc', storey: 4.6, share: 0.5 });
       b.prism(isoBox(790, 38, 872, 200), top - 1.4, top, frame, '#cdd6df');
       for (const cy of [79, 155]) {
         const ring = isoBox(796.5, cy - 38, 868, cy + 38), center = [832.5, cy], tips = [[832.5, cy - 38], [868, cy], [832.5, cy + 38], [796.5, cy]];
@@ -296,74 +315,84 @@ function buildOutsideVenue(site, exterior) {
   const white = '#f2f5f7', concrete = '#c6cad1', glassRoof = '#dbe8ec', stone = '#d9d5c9';
 
   // East Galleria: a long gabled glass roof between two rows of low roofs, with white trusses along its edges
-  for (const [y0, y1] of [[446, 455], [486.5, 497]]) b.prism(isoBox(186, y0, 508, y1), 9, 12.4, '#c5c3bf', concrete);
-  facade(isoBox(196, 456, 506, 486), 0, 13.6, { wall: '#ccd2da', glass: '#9cc3d6', storey: 4.5, share: 0.6, fins: 9, fin: white });
+  for (const [y0, y1] of [[453, 455.6], [486.6, 508.4]]) b.prism(isoBox(187, y0, 510, y1), -0.2, 12.4, '#c5c3bf', concrete);
+  facade(isoBox(188, 456, 510, 486), -0.2, 13.6, { wall: '#ccd2da', glass: '#9cc3d6', storey: 4.5, share: 0.6, fins: 9, fin: white });
   gable(195, 455.5, 507, 486.5, 13.6, 18.6, glassRoof);
   for (let x = 195; x <= 507; x += 7.8) for (const side of [-1, 1]) bar([x, 471], 18.8, [x, 471 + side * 15.5], 13.8, 0.35, white);
   bar([195, 471], 18.9, [507, 471], 18.9, 0.8, white);
   for (const y of [453.6, 488.4]) truss([200, y], [504, y], 12.6, 15.8, 6.5, white, 0.4);
-  pyramid(isoBox(503.5, 459, 516, 471.5), 15, [509.7, 465.2], 19, white);
+  b.prism(isoBox(510.2, 453, 520, 471.6), -0.2, 13.6, '#c5c3bf', concrete); pyramid(isoBox(508.4, 459, 520.4, 471.5), 15, [514.4, 465.2], 19, white); for (const [x, y] of [[519, 460.4], [519, 470]]) b.box(x, y, 0.6, 0.6, 13.6, 15.2, white);
 
   // Link Space between East 7-8 and the Galleria
-  b.prism([[160, 462], [196, 462], [196, 498], [161, 498]], 9, 12, '#e2e6e8', concrete);
-  facade([[88.8, 495.6], [160.9, 495.2], [170.5, 467.6], [106, 468]], -0.2, 14.6, { wall: '#c9ced7', glass: '#9fb0c8', storey: 5, share: 0.2 });
-  b.prism([[88.8, 495.6], [160.9, 495.2], [170.5, 467.6], [106, 468]], 14.6, 14.7, '#e6eceb');
+  b.prism([[171.6, 466], [186.4, 466], [186.4, 498], [162.4, 498]], 5, 12, '#e2e6e8', concrete);
 
   // Connecting bridge over the road: a flat grey roof between two leaning glass walls
-  const bridge = [[494, 480], [586, 541]], over = 24;
-  b.strip(bridge, over - 4, 13.2, '#b9bfc6', 6);
+  const bridge = [[511, 504.4], [579, 543.4]], over = 26;
+  b.strip(bridge, over - 4.8, 13.6, '#b9bfc6', 0.5);
+  b.strip(bridge, over + 0.4, 7.18, '#d2d2cd', 1.1);
   for (const side of [-1, 1]) {
-    const dx = (bridge[1][0] - bridge[0][0]) / 110.4, dy = (bridge[1][1] - bridge[0][1]) / 110.4;
+    const run = Math.hypot(bridge[1][0] - bridge[0][0], bridge[1][1] - bridge[0][1]), dx = (bridge[1][0] - bridge[0][0]) / run, dy = (bridge[1][1] - bridge[0][1]) / run;
     const edge = bridge.map(([x, y]) => [x - dy * side * over / 2, y + dx * side * over / 2]), top = bridge.map(([x, y]) => [x - dy * side * (over / 2 - 2.4), y + dx * side * (over / 2 - 2.4)]);
-    plane([[...edge[0], 7.2], [...edge[1], 7.2], [...top[1], 13.2], [...top[0], 13.2]], '#a9cbd8');
-    for (const { at } of isoAlong(edge, 5.2)) bar(at, 7.2, [at[0] + dy * side * 2.4, at[1] - dx * side * 2.4], 13.4, 0.5, white);
-    bar(top[0], 13.5, top[1], 13.5, 0.9, white);
+    plane([[...edge[0], 7.2], [...edge[1], 7.2], [...top[1], 13.1], [...top[0], 13.1]], '#a9cbd8');
+    for (const { at } of isoAlong(edge, 5.2)) { const out = [-dy * side * 0.4, dx * side * 0.4]; bar([at[0] + out[0], at[1] + out[1]], 7.2, [at[0] + dy * side * 2.4 + out[0], at[1] - dx * side * 2.4 + out[1]], 13.1, 0.34, white); }
+    bar(top[0], 13.6, top[1], 13.6, 0.9, white);
   }
-  bar([bridge[0][0] + 22, bridge[0][1] + 14.6], 13.7, [bridge[1][0] - 22, bridge[1][1] - 14.6], 13.7, 2, '#8d97a5');
-  for (const { at: [x, y] } of isoAlong(bridge, 30, 18)) b.cylinder(x, y, 1.6, -0.2, 7.2, '#c3c9d2', '#aab2be');
+  for (const [from, to] of [[0.1, 0.37], [0.62, 0.9]]) bar([0, 1].map(i => bridge[0][i] + (bridge[1][i] - bridge[0][i]) * from), 14.4, [0, 1].map(i => bridge[0][i] + (bridge[1][i] - bridge[0][i]) * to), 14.4, 0.8, '#8d97a5'); // the depot track passes over the gap
+  for (const { at: [x, y] } of isoAlong(bridge, 28, 12)) b.cylinder(x, y, 1.6, -0.2, 6.05, '#c3c9d2', '#aab2be');
 
   // North Concourse: a saw-tooth row of pyramid roofs
-  const north = [[594, 532], [626, 500], [667, 500], [651, 516], [651, 531], [608, 575], [592, 575], [573, 553]];
+  const north = [[587, 532], [596.5, 538], [628, 504.4], [666.8, 504.4], [652, 520.6], [652, 535.8], [609, 579.6], [594, 579.6], [579, 564.5], [583, 560.5], [575.6, 556]];
   facade(north, -0.2, 12.5, { wall: '#cfd3d8', glass: '#8fb6cb', storey: 6, share: 0.6, fins: 6, fin: white, roof: '#cdd0d0' });
   for (let k = 0; k < 4; k++) {
-    for (const [dx, dy, full] of [[0, 0, 1], [0, -14.6, k < 3], [-14.6, 0, k < 1]]) {
+    for (const [dx, dy, full] of [[0, 0, 1], [0, -14.4, k < 3]]) {
       if (!full) continue;
-      const ring = isoBox(593.8 + 14.6 * k + dx, 558.4 - 14.6 * k + dy, 608.4 + 14.6 * k + dx, 573 - 14.6 * k + dy);
-      pyramid(ring, 12.7, isoCenter(ring), 16.6, '#d3d5d3');
-      b.strip([...ring, ring[0]], 0.7, 13.1, white, 0.4);
+      const ring = isoBox(594.2 + 14.4 * k + dx, 564.4 - 14.4 * k + dy, 608.6 + 14.4 * k + dx, 578.8 - 14.4 * k + dy);
+      pyramid(ring, 13.2, isoCenter(ring), 16.6, '#d3d5d3');
+      b.strip([...ring, ring[0]], 0.34, 13.6, white, 0.4);
     }
   }
-  b.strip([[573, 553], [627, 499]], 3, 14.2, '#a3a9b2', 1.8);
+  
+
+  b.strip([[584.8, 553.2], [627.6, 509.4]], 2.8, 14.4, '#8f959e', 1.86);
 
   // Entrance Hall and the roof over the Event Plaza: glass gables held by white trusses, with dark service strips beside them
-  for (const [x0, x1, y0, y1, hall] of [[625, 717, 454.5, 485, true], [821, 861, 455, 487, false]]) {
-    if (hall) facade(isoBox(x0, y0 - 9, x1, y1 + 14), 0, 14, { wall: '#c9ced6', glass: '#8db4c8', storey: 7, share: 0.65, fins: 7, fin: white });
-    for (const [a, c] of [[y0 - 9.5, y0 - 2.5], [y1 + 7, y1 + 14]]) b.prism(isoBox(x0 - 4, a, x1, c), hall ? 14 : 12.5, hall ? 15 : 13.5, '#6d768a', '#99a3b4');
+  facade([[617, 457], [619, 449], [736, 449], [736, 504], [668, 504], [628, 504], [619, 504], [617, 497]], -0.2, 14, { wall: '#c9ced6', glass: '#8db4c8', storey: 7, share: 0.65, fins: 7, fin: white, roof: '#cfd3d6' });
+  for (const [x0, x1, y0, y1, hall] of [[624, 732, 463, 490, true], [822, 866, 463, 489, false]]) {
+    if (!hall) for (const [c, d] of [[448.2, 457.2], [495.2, 504]]) facade(isoBox(820, c, 868, d), 7.02, 12.5, { wall: '#d5d9de', glass: '#8db4c8', storey: 5.5, share: 0.6, fins: 6, fin: white });
+    for (const [c, d] of [[449.4, 457.4], [495, 503.6]]) b.prism(isoBox(hall ? x0 : 820, c, hall ? 730 : 868, d), hall ? 14.02 : 12.5, hall ? 15.2 : 13.6, '#6d768a', '#99a3b4');
+    if (hall) b.prism(isoBox(x0, y0, x1, y1), 14.02, 17, '#dfe6ea', '#a9c5d2');
     gable(x0, y0, x1, y1, 17, 21.5, glassRoof);
-    for (let x = x0; x <= x1; x += 9.2) {
-      for (const [y, side] of [[y0, -1], [y1, 1]]) {
-        bar([x, y], 17.2, [x, (y0 + y1) / 2], 21.7, 0.35, white);
-        bar([x, y + side * 1], 15, [x + 4.6, y + side * 4.5], 24.5, 0.42, white);
-        if (x + 9.2 <= x1 + 1) bar([x + 9.2, y + side * 1], 15, [x + 4.6, y + side * 4.5], 24.5, 0.42, white);
-        if (x + 13.8 <= x1 + 1) bar([x + 4.6, y + side * 4.5], 24.5, [x + 13.8, y + side * 4.5], 24.5, 0.42, white);
-        if (x + 13.8 <= x1 + 1) bar([x + 4.6, y + side * 4.5], 24.5, [x + 9.2, y - side * 1], 17.6, 0.3, white);
+    // Each truss stands beside the roof: two chords and a zigzag, tied to the ridge
+    for (const [y, side] of [[y0 - 1.6, -1], [y1 + 1.6, 1]]) {
+      bar([x0, y], hall ? 15.6 : 14, [x1, y], hall ? 15.6 : 14, 0.5, white); bar([x0 + 4.6, y + side * 2.4], 24, [x1 - 4.6, y + side * 2.4], 24, 0.5, white);
+      for (let x = x0; x < x1 - 4; x += 9.2) {
+        bar([x + 0.4, y], hall ? 15.9 : 14.3, [x + 4.4, y + side * 2.2], 23.7, 0.36, white); bar([x + 4.8, y + side * 2.2], 23.7, [x + 8.8, y], hall ? 15.9 : 14.3, 0.36, white);
+        b.box(x + 4.6, y + side * 2.4, 0.4, 0.4, hall ? 15.2 : 13.6, 23.5, white, '#dfe6ec');
       }
+      for (const x of [x0 + 1, x1 - 1]) b.box(x, y, 0.7, 0.7, hall ? 14 : 13.6, hall ? 15.1 : 13.55, white, '#dfe6ec');
     }
-    bar([x0, (y0 + y1) / 2], 21.8, [x1, (y0 + y1) / 2], 21.8, 0.6, white);
-    for (const x of hall ? [625, 669] : [864]) for (const y of [y0 - 5.5, y1 + 10.5]) facade(isoBox(x - 3.4, y - 3.4, x + 3.4, y + 3.4), 0, 19, { wall: white, glass: '#a5b3c4', storey: 3.2, share: 0.5, roof: '#d4dae0' });
+    for (let x = x0 + 9.2; x < x1 - 2; x += 9.2) for (const y of [y0, y1]) bar([x, y], 17.35, [x, (y0 + y1) / 2], 21.85, 0.3, white);
+    bar([x0 + 0.2, (y0 + y1) / 2], 22.1, [x1 - 0.2, (y0 + y1) / 2], 22.1, 0.6, white);
   }
+  for (const [x, y] of [[622.6, 452.6], [671.4, 453], [622.6, 500.4]]) facade(isoBox(x - 3, y - 3, x + 3, y + 3), 15.25, 19.5, { wall: white, glass: '#a5b3c4', storey: 4.2, share: 0.4, roof: '#d4dae0' });
+
+  // South Concourse: the folded glass front between the Entrance Hall and the West halls
+  const folded = [[684, 448.8], [724, 408.6], [724, 389.4], [732.8, 392.6], [738.4, 387.2], [746, 393.2], [760, 379.9], [774, 379.8], [781.2, 387.7], [767.2, 388.6], [767.2, 402.8], [759.5, 396.2], [752.6, 403.2], [752.6, 417.5], [745.5, 410.7], [738.1, 418.2], [738.1, 432.3], [731, 425.2], [723.8, 432.6], [723.8, 448.8]];
+  facade(folded, 5.9, 13.4, { wall: '#cfd3d8', glass: '#8fb6cb', storey: 7.5, share: 0.7, fins: 4.8, fin: white, roof: '#cdd0d0' });
+  facade([[664.8, 417.6], [711.6, 417.6], [682, 448.8], [664.8, 448.8]], -0.2, 13.2, { wall: '#d5d8db', glass: '#9fb2c4', storey: 6.6, share: 0.3, fins: 9, fin: '#c3c8cf', roof: '#c9ccce' });
 
   // Reception Hall: a plain white roof over a glass front toward the garden
-  facade(isoBox(672, 501, 717, 548.5), -0.2, 16.5, { wall: '#dfe3e6', glass: '#7fabc0', storey: 5.5, share: 0.6, fins: 4.5, fin: white, roof: '#f6f7f7' });
-  truss([671, 549.6], [718, 549.6], 14.2, 17.4, 4.6, white, 0.4);
-  b.strip([[670, 551], [719, 551]], 5, 17.6, white, 0.5);
+  facade(isoBox(667.4, 504.4, 723, 552.8), -0.2, 16.5, { wall: '#dfe3e6', glass: '#7fabc0', storey: 5.5, share: 0.6, fins: 4.6, fin: white, roof: '#f6f7f7' });
+  truss([667.4, 554.6], [723, 554.6], 14.2, 16.6, 4.6, white, 0.4);
+  b.strip([[666, 555.8], [724, 555.8]], 4, 17.5, white, 0.5);
 
-  // The escalator from the Entrance Hall straight up into the tower, in its glass tube
-  b.strip([[677, 497], [735, 497]], 5.4, [13, 38], '#9cc4d4', 4.4);
-  for (const side of [-1, 1]) b.strip([[677, 497 + side * 2.8], [735, 497 + side * 2.8]], 0.5, [13.4, 38.4], white, 0.5);
-  for (let i = 0; i <= 12; i++) { const x = 677 + 58 * i / 12, h = 13 + 25 * i / 12; b.box(x, 497, 0.45, 5.9, h - 4.2, h + 0.4, white, '#dfe6ec'); }
+  // The escalator from the Entrance Hall up into the tower: a landing on the roof, then a glass tube
+  facade(isoBox(682, 495.4, 692, 503.2), 15.25, 19.4, { wall: '#c9d6de', glass: '#9cc4d4', storey: 4.1, share: 0.75, fins: 2.6, fin: white, roof: '#dfe6ea' });
+  b.strip([[692.5, 499.6], [736, 500.2]], 4.8, [19.7, 38], '#9cc4d4', 4.2);
+  for (const side of [-1, 1]) b.strip([[693, 499.6 + side * 2.62], [736, 500.2 + side * 2.62]], 0.4, [20.2, 38.4], white, 0.5);
+  for (let i = 1; i <= 10; i++) { const t = i / 11, x = 692.5 + 43.5 * t, h = 19.7 + 18.3 * t; b.box(x, 499.6 + 0.6 * t, 0.4, 5.1, h - 3.9, h + 0.32, white, '#dfe6ec'); }
   // The glazed core that shows in the gaps between the four pyramids
-  facade(isoBox(742, 451, 795, 503), 29, 56, { wall: '#5e6778', glass: '#7fa6b8', storey: 4.4, share: 0.7, fins: 5, fin: '#8d97a6' });
+  for (const core of [isoBox(751.4, 451, 786, 503), isoBox(742, 460, 795, 493.6)]) facade(core, 28.6, 56, { wall: '#5e6778', glass: '#7fa6b8', storey: 4.4, share: 0.7, fins: 5, fin: '#8d97a6' });
   for (const [low, high, leg] of c109VenueStructure.tower) {
     if (low !== 0) continue;
     const [x, y] = isoCenter(leg), r = 6;
@@ -372,25 +401,29 @@ function buildOutsideVenue(site, exterior) {
 
   // Entrance Plaza (2F): skylights, trees in tubs, sails and the white roof along the east edge
   const deck = isoHeight['2F'] + 0.12;
-  for (const hole of [[[751, 542], [763.5, 529.5], [763.5, 542]], [[769.5, 542], [769.5, 529.5], [782, 542]], [[751, 548.5], [763.5, 548.5], [763.5, 561]], [[769.5, 548.5], [782, 548.5], [769.5, 561]], [[728, 574], [728, 585], [737, 585]], [[806, 575], [806, 585], [797, 585]]]) {
+  for (const hole of [[[752.5, 545.7], [763.8, 534.2], [763.8, 545.7]], [[771, 545.7], [771, 534.2], [782.3, 545.7]], [[752.5, 553], [763.8, 553], [763.8, 564.6]], [[771, 553], [782.3, 553], [771, 564.6]], [[797, 510], [806, 510], [806, 519]], [[729, 580], [729, 589], [738, 589]], [[806, 580], [806, 589], [797, 589]]]) {
     b.prism(hole, deck, deck + 0.35, '#4c5f7c', '#e9ebe6');
     b.strip([...hole, hole[0]], 0.8, deck + 1, '#eceae2', 0.9);
   }
-  for (const [x, y] of [[724, 533], [724, 541], [724, 549], [724, 556], [731, 528], [800, 574], [795, 579], [733, 588], [802, 588], [824, 540], [831, 540], [838, 540], [845, 540], [852, 540], [860, 530], [860, 520], [857, 512], [837, 508]]) {
+  for (const [x, y] of [[727, 536], [727, 545], [727, 560], [727, 570], [734, 529], [808, 536], [808, 545], [808, 560], [808, 570], [742, 592], [790, 592], [826, 540], [838, 540], [850, 540], [863, 541], [863, 520], [856.6, 514.6], [837, 508.4]]) {
     b.cylinder(x, y, 1.1, deck, deck + 0.8, '#8a7a60', '#cfcabd', 6);
     b.tapered(isoTurned(x, y, 1.7), deck + 1.2, isoTurned(x, y, 0.4), deck + 4, '#5f9a5e');
   }
-  canopy([[815.5, 526], [815.5, 588]], 4.4, 11, white, 10, deck);
-  canopy([[815, 594.5], [778, 594.5]], 5, 11, white, 9, deck);
-  canopy([[716.6, 548], [716.6, 588]], 4, 10.6, white, 10, deck);
-  for (const [x, y] of [[815, 544], [863, 544], [718, 592], [813, 591]]) sail(x, y, deck, 5.2, 8.5);
-  for (const [x, y] of [[575, 592.5], [671, 593.5]]) sail(x, y, deck, 4.6, 7.5);
-  b.box(622, 592, 6.4, 6.4, deck + 6, deck + 6.5, '#fbfcfd');
-  for (const [dx, dy] of [[-3, -3], [3, -3], [3, 3], [-3, 3]]) b.box(622 + dx, 592 + dy, 0.4, 0.4, deck, deck + 6, '#dfe5ec');
+  canopy([[815.4, 512], [815.4, 543.6]], 4.4, 11, white, 10, deck);
+  canopy([[815.4, 554.4], [815.4, 592]], 4.4, 11, white, 10, deck);
+  canopy([[812.6, 598.4], [780, 598.4]], 5, 11, white, 9, deck);
+  canopy([[719.4, 557.6], [719.4, 592]], 4, 10.6, white, 10, deck);
+  for (const [x, y] of [[814.4, 549], [863.6, 549], [719.4, 598], [815.8, 598]]) sail(x, y, deck, 4.2, x > 800 ? 9.6 : 8.5);
+  for (const [x, y] of [[574.4, 598.6], [670.8, 598.4]]) sail(x, y, deck, 4.6, 7.5);
+  b.box(622.6, 598.4, 6, 6, deck + 6, deck + 6.5, '#fbfcfd');
+  for (const [dx, dy] of [[-2.8, -2.8], [2.8, -2.8], [2.8, 2.8], [-2.8, 2.8]]) b.box(622.6 + dx, 598.4 + dy, 0.4, 0.4, deck, deck + 6, '#dfe5ec');
   // Glass atrium with a garden in the middle of the Event Plaza deck
-  b.prism(isoBox(832, 512, 850, 531), deck, deck + 0.5, '#5f8f5f', '#e2dfd5');
-  gable(835, 515, 848, 529, deck + 0.6, deck + 6, '#a9cfd9');
-  for (let x = 835; x <= 848; x += 3.25) for (const side of [-1, 1]) bar([x, 522 + side * 7], deck + 0.6, [x, 522], deck + 6.1, 0.25, white);
+  b.prism(isoBox(833, 519, 846.4, 531), deck, deck + 0.5, '#5f8f5f', '#e2dfd5');
+  gable(834.6, 520.4, 845, 529.8, deck + 0.55, deck + 5.6, '#a9cfd9');
+  for (let x = 837.2; x <= 843; x += 2.6) for (const side of [-1, 1]) bar([x, 525.1 + side * 4.7], deck + 0.9, [x, 525.1], deck + 5.9, 0.22, white);
+
+  // The food court under the Exhibition Plaza
+  facade([[800.5, 405.4], [831.8, 437], [821.4, 447.4], [773.4, 447.4], [773.4, 432.4]], -0.2, 5.9, { wall: '#d3d6da', glass: '#8fb0c4', storey: 6, share: 0.5, fins: 5, fin: '#e3e6ea' });
 
   // Media tower: a white lattice cube on the lawn beside the station bridge
   const media = isoTurned(864.5, 595, 8.2);
@@ -400,34 +433,38 @@ function buildOutsideVenue(site, exterior) {
 
   // West: the ribbed skylight of the atrium, the sloped roofs around it, and the sails of the Rooftop Exhibition Area
   const roof4 = 29;
-  plane([[722, 306, roof4], [817, 306, roof4], [797, 327, 25], [743, 327, 25]], '#d0d1cf');
-  plane([[722, 306, roof4], [743, 327, 25], [743, 379, 25], [722, 400, roof4]], '#ece9e2');
-  for (const x of [745, 769, 793]) bar([x, 307], 29, [x, 326], 25.4, 1.4, white);
-  for (const y of [328, 352, 377]) bar([723, y], 29, [742, y], 25.4, 1.8, white);
-  b.prism(isoBox(744, 327, 796, 379), 20, 24.6, '#e9f0f2', '#b8c9d3');
-  b.prism(isoBox(746.5, 329.5, 793.5, 376.5), 24.6, 25, '#d3e6ec');
+  plane([[727, 312.6, roof4 - 1], [817, 312.6, roof4 - 1], [797, 326.4, 25], [743, 326.4, 25]], '#d0d1cf');
+  plane([[727, 312.6, roof4 - 1], [743, 326.4, 25], [743, 379, 25], [727, 400, roof4 - 1]], '#ece9e2');
+  for (const x of [746, 769, 791]) bar([x, 313], 28.6, [x, 326], 25.6, 1.4, white);
+  for (const y of [328, 352, 377]) bar([727.6, y], 28.6, [742, y], 25.6, 1.8, white);
+  b.prism(isoBox(744, 327, 794, 379), 20, 25, '#d3e6ec', '#b8c9d3');
   for (let k = 8; k < 94; k += 6.2) {
-    const p = [746.5 + Math.max(0, k - 47), 329.5 + Math.min(47, k)], q = [746.5 + Math.min(47, k), 329.5 + Math.max(0, k - 47)];
-    b.strip([p, q], 1.7, 26, '#fdfefe', 1);
+    const p = [746.5 + Math.max(0, k - 47) * 0.95, 329.5 + Math.min(47, k)], q = [746.5 + Math.min(47, k) * 0.95, 329.5 + Math.max(0, k - 47)];
+    b.strip([p, q], 1.7, 25.8, '#fdfefe', 0.76);
   }
-  b.strip([...isoBox(744, 327, 796, 379), [744, 327]], 1.8, 25.6, white, 1);
-  b.strip([[721, 418], [751, 385]], 7.6, [22, 26], '#c9c5bc', 4);
-  for (const [x, y] of [[741, 394], [762, 393], [741, 408]]) pyramid(isoBox(x - 7, y - 6.5, x + 7, y + 6.5), 17, [x, y], 21, '#ece9e3');
-  for (const [x, y] of [[866, 257], [866, 305], [865.5, 353], [817, 353], [817, 400.5], [866, 400.5]]) sail(x, y, 20.1, 5, 6.5);
-  for (let y = 262; y < 398; y += 6.8) if (Math.abs(y - 305) > 7 && Math.abs(y - 353) > 7) b.box(865, y, 1.2, 3.6, 20.1, 21, '#e8ebec', '#b9c2cf');
-  for (let y = 316; y < 392; y += 7.5) { b.cylinder(817, y, 1.3, 20.1, 20.9, '#8a7a60', '#d6d2c6', 6); b.tapered(isoTurned(817, y, 1.5), 21, isoTurned(817, y, 0.4), 23.4, '#5f9a5e'); }
+  b.strip([...isoBox(744.2, 327.2, 793.8, 378.8), [744.2, 327.2]], 1.8, 26, white, 1.2);
+  b.strip([[719.6, 415.6], [742.6, 392.6]], 6.6, [17, 26], '#c9d6dc', 3.6);
+  for (const [x, y] of [[757, 391], [766.6, 385]]) pyramid(isoBox(x - 4, y - 3.6, x + 4, y + 3.6), 13.6, [x, y], 17, '#ece9e3');
+  for (const [x, y] of [[862, 262], [862, 305], [862, 353], [823, 353], [823, 400], [862, 400]]) sail(x, y, 20.1, 5, 6.5);
+  for (let y = 262; y < 398; y += 6.8) if (Math.abs(y - 305) > 7 && Math.abs(y - 353) > 7) b.box(864.6, y, 1.2, 3.6, 20.1, 21, '#e8ebec', '#b9c2cf');
+  for (let y = 316; y < 392; y += 7.5) if (Math.abs(y - 353) > 6) { b.cylinder(822, y, 1.3, 20.1, 20.9, '#8a7a60', '#d6d2c6', 6); b.tapered(isoTurned(822, y, 1.5), 21, isoTurned(822, y, 0.4), 23.4, '#5f9a5e'); }
 
   // South: the car park's roof with its ramp, the planted strip and glazed passage on the bay side, and the white entrance roof
-  facade(isoBox(792, 2, 876, 35), -0.2, 27, { wall: '#aeb8bd', glass: '#66806f', storey: 3, share: 0.45, fins: 7, fin: '#cfd8dc', roof: '#e9edef' });
+  facade(isoBox(788, 2, 870, 36), -0.2, 27, { wall: '#aeb8bd', glass: '#66806f', storey: 3, share: 0.45, fins: 7, fin: '#cfd8dc', roof: '#e9edef' });
   b.strip([[806, 13], [842, 13]], 1.2, 28, '#cbd3d8', 1);
   for (const [i, x] of [798, 806, 813, 828, 838, 854].entries()) { b.box(x, 29.5, 2, 4.4, 27.1, 28.6, ['#f4f6f8', '#c0504a', '#dfe4ea', '#3b4a6b'][i % 4], '#2f3b59'); }
-  b.prism(isoBox(872, 25, 892, 210), -0.2, 13, '#7d9a66', '#d6dbe0');
-  facade([[889, 25], [894, 25], [894, 60], [890, 215], [885, 215], [888, 60]], 7, 13.8, { wall: '#eef1f4', glass: '#7fb4d6', storey: 6.8, share: 0.6, fins: 6, fin: white, roof: '#f3f6f7' });
-  const gate = isoTurned(866.5, 219.5, 20.5);
+  facade([[876.6, 27.4], [887, 27.4], [887, 219], [876.8, 219], [876.8, 206], [876.6, 206]], -0.2, 13.8, { wall: '#eef1f4', glass: '#7fb4d6', storey: 6.8, share: 0.6, fins: 6, fin: white, roof: '#f3f6f7' });
+  b.prism(isoBox(888, 27, 893, 216), -0.3, 1.6, '#7d9a66', '#d6dbe0');
+  // The passage from the South lobby to the Event Plaza, with the Rooftop Terrace on it
+  facade([[872.6, 252], [883.6, 252], [883.6, 461], [877.2, 488.8], [872.6, 488.8]], 5.9, 12.4, { wall: '#eef1f4', glass: '#7fb4d6', storey: 6.5, share: 0.55, fins: 6.4, fin: white });
+  b.prism([[872.6, 252], [883.6, 252], [883.6, 461], [877.2, 488.8], [872.6, 488.8]], 12.4, 12.4, '#d9cfb9');
+  b.strip([[883.3, 252.4], [883.3, 460.8]], 0.5, 13.4, white, 1); for (let y = 262; y < 420; y += 12) b.box(881, y, 2, 7, 12.42, 13.2, '#6b9a62', '#d8d4c8');
+  for (let y = 262; y < 480; y += 24) b.box(878, y, 1.8, 1.8, -0.2, 5.9, '#c3c9d2', '#aab2be');
+  const gate = isoTurned(866.5, 229.2, 20.5);
+  facade([[847.8, 231.2], [866.5, 249.6], [886.6, 229.8], [877.2, 220.4], [876.2, 220.4], [876.2, 206.8], [859, 206.8], [847.8, 217.8]], -0.2, 24, { wall: '#eef1f4', glass: '#8fbdd8', storey: 6, share: 0.72, fins: 4.4, fin: white });
   b.prism(gate, 24, 25.4, '#f3f5f6', '#cfd8df');
-  pyramid(isoTurned(867, 219.5, 6.6), 25.5, [867, 219.5], 28.6, '#a9ccd8');
-  for (const [x, y] of [[866.5, 203], [882, 219.5], [866.5, 236], [851, 219.5]]) b.box(x, y, 1.2, 1.2, 7, 24, white, '#d3dbe2');
-  for (const x of [797, 806, 815, 826]) b.box(x, 205, 6, 5, 19.8, 21.6, '#eef1f3', '#a9b4c4');
+  pyramid(isoTurned(867, 229.2, 6.6), 25.42, [867, 229.2], 28.6, '#a9ccd8');
+  for (const x of [797, 806, 815, 826]) b.box(x, 214, 5, 5, 19.82, 21.6, '#eef1f3', '#a9b4c4');
 }
 
 // ---- The Yagura Bridge, stations, pier, vehicles and landmarks ----
@@ -435,47 +472,48 @@ function buildOutsideLandmarks(site, exterior, outsideLabels) {
   const b = site, { plane, pyramid, barrel, facade, bar, truss, canopy, sail, gable } = isoShapes(b), white = '#f4f6f8', blue = '#2f7fd2';
   const layerHeight = { 1: 7, 2: 10, 3: 13, 4: 15 };
 
-  // Yagura Bridge: striped paving, white roofs on both sides, and four blue masts that lean away from the railway and hold it
-  for (let y = 600; y < 692; y += 3.4) b.strip([[757, y], [772.5, y]], 1.5, 7.16, '#a7a396', 0);
-  canopy([[777, 598], [777, 700], [777, 734], [777, 757]], 5, [12, 12, 6.5, 4.6], white, 9);
-  canopy([[753.5, 666], [753.5, 700], [753.5, 734], [753.5, 757]], 4.4, [12, 12, 6.5, 4.6], white, 9);
-  canopy([[749, 759.5], [780, 759.5]], 6, 4.6, white, 9);
-  for (const x of [755.6, 774.6]) {
-    for (const side of [-1, 1]) {
-      const foot = [x, 661 + side * 7.5], tip = [x, 661 + side * 10.5];
-      b.strip([[foot[0], foot[1] - 0.9], [foot[0], foot[1] + 0.9]], 1.7, 7.3, blue, 0.2);
-      for (let i = 0; i < 7; i++) {
-        const y = foot[1] + (tip[1] - foot[1]) * i / 7;
-        b.box(x, y, 1.7, 2.3, 7 + i * 2, 9.05 + i * 2, blue, '#2468b4');
-      }
-      for (const [h, far] of [[14, 14], [17, 20], [20, 26]]) bar([x, foot[1] + side * (h - 7) * 0.21], h, [x, foot[1] + side * far], 7.3, 0.28, '#29344f');
-    }
+  // Yagura Bridge: striped paving, a white roof along each side, and four blue masts beside the deck. They lean away from the
+  // railway that passes over the middle and hold the bridge with cables.
+  const deckAt = (x, y) => y < 700 ? 7 : Math.max(0, 7 * (733 - y) / 33);
+  for (let y = 606; y < 698; y += 3.4) b.strip([[762.2, y], [773.4, y]], 1.5, 7.02, '#a7a396', 0);
+  canopy([[776.4, 603], [776.4, 700], [776.4, 733], [776.4, 756.4]], 5, [10.4, 10.4, 3.9, 3.9], white, 9, deckAt);
+  canopy([[759.6, 676], [759.6, 700], [759.6, 733], [759.6, 756.4]], 4.6, [10.4, 10.4, 3.9, 3.9], white, 9, deckAt);
+  canopy([[756.8, 759.6], [779, 759.6]], 6, 3.9, white, 9);
+  for (const x of [755.2, 780.8]) for (const side of [-1, 1]) {
+    const foot = 663.6 + side * 9.4, lean = side * 3.6, inner = x < 768 ? 756.4 : 779.6;
+    b.box((x + inner) / 2, foot, Math.abs(x - inner) + 2, 3.2, 5.6, 7.3, blue, '#2468b4');
+    plane([[x - 0.8, foot - 1.2, 7.3], [x + 0.8, foot - 1.2, 7.3], [x + 0.8, foot - 0.9 + lean, 22], [x - 0.8, foot - 0.9 + lean, 22]], blue); plane([[x - 0.8, foot + 1.2, 7.3], [x + 0.8, foot + 1.2, 7.3], [x + 0.8, foot + 0.9 + lean, 22], [x - 0.8, foot + 0.9 + lean, 22]], blue);
+    for (const dx of [-0.8, 0.8]) plane([[x + dx, foot - 1.2, 7.3], [x + dx, foot + 1.2, 7.3], [x + dx, foot + 0.9 + lean, 22], [x + dx, foot - 0.9 + lean, 22]], blue, 0.86);
+    plane([[x - 0.8, foot - 0.9 + lean, 22], [x + 0.8, foot - 0.9 + lean, 22], [x + 0.8, foot + 0.9 + lean, 22], [x - 0.8, foot + 0.9 + lean, 22]], '#4b95e0');
+    for (const [h, far] of [[13.5, 13], [17, 19], [20.6, 25]]) { const y = foot + lean * (h - 7.3) / 14.7 + side * 1.1; bar([x, y], h, [x, foot + side * far], 7, 0.24, '#29344f'); }
+    b.box(x, foot + side * 19, 0.7, 15, 6, 6.98, blue, '#2468b4');
   }
   // The covered way winds from the bridge along the Symbol Promenade to Kokusai-tenjijo Station
-  canopy([[751, 763], [743, 775], [743, 815], [728, 836], [727.5, 936], [724, 945], [723, 1024], [714, 1035], [640, 1036]], 4.6, 4.2, white, 10);
-  canopy([[636, 1036], [618, 1024], [609, 1004], [608, 975]], 4.6, 4.2, white, 10);
-  canopy([[706, 1030], [710, 1020], [710, 946], [700, 935], [672, 933]], 4.6, 4.2, white, 10);
+  canopy([[753.4, 761.6], [743, 775], [743, 815], [728, 836], [727.5, 936], [724, 945], [723, 1024], [714, 1034.6], [670, 1035]], 4.6, 3.9, white, 10);
+  canopy([[637, 1036], [618, 1024], [609, 1004], [608, 975]], 4.6, 3.9, white, 10);
+  canopy([[709.6, 1030], [710, 946], [700, 935], [672, 933]], 4.6, 3.9, white, 10);
   b.prism(isoBox(673, 952, 678, 1017), -0.3, 0.1, '#aeb6c8');
   b.prism(isoBox(689, 952, 694, 1017), -0.3, 0.1, '#aeb6c8');
 
-  // Yurikamome: a pale blue girder with raised edges on round piers
+  // Yurikamome: two pale blue girders side by side with raised edges, on shared round piers
+  const track = 13.4;
   for (const [kind, layer, points] of venueSite.rails) {
     if (kind !== 'y' || layer <= 0) continue;
-    const top = (layerHeight[layer] || 12) + 0.4;
     const side = by => points.map((p, i) => {
       const a = points[Math.max(0, i - 1)], c = points[Math.min(points.length - 1, i + 1)], l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
       return [p[0] - (c[1] - a[1]) / l * by, p[1] + (c[0] - a[0]) / l * by];
     });
-    b.strip(points, 6.4, top, '#a9bccb', 2);
-    b.strip(points, 1.2, top + 0.1, '#6b7893', 0.1);
-    if (points.length > 2) for (const edge of [side(3), side(-3)]) b.strip(edge, 0.5, top + 1.1, '#c9dae6', 1.4);
+    b.strip(points, 4.3, track, '#a9bccb', 1.8);
+    b.strip(points, 1, track + 0.03, '#6b7893', 0);
+    if (points.length > 2) for (const edge of [side(2.1), side(-2.1)]) b.strip(edge, 0.36, track + 1, '#c9dae6', 1.3);
     for (const { at: [x, y] } of isoAlong(points, 34, 17)) {
-      b.box(x, y, 3.4, 3.4, top - 3.4, top - 1.9, '#b7c1cd', '#9aa6b6');
-      b.cylinder(x, y, 1.2, -0.3, top - 3.3, '#b3bdc9', '#97a3b4');
+      if (Math.abs(x - 768) < 18 || Math.abs(x - 868) < 8) continue;
+      b.box(x, y, 2.6, 2.6, track - 3.2, track - 1.82, '#b7c1cd', '#9aa6b6');
+      b.cylinder(x, y, 1.1, -0.3, track - 3.22, '#b3bdc9', '#97a3b4');
     }
   }
   for (const [, layer, points] of venueSite.roads) {
-    if (layer <= 0) continue;
+    if (layer <= 0 || points.every(([x, y]) => x > 615 && x < 655 && y > 250 && y < 445)) continue;
     const top = (layerHeight[layer] || 7) - 1.1;
     for (const { at: [x, y] } of isoAlong(points, 30, 15)) b.cylinder(x, y, 1.1, -0.3, top, '#8998b5', '#6d7c9e');
   }
@@ -495,10 +533,13 @@ function buildOutsideLandmarks(site, exterior, outsideLabels) {
     }
     for (const u of [-half + 12, half - 12]) for (const v of [-w + 5, w - 5]) { const [x, y] = at(u, v); b.cylinder(x, y, 1.4, -0.3, 6.5, '#c3c9d2', '#a4adba'); }
   };
+  // The tracks run in through the open ends
+  const mouth = (cx, cy, half, wide, along) => { for (const end of [-1, 1]) { const u = end * (half + 0.06), at = v => along === 'x' ? [cx + u, cy + v] : [cx + v, cy + u]; for (const v of [-wide / 4, wide / 4]) { const p = at(v - 2.4), q = at(v + 2.4); plane([[...p, 13.4], [...q, 13.4], [...q, 18], [...p, 18]], '#2b3957', 0.9); } } };
+  mouth(952.5, 662.3, 33, 21, 'x'); mouth(512.8, 978.5, 33.5, 27, 'y');
   station(952.5, 662.3, 66, 21, 'x');
   station(512.8, 978.5, 67, 27, 'y');
   // Station bridge: from the Yurikamome concourse over the road, with its covered way to the plaza
-  canopy([[817, 584], [872, 636], [899, 636], [899, 655]], 6.5, 11.4, '#cfd5da', 9, 7);
+  canopy([[822.4, 588.6], [872, 636], [899, 636], [899, 651]], 6, 10.9, '#cfd5da', 9, 7.1);
 
   // Kokusai-tenjijo Station (Rinkai Line): a white tent roof and an arched glass front
   facade(isoBox(600, 1045, 718, 1082), -0.2, 8, { wall: '#cfd3d6', glass: '#8398b0', storey: 8, share: 0.35, fins: 8, fin: '#dfe3e6', roof: '#c2c5c6' });
@@ -508,13 +549,13 @@ function buildOutsideLandmarks(site, exterior, outsideLabels) {
   b.box(654, 1039.6, 26, 1, 2.6, 4.6, '#4d5b78', '#4d5b78');
 
   // Ariake Passenger Terminal: white stepped roofs on the quay, a round terrace, and the roofed pontoon
-  b.prism([[900, 501], [927, 501], [927, 575], [922, 588], [910, 590], [902, 580], [900, 572]], -3.4, 0.4, '#cdc6bb', '#a9a79f');
+  b.prism([[900, 501], [927.6, 501], [927.6, 575], [922, 588], [910, 590], [902, 580], [900, 572]], -0.7, 0.4, '#cdc6bb', '#a9a79f');
   for (const [x0, y0, x1, y1, h] of [[913, 501, 927, 512, 7.6], [913, 512, 927, 529, 8.6], [913, 529, 927, 546, 7.8], [900, 507, 913, 524, 9.4], [900, 524, 913, 541, 8.6], [900, 541, 913, 558, 9.2], [900, 558, 913, 576, 8.4]]) {
     facade(isoBox(x0, y0, x1, y1), 0.4, h, { wall: '#dfe2e4', glass: '#7ea3ba', storey: 4, share: 0.55, fins: 4, fin: white });
     barrel(x0, y0, x1, y1, h, 1.5, '#fafbfb', 'x', 6, 0.7);
   }
-  b.strip([[927, 517.5], [945, 517.5]], 4, [0.6, -2.2], '#d5d9dc', 0.5);
-  for (const y of [514.8, 520.2]) truss([927, y], [945, y], 0.4, 2.6, 4.5, white, 0.35);
+  b.strip([[927.8, 517.5], [944.8, 517.5]], 4, [0.45, -1.9], '#d5d9dc', 0.5);
+  for (const y of [515.2, 519.8]) truss([928.2, y], [944.6, y], 0.6, 2.6, 4.5, white, 0.3);
   b.prism(isoBox(945, 512.5, 987, 522.5), -3.7, -2.4, '#b9bfc6', '#6f7b92');
   canopy([[946, 517.5], [986, 517.5]], 9.4, 1.6, '#fafbfb', 7, -2.4);
 
@@ -527,11 +568,10 @@ function buildOutsideLandmarks(site, exterior, outsideLabels) {
   for (const [x, y, h] of [[806.2, 614.6, 10], [803.9, 604.9, 14]]) b.box(x, y, 1.9, 2, h - 2, h + 1.6, '#dc4a42', '#b93630');
 
   // Trains, buses, taxis and the water bus
-  const heights = { 2: 10.5, 3: 13.5, 4: 15.5 };
   const line = venueSite.rails.filter(([kind, layer, points]) => kind === 'y' && layer >= 2 && points.length > 4).sort((p, q) => q[2].length - p[2].length);
-  for (const [track, first] of [[line.find(([, layer]) => layer === 3), 218], [line[0], 380]]) {
-    if (!track) continue;
-    const [, layer, points] = track, base = heights[layer];
+  for (const [rails, first] of [[line.find(([, layer]) => layer === 3), 218], [line[0], 380]]) {
+    if (!rails) continue;
+    const [, , points] = rails, base = track;
     for (const { at, way } of isoAlong(points, 9.4, first).slice(0, 6)) {
       const end = [at[0] + way[0] * 8.7, at[1] + way[1] * 8.7];
       b.prism(isoSegment(at, end, 2.6), base + 0.4, base + 3.7, '#eef2f6', '#e9eef4');
@@ -545,6 +585,7 @@ function buildOutsideLandmarks(site, exterior, outsideLabels) {
     b.box(x, y, ...size(length * 0.95, wide + 0.08), high * 0.5, high * 0.84, '#27365a', '#27365a');
     if (stripe) b.box(x, y, ...size(length + 0.06, wide + 0.06), high * 0.22, high * 0.42, stripe, stripe);
   };
+  const standing = [[975, 640.5], [963, 640.5], [607, 648.5], [681, 965], [681, 985], [697, 975], [840, 580], [887, 558], [870, 526], [883, 643], [735, 671], [614, 1012], [620, 1012], [626, 1012], [632, 1012]];
   // Toei buses are cream and green; the airport and shuttle coaches are white and red
   for (const [x, y, along] of [[975, 640.5, 'x'], [963, 640.5, 'x'], [607, 648.5, 'x'], [681, 965, 'y'], [681, 985, 'y'], [697, 975, 'y'], [840, 580, 'x'], [887, 558, 'y']]) vehicle([x, y], 11, 2.6, 3.2, '#6fbf5a', '#f4f1dc', along);
   for (const [x, y, along] of [[870, 526, 'y'], [883, 643, 'y'], [735, 671, 'x']]) vehicle([x, y], 12, 2.6, 3.4, '#f4f5f6', '#cf3d3d', along);
@@ -555,7 +596,7 @@ function buildOutsideLandmarks(site, exterior, outsideLabels) {
     if (kind < 3 || layer !== 0) continue;
     for (const { at: [x, y], way } of isoAlong(points, 26, 9)) {
       const chance = isoChance(x, y);
-      if (chance < 0.5) continue;
+      if (chance < 0.5 || standing.some(([u, v]) => Math.hypot(u - x, v - y) < 12)) continue;
       const big = chance > 0.93, half = big ? 5 : 2.2, wide = big ? 2.5 : 1.9, off = kind >= 4 ? 3.6 : 2.2;
       const p = [x - way[1] * -off, y + way[0] * -off], ends = [[p[0] - way[0] * half, p[1] - way[1] * half], [p[0] + way[0] * half, p[1] + way[1] * half]];
       const paint = paints[Math.floor(chance * 997) % paints.length];
@@ -587,7 +628,7 @@ function buildOutsideLandmarks(site, exterior, outsideLabels) {
 // Buildings with a model of their own. site.js still has their plain outlines; "at" finds and skips those.
 const isoModeled = [
   [979, 774], [1099, 771], [829, 765], [601, 725], [674, 812], [405, 857], [313, 887], [411, 1016], [980, 956], [581, 1013], [566, 1029], [1069, 1035],
-  [914, 546], [665, 1064], [713, 1050], [618, 540], [952, 662], [519, 983], [569, 161], [336, 182], [359, 63], [491, 155], [492, 230],
+  [914, 546], [665, 1064], [713, 1050], [864, 597], [752, 755], [389, 1003], [368, 1035], [748, 982], [618, 540], [952, 662], [519, 983], [569, 161], [336, 182], [359, 63], [491, 155], [492, 230],
 ];
 // "pick" gives the mesh builder for a building of this outline and height, so that towers in front of the venue can fade.
 function buildOutsideCity(pick, outsideLabels) {
@@ -628,19 +669,19 @@ function buildOutsideCity(pick, outsideLabels) {
   {
     const body = [[824, 695], [838, 695], [843.5, 689], [849, 695], [863, 695], [863, 733], [858, 738], [829, 738], [824, 733]], tall = [[828, 786], [857, 786], [862, 791], [862, 818], [850, 818], [842, 827], [834, 818], [823, 818], [823, 791]];
     const b = pick(isoBox(823, 690, 863, 827), 116), { facade, plane, truss } = isoShapes(b), wall = '#6d8fc0', glass = '#2f5fa3', fin = '#a9c0e0';
-    facade(isoBox(811, 703, 826, 833), -0.2, 11, { wall: '#aeb9ca', glass: '#4b6f9f', storey: 5, share: 0.6, fins: 5, fin: '#c9d4e3', roof: '#b8c0cc' });
-    for (const [ring, high, cx, cy] of [[body, 70, 843.5, 715], [tall, 107, 842.5, 803]]) {
+    for (const [y0, y1] of [[703, 742], [779, 833]]) facade(isoBox(811, y0, 822.6, y1), -0.2, 11, { wall: '#aeb9ca', glass: '#4b6f9f', storey: 5, share: 0.6, fins: 5, fin: '#c9d4e3', roof: '#b8c0cc' });
+    for (const [ring, high, cx, cy, pad] of [[body, 70, 843.5, 713, 733.5], [tall, 107, 842.5, 808, 793]]) {
       facade(ring, -0.2, high, { wall, glass, storey: 4.1, share: 0.68, fins: 3.6, fin });
       b.prism(ring, high, high, '#8d97a8');
       // The roof is an open frame above the plant
-      facade(isoBox(cx - 13, cy - 13, cx + 13, cy + 13), high, high + 4.5, { wall: '#aab4c4', glass: '#5b6a86', storey: 2.2, share: 0.5, roof: '#79849a' });
-      b.strip([...ring, ring[0]], 1.2, high + 5, '#c3d0e2', 1.2);
-      for (const [x, y] of ring) b.box(x, y, 0.8, 0.8, high, high + 5, '#c3d0e2', '#8fa5c6');
-      for (let d = -12; d <= 12; d += 6) { b.strip([[cx - 18, cy + d], [cx + 18, cy + d]], 0.5, high + 5, '#c3d0e2', 0.5); b.strip([[cx + d, cy - 18], [cx + d, cy + 18]], 0.5, high + 5, '#c3d0e2', 0.5); }
+      facade(isoBox(cx - 13, cy - (high > 100 ? 3 : 13), cx + 13, cy + 12), high, high + 4.5, { wall: '#aab4c4', glass: '#5b6a86', storey: 2.2, share: 0.5, roof: '#79849a' });
+      b.strip([...ring, ring[0]], 1.2, high + 6.2, '#c3d0e2', 1.2);
+      for (const [x, y] of ring) b.box(x, y, 0.8, 0.8, high, high + 4.98, '#c3d0e2', '#8fa5c6');
+      for (let y = Math.min(...ring.map(p => p[1])) + 4; y < Math.max(...ring.map(p => p[1])) - 3; y += 5) { const [l, r] = isoCross(ring, 1, y); if (Math.abs(y - pad) > (high > 100 ? 11 : 7.4)) b.strip([[l + 0.6, y], [r - 0.6, y]], 0.5, high + 5.6, '#c3d0e2', 0.5); }
     }
     b.prism(isoTurned(843.5, 793, 10), 107, 113.5, '#6fbf98', '#dfe5ea');
-    b.prism(isoTurned(842.5, 733.5, 6.5), 70, 76, '#b8c0cc', '#9fabc0');
-    const hall = [[823, 743], [853, 743], [860, 750], [860, 769], [852, 778], [824, 776], [817, 768], [817, 750]];
+    b.prism(isoTurned(843.5, 731, 6), 70, 74.5, '#b8c0cc', '#9fabc0');
+    const hall = [[823, 743.4], [853, 743.4], [860, 750], [860, 769], [852, 778], [824, 776], [817, 768], [817, 750]];
     facade(hall, -0.2, 26, { wall: '#c9d9e2', glass: '#7fb3c4', storey: 5, share: 0.8, fins: 4, fin: '#e2ecf1' });
     b.prism(hall, 26, 26, '#a5cbd3');
     for (let k = -34; k <= 34; k += 6.5) {
@@ -669,8 +710,8 @@ function buildOutsideCity(pick, outsideLabels) {
     const b = pick(isoBox(549, 785, 720, 841), 80), { facade } = isoShapes(b), wall = '#dedbd4', glass = '#667a97';
     facade([[599, 790], [637, 790], [637, 783], [711, 783], [716, 790], [720, 800], [708, 808], [718, 823], [702, 829], [707, 838], [687, 840], [600, 840]], -0.2, 15, { wall: '#d5d3cd', glass: '#7e93a8', storey: 5, share: 0.45, fins: 7, fin: '#e6e4df', roof: '#b9bcc0' });
     facade(hotel, 15, 75, { wall, glass, storey: 3.5, share: 0.5, fins: 2.9, fin: wall, roof: '#bfc2c6' });
-    facade(isoBox(648, 789, 666, 806), 60, 88, { wall, glass, storey: 7, share: 0.3, roof: '#cfd2d5' });
-    b.strip([[695, 805], [709, 798]], 9, 80, '#c9cdd2', 4); b.box(626, 806, 26, 9, 75, 78.4, '#cdd1d6', '#9aa4b4');
+    facade([[648, 801.4], [665.6, 800.4], [665.6, 811], [648, 812.6]], 75.02, 88, { wall, glass, storey: 6.5, share: 0.3, roof: '#cfd2d5' });
+    b.strip([[691, 801.6], [704, 794.4]], 7, 79, '#c9cdd2', 3.96); b.box(626, 806, 26, 9, 75, 78.4, '#cdd1d6', '#9aa4b4');
     facade(isoBox(549, 791, 592, 839), -0.2, 40, { wall: '#d3d1cb', glass: '#75879d', storey: 4.6, share: 0.45, fins: 5, fin: '#dfddd7', roof: '#b3b7bc' });
     for (const [x, y] of [[560, 800], [575, 800], [560, 812], [562, 829], [578, 829]]) plant(b, x, y, 9, 5, 40);
     plant(b, 618, 829, 22, 10, 15, 1.4); plant(b, 665, 830, 32, 9, 15, 1);
@@ -706,9 +747,9 @@ function buildOutsideCity(pick, outsideLabels) {
   {
     const b = pick(isoBox(932, 939, 1012, 974), 91), { facade } = isoShapes(b), wall = '#eceae6', glass = '#7d8ba0';
     facade(isoBox(933, 939, 1011.5, 958), -0.2, 84, { wall, glass, storey: 4, share: 0.36, fins: 3.4, fin: wall, roof: '#c9cbce' });
-    facade(isoBox(932, 956, 950, 973.5), -0.2, 91, { wall, glass, storey: 4, share: 0.3, fins: 4, fin: wall, roof: '#d3d5d7' });
-    facade(isoBox(992, 958, 1011.5, 974), -0.2, 66, { wall, glass, storey: 4, share: 0.36, fins: 3.4, fin: wall, roof: '#8fae7a' });
-    facade(isoBox(950, 958, 992, 974), -0.2, 9, { wall, glass, storey: 4.5, share: 0.5, roof: '#aab0b8' });
+    facade(isoBox(932, 958.2, 949.8, 973.5), -0.2, 91, { wall, glass, storey: 4, share: 0.3, fins: 4, fin: wall, roof: '#d3d5d7' });
+    facade(isoBox(992.2, 958.2, 1011.5, 974), -0.2, 66, { wall, glass, storey: 4, share: 0.36, fins: 3.4, fin: wall, roof: '#8fae7a' });
+    facade(isoBox(950, 958.2, 992, 974), -0.2, 9, { wall, glass, storey: 4.5, share: 0.5, roof: '#aab0b8' });
     pad(b, 975, 948, 6, 84); b.prism(isoBox(951, 939.5, 958, 940.5), 80, 83, '#d23c3c', '#d23c3c');
     label(972, 955, 94, 'Sotetsu Grand Fresa');
   }
@@ -740,8 +781,8 @@ function buildOutsideCity(pick, outsideLabels) {
 
   // Harbor warehouses behind the East halls: long shallow roofs, two of them faded pink-brown
   for (const [ring, paint, high] of [
-    [[[279, 97], [443, 138], [418, 252], [241, 213]], '#eceeeb', 13], [[[300, 10], [462, 25], [430, 136], [272, 100]], '#d9c4b8', 13],
-    [[[462, 97], [537, 97], [537, 205], [462, 205]], '#d9c4b8', 12], [[[438, 205], [555, 205], [555, 254], [438, 254]], '#d9c4b8', 12],
+    [[[279, 97], [443, 138], [418, 252], [241, 213]], '#eceeeb', 13], [[[300, 10], [462, 25], [432, 131.6], [276, 92]], '#d9c4b8', 13],
+    [[[462, 97], [537, 97], [537, 205], [462, 205]], '#d9c4b8', 12], [[[438, 206], [555, 206], [555, 254], [438, 254]], '#d9c4b8', 12],
     [[[180, 164], [240, 176], [228, 232], [168, 214]], '#d8c2b3', 10],
   ]) {
     const b = pick(ring, high), { facade, plane } = isoShapes(b);
@@ -819,5 +860,8 @@ function buildOutsideGround(b) {
   flat([[935, 600], [1140, 598], [1140, 640], [890, 645], [890, 604]], -0.42, '#7a9c62');
   // Garden north of the Reception Hall and the lawns by the plaza
   flat([[650, 553], [716, 553], [716, 640], [545, 640], [545, 600], [600, 578]], -0.42, '#7f9f68'); flat([[822, 598], [880, 598], [880, 640], [788, 640], [788, 598]], -0.42, '#7f9f68'); flat([[656, 602], [702, 602], [708, 622], [640, 626]], -0.4, '#98a0b2');
+  // The pond between the restaurants under the North Concourse and the garden, with its stepped edge
+  const pond = [[610, 579], [641, 548], [647, 550], [650, 553], [648.6, 556], [649, 559], [645, 561], [641, 562.6], [640, 565], [635, 566], [631, 567], [630, 571], [627.6, 573], [627.4, 577], [625, 580.6]];
+  flat(pond, -0.39, '#5f93a8'); b.strip([...pond, pond[0]], 1.1, -0.34, '#dcdad0', 0.04);
   for (const [p, q] of [[[640, 566], [668, 600]], [[702, 556], [640, 634]], [[676, 558], [688, 582]], [[630, 604], [712, 600]], [[600, 612], [700, 622]], [[720, 602], [656, 640]], [[660, 602], [668, 640]], [[694, 590], [712, 640]], [[560, 612], [640, 640]]]) b.strip([p, q], 1.8, -0.38, '#cfcdc4', 0);
 }

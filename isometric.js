@@ -88,43 +88,6 @@ const firstFloor = [
     ],
   },
 ];
-const floorConnections = [
-  [
-    [160, 448],
-    [215, 448],
-    [235, 459],
-    [518, 459],
-    [551, 474],
-    [534, 504],
-    [477, 504],
-    [470, 495],
-    [207, 495],
-    [176, 508],
-    [156, 490],
-  ],
-  [
-    [643, 414],
-    [687, 420],
-    [709, 420],
-    [709, 413],
-    [782, 413],
-    [782, 420],
-    [798, 420],
-    [783, 438],
-    [747, 451],
-    [704, 451],
-    [674, 439],
-    [636, 438],
-  ],
-  [
-    [831, 258],
-    [852, 259],
-    [852, 202],
-    [783, 202],
-    [783, 215],
-    [810, 215],
-  ],
-];
 const rectangle = ([x, y, w, h]) => [
   [x, y],
   [x + w, y],
@@ -174,39 +137,6 @@ const concourseLabels = [
   [333, 481, 'East Galleria'],
   [700, 430, 'Walkway to the West Halls'],
 ];
-
-// OpenStreetMap's indoor points (site.js) join their floor's facilities, unless the same kind of facility is already
-// listed within about 25 m, or the point lies outside every room, hall and concourse drawn on that floor.
-const indoorMerge = { kept: 0, duplicate: 0, outside: 0 };
-if (typeof venueSite !== 'undefined') {
-  const insidePoly = ([x, y], P) => {
-    let c = false;
-    for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
-      const [xi, yi] = P[i], [xj, yj] = P[j];
-      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
-    }
-    return c;
-  };
-  const wingRects = firstFloor.map(({ rect: [x, y, w, h] }) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
-  for (const [floor, data] of Object.entries(venueSite.indoor || {})) {
-    const level = venueLevels[floor];
-    if (!level) continue;
-    const shapes = [...level.rooms.map((room) => room.points), ...(floor === '1F' ? [...floorConnections, ...wingRects] : [])];
-    for (const [kind, x, y, name] of data.pois) {
-      if (!venueFacilityTypes[kind]) continue;
-      // OpenStreetMap's "level 1" Tully's is on the 2F plaza by the Event Plaza (Comiket's C109 notes, p16 and p32);
-      // the 7-Eleven beside it really is on 1F
-      const deck = floor === '1F' && name === "Tully's Coffee";
-      const target = deck ? venueLevels['2F'] : level;
-      if (target.facilities.some((f) => f[0] === kind && Math.hypot(f[1] - x, f[2] - y) < 25)) indoorMerge.duplicate++;
-      else if (!deck && !shapes.some((P) => insidePoly([x, y], P))) indoorMerge.outside++;
-      else {
-        target.facilities.push([kind, x, y, name || venueFacilityTypes[kind][0]]);
-        indoorMerge.kept++;
-      }
-    }
-  }
-}
 
 function buildIsometricRoutes(fromKey, toKey) {
   const from = venueRoutes.from[fromKey], to = venueRoutes.to[toKey];
@@ -401,7 +331,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const above = (1 - easeOpacity((ratio - fadeFrom) / (fadeTo - fadeFrom))) * (1 - reveal);
     fadeContext(world.lowerHalls, first && throughWanted ? 0.55 : !outside && index >= 2 ? solidFloor * (index === 2 ? 0.82 : index <= 4 ? 0.62 : 0.48) : 0, dt);
     fadeContext(world.westSouthBase, !throughWanted && (level === '4F' || level === '5F') ? 0.72 : 0, dt);
-    fadeContext(world.towerBase, throughWanted ? 0.1 : outside ? 1 : first ? 0.72 * above : index >= 2 ? 0.78 : 0, dt);
+    floors['1F'].inside.visible = !outside;
+    // The tower's legs are rooms on 1F and 2F, so they stand as solid shafts only outside and under the tower's own floors
+    fadeContext(world.towerBase, throughWanted ? 0.1 : outside ? 1 : index >= 6 ? 0.78 : 0, dt);
     for (const tier of world.towerTiers) {
       const showTier = throughWanted ? 0.1 : outside ? 1 : first ? 0.72 * above : index >= 2 && tier.high <= isoHeight[level] + 1.2 ? 0.74 : 0;
       fadeContext(tier.mesh, showTier, dt);
@@ -419,6 +351,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       else if (relative === -2) opacity = 0.58;
       else if (relative <= -3) opacity = 0.44;
       else if (relative === 1) opacity = 0.28 * above;
+      if (opacity > 0) floors[key].build?.();
       fadeContext(floors[key].group, opacity, dt);
     });
     const closedCap = (outside ? 1 : 1 - 0.86 * easeOpacity((ratio - 1) / 0.7)) * solid;
@@ -976,6 +909,15 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     renderer.render(scene, camera);
     drawOverlay(dt);
   }
+  // Build the floors nobody has opened yet while the page has nothing else to do, one at a time
+  const whenIdle = window.requestIdleCallback ? task => requestIdleCallback(task, { timeout: 4000 }) : task => setTimeout(task, 400);
+  function buildAhead() {
+    const next = ['2F', '4F', '3F', '6F', '7F', '8F', '5F', 'B1'].find(key => floors[key].build);
+    if (!next) return;
+    floors[next].build();
+    whenIdle(buildAhead);
+  }
+  setTimeout(() => whenIdle(buildAhead), 1500);
   function schedule() {
     if (!frame) frame = requestAnimationFrame(render);
   }
