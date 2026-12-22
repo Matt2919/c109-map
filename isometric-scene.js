@@ -115,19 +115,21 @@ function isoBackdropMesh() {
   return mesh;
 }
 
+// Parsed colors by their text: the scene has hundreds of thousands of triangles in a few hundred colors.
+const isoPaints = new Map();
 function isoMeshBuilder() {
   const T = C109Three;
   const vertices = [], colors = [];
-  const color = new T.Color();
   // "shade" is one number for the face, or one per corner.
   function triangle(a, b, c, paint, shade = 1) {
-    [a, b, c].forEach((point, i) => {
-      const light = Array.isArray(shade) ? shade[i] : shade;
+    let color = isoPaints.get(paint);
+    if (!color) isoPaints.set(paint, color = new T.Color(paint));
+    for (let i = 0; i < 3; i++) {
+      const point = i === 0 ? a : i === 1 ? b : c, light = typeof shade === 'number' ? shade : shade[i];
       const sunny = Math.max(0, Math.min(1, (light - 0.6) / 0.4));
-      color.set(paint);
       vertices.push(point.x, point.y, point.z);
       colors.push(color.r * light * (0.88 + 0.16 * sunny), color.g * light * (0.95 + 0.06 * sunny), color.b * light * (1.1 - 0.14 * sunny));
-    });
+    }
   }
   function quad(a, b, c, d, paint, shade) {
     const each = Array.isArray(shade) ? shade : null;
@@ -371,9 +373,9 @@ function isoWalkwayMesh(paths, base) {
 // The coast. site.js cuts the bay off at the edge of its data, which drew the shore as a straight bright line across the
 // water. The land here follows the same coast points and runs on past the data, so the edge fades out instead.
 const isoLand = [
-  [370, -420], [244, 20], [173, 271], [-33, 382], [-253, 741], [-700, 1470], [-700, 1900], [1900, 1900], [1900, 482], [928, 488], [923, 20], [918, -420],
+  [370, -420], [244, 20], [173, 271], [-33, 382], [-253, 741], [-700, 1470], [-700, 1900], [1900, 1900], [1900, 585], [927, 593], [923, 20], [918, -420],
 ];
-const isoCoasts = [[[370, -420], [244, 20], [173, 271], [-33, 382], [-253, 741], [-700, 1470]], [[1900, 482], [928, 488], [923, 20], [918, -420]]];
+const isoCoasts = [[[370, -420], [244, 20], [173, 271], [-33, 382], [-253, 741], [-700, 1470]], [[1900, 585], [927, 593], [923, 20], [918, -420]]];
 const isoInside = ([x, y], ring) => {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -418,13 +420,6 @@ function isoJoints(ring, step) {
   return lines;
 }
 
-// Names for the mapped buildings. The label stands on the building it belongs to: [text, priority, note]
-const isoBuildingNames = {
-  'Tokyo Fashion Town Building': ['TFT Building', 1, 'Changing / Cloak'],
-  'Ariake Frontier Building': ['Ariake Frontier', 0], 'Ariake Park Building': ['Ariake Park Bldg', 0],
-  'Ariake Central Tower': ['Ariake Central Tower', 0], 'TOC Ariake': ['TOC Ariake', 0],
-  'SOTETSU GRAND FRESA TOKYO-BAY ARIAKE': ['Sotetsu Grand Fresa', 0], 'Cancer Institute Hospital': ['Cancer Institute Hospital', 0],
-};
 // Does a building stand in front of the parts of the venue you came to see? The numbers are the map's two screen axes.
 function isoBlocks(poly, height) {
   const across = ([x, y]) => x - 0.83 * y, down = ([x, y]) => -(-0.24 * x - 0.49 * y);
@@ -433,18 +428,6 @@ function isoBlocks(poly, height) {
     const x = across(point), y = down(point);
     return x > Math.min(...xs) && x < Math.max(...xs) && y > top && y < foot;
   });
-}
-// Cooling units in rows along two edges of a hall roof
-function isoRoofPlant(builder, points, height) {
-  const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
-  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  for (const y of [y0 + 9, y1 - 9]) {
-    for (let x = x0 + 14; x < x1 - 10; x += 15) {
-      if (![[-5, -4], [5, -4], [5, 4], [-5, 4]].every(([a, b]) => isoInside([x + a, y + b], points))) continue;
-      builder.box(x, y, 6.5, 3.6, height, height + 1.9, '#d6e0ee', '#8b9cbd');
-      builder.box(x, y, 2.4, 2.4, height + 1.9, height + 2.2, '#5d6f98', '#5d6f98');
-    }
-  }
 }
 function buildIsometricVenue() {
   const T = C109Three;
@@ -463,7 +446,7 @@ function buildIsometricVenue() {
   const labels = [];
   const outsideLabels = [];
   const outsideFrame = [];
-  const deckPaint = '#7187b8', edgePaint = '#435985';
+  const deckPaint = '#97a0b4', edgePaint = '#68728d';
   const first = isoMeshBuilder(), exterior = isoMeshBuilder(), towerBase = isoMeshBuilder();
   const lowerHalls = isoMeshBuilder(), westSouthBase = isoMeshBuilder();
   const site = isoMeshBuilder(), terrain = isoMeshBuilder();
@@ -482,7 +465,7 @@ function buildIsometricVenue() {
   const seaLevel = -3.6;
   terrain.prism([...isoCoasts[0], [-900, 1470], [-900, -500], [370, -500]], seaLevel, seaLevel, '#1f6cc0');
   terrain.prism([...isoCoasts[1], [918, -500], [1900, -500]], seaLevel, seaLevel, '#1f6cc0');
-  terrain.prism(isoLand, seaLevel, -0.72, '#30429a', '#8397c9');
+  terrain.prism(isoLand, seaLevel, -0.72, '#5a678f', '#a3adc6');
   for (const coast of isoCoasts) {
     terrain.strip(coast, 9, seaLevel + 0.03, '#3f8fdb', 0);
     terrain.strip(coast, 3.4, -0.62, '#9db3dc', 0);
@@ -496,36 +479,37 @@ function buildIsometricVenue() {
     }
   }
   for (const item of venueSite.parks) {
-    terrain.prism(item, -0.53, -0.53, '#35855f');
-    terrain.strip([...item, item[0]], 1.1, -0.51, '#4fa67c', 0);
+    terrain.prism(item, -0.53, -0.53, '#6f9a5a');
+    terrain.strip([...item, item[0]], 1.1, -0.51, '#86ad6c', 0);
   }
   for (const [layer, poly] of venueSite.plazas) {
-    if (layer <= 0) terrain.prism(poly, -0.39, -0.39, '#3c5aa3');
+    if (layer <= 0) terrain.prism(poly, -0.39, -0.39, '#8d95ab');
   }
   const layerHeight = { 1: 7, 2: 10, 3: 13, 4: 15 };
   const roadWidth = [0, 5, 7, 11, 17, 23];
   for (const [kind, layer, points] of venueSite.roads) {
-    if (layer < 0) continue;
+    // Service roads that crossed a lot which has been cleared since
+    if (layer < 0 || layer === 0 && kind <= 2 && isoOnLot(points)) continue;
     const raised = layer > 0;
     const width = roadWidth[kind];
     const at = raised ? layerHeight[layer] || 7 : -0.28 + width * 0.003;
     const batch = raised ? site : terrain;
-    batch.strip(points, width + 1.8, at - 0.015, '#586ca4', raised ? 1.2 : 0.035);
-    batch.strip(points, width, at, raised ? '#353e6e' : '#30396a', raised ? 1.2 : 0.035);
+    batch.strip(points, width + 2.6, at - 0.015, '#8a94b0', raised ? 1.2 : 0.035);
+    batch.strip(points, width, at, raised ? '#4b5475' : '#434c70', raised ? 1.2 : 0.035);
     // Broken line in the middle of the wide roads
     if (width >= 11) for (const { at: [x, y], way } of isoAlong(points, 9)) batch.strip([[x, y], [x + way[0] * 4.4, y + way[1] * 4.4]], 0.4, at + 0.03, '#9fb1db', 0);
   }
   for (const [layer, steps, points] of venueSite.walks) {
-    if (layer < 0) continue;
+    if (layer < 0 || layer === 0 && isoOnLot(points)) continue;
     const at = layer > 0 ? (layerHeight[layer] || 7) - 0.1 : -0.15;
-    (layer > 0 ? site : terrain).strip(points, steps ? 2.7 : 3.4, at, layer > 0 ? '#e6d3a3' : '#7286b9', layer > 0 ? 0.85 : 0.04);
+    (layer > 0 ? site : terrain).strip(points, steps ? 2.7 : 3.4, at, layer > 0 ? '#d5d3cb' : '#98a2bd', layer > 0 ? 0.85 : 0.04);
   }
   for (const [kind, layer, points] of venueSite.rails) {
-    if (layer < 0) continue;
+    if (layer < 0 || kind === 'y') continue; // the Yurikamome is modeled in isometric-city.js
     const raised = layer > 0;
     const at = raised ? (layerHeight[layer] || 12) + 0.4 : -0.08;
     const batch = raised ? site : terrain;
-    batch.strip(points, kind === 'y' ? 5.7 : 7.1, at, raised ? '#aeb6c8' : '#6c7aab', raised ? 1.0 : 0.04);
+    batch.strip(points, kind === 'y' ? 5.7 : 7.1, at, raised ? '#aeb6c8' : '#8d93a8', raised ? 1.0 : 0.04);
     batch.strip(points, 1.1, at + 0.1, '#414d79');
   }
   const bounds = rectangle(venueLevels.OUT.view);
@@ -533,54 +517,62 @@ function buildIsometricVenue() {
   for (const [height, poly, name] of venueSite.buildings) {
     if (poly.length < 3) continue;
     const [xs, ys] = [0, 1].map(axis => poly.map(point => point[axis]));
-    // Modeled by hand: the North Concourse and the two elevated Yurikamome stations, which the map has as plain blocks
-    if ([[618, 540], [952, 662], [519, 983]].some(([x, y]) => Math.hypot(isoCenter(poly)[0] - x, isoCenter(poly)[1] - y) < 6)) continue;
-    const isTFT = name === 'Tokyo Fashion Town Building';
-    const near = isTFT || venueBoxes.some(([x, y, w, h]) =>
+    if (isoModeled.some(([x, y]) => Math.hypot(isoCenter(poly)[0] - x, isoCenter(poly)[1] - y) < 9)) continue; // isometric-city.js
+    
+    const near = venueBoxes.some(([x, y, w, h]) =>
       Math.min(...xs) < x + w && Math.max(...xs) > x && Math.min(...ys) < y + h && Math.max(...ys) > y);
     // A tower that stands between the viewer and the venue is drawn see-through (sightlines in isoBlocks)
     const blocks = !near && isoBlocks(poly, height);
     const batch = near ? nearBuildings : blocks ? blockers : cityBuildings;
     const area = Math.abs(T.ShapeUtils.area(poly.map(([x, y]) => new T.Vector2(x, y))));
-    if (height < 5 && area < 100) { batch.prism(poly, -0.25, height, '#8d98bf', '#6a759f'); continue; }
-    const [roofPaint, wallPaint, windowPaint] = isTFT ? ['#c2ae98', '#97836f', '#5f6684'] : [
-      ['#98a3c8', '#717ca6', '#4a5688'], ['#a9adc4', '#8186a5', '#565c80'], ['#8fa5c4', '#6780a6', '#41597f'], ['#a5a2c6', '#7d79a5', '#544f82'],
+    if (height < 5 && area < 100) { batch.prism(poly, -0.25, height, '#d9dcdd', '#a9afb8'); continue; }
+    const [roofPaint, wallPaint, windowPaint] = [
+      ['#c9cdd2', '#c3c7cc', '#7486a0'], ['#c6c5c2', '#cfcbc3', '#7f8ca0'], ['#bfc8cf', '#b7c2cb', '#66819c'], ['#d3d4d3', '#d8d7d2', '#8593a6'],
     ][Math.floor(isoChance(xs[0], ys[0]) * 4)];
     // A paved plot around the building, the building, its parapet and the plant rooms on its roof
-    terrain.strip([...poly, poly[0]], 13, -0.5, '#4a5aa8', 0);
+    terrain.strip([...poly, poly[0]], 13, -0.5, '#7580a0', 0);
     batch.building(poly, -0.25, height, roofPaint, wallPaint, windowPaint);
-    batch.strip([...poly, poly[0]], 0.9, height + 0.7, isTFT ? '#e0d0bc' : '#c3cce4', 0.9);
+    batch.strip([...poly, poly[0]], 0.9, height + 0.7, '#d8dce4', 0.9);
     const center = isoCenter(poly), room = Math.sqrt(area);
     if (area > 500) {
       for (const [dx, dy, size, high] of [[-0.12, -0.08, 0.26, 3.4], [0.14, 0.1, 0.16, 2.2], [0.02, 0.18, 0.1, 1.5]]) {
         const at = [center[0] + dx * room, center[1] + dy * room], half = size * room / 2;
         if ([[-half, -half], [half, -half], [half, half], [-half, half]].every(([a, b]) => isoInside([at[0] + a, at[1] + b], poly))) {
-          batch.box(at[0], at[1], size * room, size * room * 0.8, height, height + high, isTFT ? '#8db9e2' : '#bcc6e0', '#7f8bb3');
+          batch.box(at[0], at[1], size * room, size * room * 0.8, height, height + high, '#cfd5df', '#7f8bb3');
         }
       }
     }
     (near ? nearShadow : blocks ? blockerShadow : cityShadow).cast(poly, height);
-    const label = isoBuildingNames[name];
-    if (label && !outsideLabels.some(({ text }) => text === label[0])) {
-      outsideLabels.push({ point: isoWorld(center, blocks ? 10 : height + 4), text: label[0], priority: label[1], note: label[2] });
-    }
   }
-  for (const [x, y] of venueSite.trees) {
-    const crown = size => [[x - size, y], [x, y - size], [x + size, y], [x, y + size]];
-    trees.prism(rectangle([x - 0.35, y - 0.35, 0.7, 0.7]), -0.35, 2.2, '#5d6b58');
-    trees.tapered(crown(2), 1.6, crown(1.5), 3.6, '#4f9a63');
-    trees.tapered(crown(1.5), 3.6, crown(0.2), 5.6, '#66b374');
-    treeShadow.cast(crown(1.7), 4.6);
+  buildOutsideCity((ring, height) => {
+    const near = venueBoxes.some(([x, y, w, h]) => ring.some(([px, py]) => px > x && px < x + w && py > y && py < y + h));
+    const blocks = !near && isoBlocks(ring, height);
+    (near ? nearShadow : blocks ? blockerShadow : cityShadow).cast(ring, height);
+    return near ? nearBuildings : blocks ? blockers : cityBuildings;
+  }, outsideLabels);
+  buildOutsideGround(terrain);
+  for (let i = 0; i < outdoorTrees.length; i += 3) {
+    const [x, y, size] = [outdoorTrees[i], outdoorTrees[i + 1], outdoorTrees[i + 2]];
+    if (!isoInside([x, y], isoLand)) continue;
+    const chance = isoChance(x, y), r = 1.9 + size * 0.6 + chance * 0.8, high = 4.6 + size * 1.3 + chance * 2.2;
+    const paint = ['#4c8a55', '#5a9a58', '#447c55', '#6aa35c'][Math.floor(chance * 4)];
+    const crown = (k, turn) => [0, 1, 2, 3].map(n => { const a = (n / 4) * Math.PI * 2 + turn + chance; return [x + Math.cos(a) * r * k, y + Math.sin(a) * r * k]; });
+    trees.box(x, y, 0.6, 0.6, -0.4, high * 0.34, '#6b5f55');
+    trees.tapered(crown(0.72, 0), high * 0.26, crown(1, 0), high * 0.5, paint);
+    trees.tapered(crown(1, 0), high * 0.5, crown(0.62, 0), high * 0.84, paint);
+    trees.tapered(crown(0.62, 0), high * 0.84, crown(0.1, 0), high, isoMix(paint, '#ffffff', 0.12));
+    treeShadow.cast(crown(0.9, 0), high * 0.8);
   }
   for (const [layer, poly] of venueSite.plazas) {
     if (layer <= 0) continue;
-    site.prism(poly, (layerHeight[layer] || 7) - 1.15, (layerHeight[layer] || 7) - 0.21, '#e6d3a3', '#8a7550');
+    site.prism(poly, (layerHeight[layer] || 7) - 1.15, (layerHeight[layer] || 7) - 0.21, '#d2d2cd', '#9b9c9b');
     deckShadow.cast(poly, layerHeight[layer] || 7);
     const deckTop = (layerHeight[layer] || 7) - 0.21;
-    for (const line of isoJoints(poly, 13)) site.strip(line, 0.22, deckTop + 0.02, '#cdb985', 0);
-    site.strip([...poly, poly[0]], 0.7, deckTop + 0.3, '#fff4d6', 0.4);
+    for (const line of isoJoints(poly, 13)) site.strip(line, 0.22, deckTop + 0.02, '#bfbbae', 0);
+    site.strip([...poly, poly[0]], 0.7, deckTop + 0.3, '#f1eee6', 0.4);
   }
-  buildOutdoorLandmarks(site, exterior, outsideLabels);
+  buildOutsideVenue(site, exterior);
+  buildOutsideLandmarks(site, exterior, outsideLabels);
   buildFloorFacilityProps('OUT', 0, exterior);
   outside.add(site.mesh(), deckShadow.mesh(0.34), isoWalkwayMesh(isoWalkways.OUT, 0));
   streetContext.add(terrain.mesh(isoHazeMaterial({ vertexColors: true, side: T.DoubleSide }, true)));
@@ -590,25 +582,18 @@ function buildIsometricVenue() {
     const isGround = floor === 1;
     const top = isGround ? nextSurface() : isoHeight['2F'] - 0.12 + nextSurface();
     (isGround ? first : exterior).prism(
-      polygon, isGround ? -0.17 : top - 1.05, top, isGround ? deckPaint : '#e6d3a3', isGround ? edgePaint : '#8a7550',
+      polygon, isGround ? -0.17 : top - 1.05, top, isGround ? deckPaint : '#d2d2cd', isGround ? edgePaint : '#9b9c9b',
     );
-    if (!isGround) for (const line of isoJoints(polygon, 13)) exterior.strip(line, 0.22, top + 0.05, '#cdb985', 0);
+    if (!isGround) for (const line of isoJoints(polygon, 13)) exterior.strip(line, 0.22, top + 0.05, '#bfbbae', 0);
   }
   const firstAreas = venueLevels['1F'].rooms;
   for (const { points, label } of firstAreas) {
     first.prism(points, -0.18, nextSurface(), '#5c73a8');
     floors['1F'].labels.push({ point: isoWorld(isoCenter(points), 0.4), text: label });
   }
-  for (const [points, heights, width] of c109VenueStructure.canopies) {
-    exterior.strip(points, width, heights, '#e3eff6', 0.55);
-    points.forEach(([x, y], i) => {
-      exterior.prism(rectangle([x - 0.38, y - 0.38, 0.76, 0.76]), 0, heights[i], '#bacbd9');
-    });
-  }
   const towerShafts = c109VenueStructure.tower.filter(([low]) => low === 0);
   const towerParts = c109VenueStructure.tower.filter(([low]) => low > 0);
   const towerTierBuilders = new Map();
-  towerBase.box(768, 500, 92, 68, 0, 5.8, '#8eb8e2', '#5b78a8');
   for (const [level, height, footprint] of towerShafts) {
     towerBase.prism(footprint, level, height, '#edefea', '#d6d8d2');
     const [x, y] = isoCenter(footprint);
@@ -625,41 +610,22 @@ function buildIsometricVenue() {
       if (!towerTierBuilders.has(i)) towerTierBuilders.set(i, { low, high, builder: isoMeshBuilder() });
       const tb = towerTierBuilders.get(i).builder;
       const base = corners(polygon), top = corners(tiers[i + 1]?.[2] || polygon);
-      // The real tower is clad in titanium panels and glass: a band of each on every storey, and a seam up each corner
-      const middle = base.map((p, k) => [0, 1].map(axis => p[axis] + (top[k][axis] - p[axis]) * 0.4)), split = low + (high - low) * 0.4;
-      tb.tapered(base, low, middle, split, '#dfe8f2');
-      tb.tapered(middle, split, top, high, '#7db3e2');
-      for (let k = 0; k < 4; k++) {
-        const next = (k + 1) % 4;
-        tb.strip([base[k], top[k]], 0.55, [low + 0.2, high + 0.2], '#f4f8fd', 0.4);
-        for (let m = 1; m < 6; m++) {
-          const at = ring => [0, 1].map(axis => ring[k][axis] + (ring[next][axis] - ring[k][axis]) * m / 6);
-          tb.strip([at(middle), at(top)], 0.22, [split + 0.12, high + 0.12], '#cfe2f4', 0.2);
-        }
-      }
-      tb.strip([...top, top[0]], 0.75, high, '#eef4fb', 0.35);
-      if (i === tiers.length - 1) {
-        tb.prism(top, high, high, '#dbe6f1');
-        tb.strip([...top, top[0]], 1.3, high + 1.1, '#f5f9fe', 1.2);
-        const [cx, cy] = isoCenter(top);
-        tb.box(cx, cy, 34, 34, high, high + 0.5, '#c3d2e4', '#a9bbd2');
-        for (const [dx, dy, w, d, h] of [[-8, -7, 12, 9, 3], [8, 6, 10, 12, 2.4], [9, -9, 6, 5, 1.8], [-9, 9, 7, 6, 2]]) {
-          tb.box(cx + dx, cy + dy, w, d, high + 0.5, high + 0.5 + h, '#eef3f9', '#9fb1ca');
-        }
-      }
+      isoTowerFace(tb, base, low, top, high);
     }
   }
+  isoTowerRoof(towerTierBuilders.get(Math.max(...towerTierBuilders.keys())).builder, 58);
   const towerTops = c109VenueStructure.tower.filter(([, high]) => high === 58).flatMap(([, , points]) => points);
-  labels.push({ point: isoWorld(isoCenter(towerTops), 58.5), text: 'Conference Tower', priority: 2 });
+  labels.push({ point: isoWorld(isoCenter(towerTops), 71), text: 'Conference Tower', priority: 2 });
   for (const [name, points] of c109VenueGeometry.roofDecks) {
-    exterior.prism(points, 18.9, 20.05, '#778abb', edgePaint);
+    exterior.prism(points, 18.9, 20.05, '#dde3e4', '#a3adbd');
     exterior.railing(points, 20.05, 1.2, '#cbd9ec', '#88b6e0', '#eef4fc', true);
     if (name === 'Rooftop Exhibition Area') {
       labels.push({ point: isoWorld([843, 349], 20.4), text: 'West rooftop' });
     }
   }
 
-  const heights = { e123: 22, e456: 22, e7: 14.6, e8: 13, w12: 19.7, s12: 19.8 };
+  // Metres. East 1-6 are 17-31 m high inside (Tokyo Big Sight), so their eaves are at 18 m and the peaks at 33 m.
+  const heights = { e123: 18, e456: 18, e7: 14.6, e8: 14.6, w12: 19.7, s12: 19.8 };
   const upperHeights = { w12: 33, s12: 34 };
   for (const wing of firstFloor) {
     const roof = isoMeshBuilder();
@@ -668,41 +634,9 @@ function buildIsometricVenue() {
     const { key, name, note, rect, outline, turn, color: paint } = wing;
     const ground = c109VenueGeometry.exterior.filter(([, id, level]) => id === key && level === 1);
     const upper = c109VenueGeometry.exterior.filter(([, id, level]) => id === key && level === 4);
+    isoHallRoof(wing.key === 'e456' ? cap : roof, wing, ground, upper, heights[key], upperHeights[key]);
     for (const [id, , , points] of ground) {
       const hTop = heights[key];
-      const roofPaint = wing.key === 'e456' ? '#4a5d7c' : paint;
-      roof.prism(points, -0.2, hTop - 0.7, roofPaint, '#35446f', undefined, cap === roof);
-      cap.prism(points, hTop - 0.7, hTop, roofPaint);
-      cap.strip([...points, points[0]], 0.85, hTop + 0.19, '#9eb8d8', 0.21);
-      roof.strip([...points, points[0]], 0.75, hTop * 0.48, '#7ea2d0', 1.1);
-      if (!upper.length) isoRoofPlant(cap, points, hTop);
-      const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
-      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-      const clipSpan = (coord, axis) => {
-        const hits = [];
-        for (let i = 0; i < points.length; i++) {
-          const a = points[i], b = points[(i + 1) % points.length];
-          if ((a[axis] <= coord && b[axis] > coord) || (b[axis] <= coord && a[axis] > coord)) {
-            hits.push(a[1 - axis] + ((coord - a[axis]) / (b[axis] - a[axis])) * (b[1 - axis] - a[1 - axis]));
-          }
-        }
-        return hits.length >= 2 ? [Math.min(...hits) + 5, Math.max(...hits) - 5] : null;
-      };
-      if (wing.key === 'e456') {
-        for (let sx = x0 + 26; sx < x1 - 12; sx += 34) {
-          cap.strip([[sx, y0 + 8], [sx + 16, y1 - 8]], 3.2, hTop + 0.18, '#667896', 0.12);
-        }
-      } else if (x1 - x0 >= y1 - y0) {
-        for (let sx = x0 + 22; sx < x1 - 16; sx += 30) {
-          const span = clipSpan(sx, 0);
-          if (span && span[1] - span[0] >= 10) roof.strip([[sx, span[0]], [sx, span[1]]], 1.8, hTop + 0.26, '#b7cde8', 0.22);
-        }
-      } else {
-        for (let sy = y0 + 22; sy < y1 - 16; sy += 30) {
-          const span = clipSpan(sy, 1);
-          if (span && span[1] - span[0] >= 10) roof.strip([[span[0], sy], [span[1], sy]], 1.8, hTop + 0.26, '#b7cde8', 0.22);
-        }
-      }
       lowerHalls.prism(points, -0.25, 0.16, '#4c659d', '#2d406d');
       lowerHalls.wallRing(points, 0.16, 3.8, 0.65, wing.closed ? '#64789c' : '#8ea8d6', wing.closed ? '#415275' : paint);
       if (key === 'w12' || key === 's12') {
@@ -728,9 +662,6 @@ function buildIsometricVenue() {
     }
     for (const [id, , , points] of upper) {
       const top = upperHeights[key];
-      roof.prism(points, 20, top, key === 'w12' ? '#877153' : '#7869a0', '#35446f');
-      roof.strip([...points, points[0]], 1.1, top + 0.9, '#c6d6ee', 0.9);
-      isoRoofPlant(roof, points, top);
       labels.push({
         key, outside: true, point: isoWorld(isoCenter(points), top + 0.3),
         text: (key === 'w12' ? 'West ' : 'South ') + id.slice(1),

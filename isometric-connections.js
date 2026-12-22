@@ -166,7 +166,7 @@ function buildIsometricConnections(scene) {
     const side = [-direction[1], direction[0]];
 
     if (kind === 'ramp') {
-      builder.strip([start, end], thickness, [low, high], '#a9bfd2', 0.44);
+      builder.strip([start, end], thickness, [low, high], '#b9bdc2', 0.44);
     } else {
       const count = Math.max(10, Math.min(26, Math.round(dh / (isEsc ? 0.52 : 0.46))));
       const hasMid = !isEsc && dh >= 11;

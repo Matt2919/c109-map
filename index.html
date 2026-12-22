@@ -289,7 +289,7 @@ body.detail-open #venue-tools{display:none}
     <select id="venue-route" aria-label="Walking route"></select>
    </div>
   </div>
-  <a id="osm-credit" hidden href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+  <a id="osm-credit" hidden href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" title="Surroundings: OpenStreetMap contributors (ODbL). Roof shapes and trees traced from GSI Tiles, Geospatial Information Authority of Japan.">© OpenStreetMap contributors · GSI Japan</a>
   <div id="zoom"><button aria-label="Zoom in" onclick="activeCamera().zoomBy(1.5)">+</button><button aria-label="Zoom out" onclick="activeCamera().zoomBy(1/1.5)">−</button><button onclick="activeCamera().zoomReset()" title="Fit">⤢</button></div>
   <div id="detail"></div></div>
  <div id="sideback"></div>
@@ -303,6 +303,8 @@ body.detail-open #venue-tools{display:none}
 <script src="vendor/three-r185.min.js"></script>
 <script src="isometric-scene.js?v=7"></script>
 <script src="isometric-interior.js?v=2"></script>
+<script src="data/outdoor_trees.js?v=1"></script>
+<script src="isometric-city.js?v=1"></script>
 <script src="isometric-connections.js?v=3"></script>
 <script src="isometric.js?v=61"></script>
 <script>

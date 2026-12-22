@@ -61,8 +61,8 @@ const venueLevels = {
   '1F': {
     name: 'Exhibition halls',
     rooms: [
-      { points: [[660, 444], [760, 444], [760, 515], [718, 515], [718, 572], [660, 572]], label: 'Conference Tower', kind: 'room' },
-      venueRoom(662, 507, 53, 63, 'Reception Hall', 'walk'),
+      { points: [[660, 444], [760, 444], [760, 515], [718, 515], [718, 549], [660, 549]], label: 'Conference Tower', kind: 'room' },
+      venueRoom(669, 507, 46, 40, 'Reception Hall', 'walk'),
       venueRoom(662, 458, 45, 28, '101–102', 'walk'),
       venueRoom(709, 458, 24, 28, '103–104', 'walk'),
       venueRoom(717, 529, 103, 73, 'Central Terminal', 'walk'),

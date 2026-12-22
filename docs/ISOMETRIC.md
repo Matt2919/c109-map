@@ -7,13 +7,51 @@ Notes for whoever changes the 3D view next, person or agent. Newest change first
 | File | What is in it |
 | --- | --- |
 | `isometric-scene.js` | Colors, light, shadows, the mesh builder, halls, streets, buildings |
-| `isometric-interior.js` | Hall walls, floor furniture, outdoor landmarks |
+| `isometric-interior.js` | Hall walls, floor furniture |
+| `isometric-city.js` | The outside: hall roofs, tower, bridges, stations, neighbors, parks, vehicles |
+| `data/outdoor_trees.js` | Tree positions. `tools/aerial.py` finds them on the aerial photo |
 | `isometric-connections.js` | Stairs, escalators, lifts, and which floors they join |
 | `isometric.js` | Camera, touch and mouse, booths, cuts, labels, routes, what is visible when |
 | `venue.js` | Floors, facilities, walking routes, and every lift and escalator that is not in the survey (positions on the 1F grid) |
 | `index.html` | Buttons, panels, and `coveredMap()`, which tells the 3D map what the controls cover |
 
+## 2026-12-22: the outside view, matched to photographs
+
+The buildings outside were shapes with invented details. They are now modeled from an aerial photo and street photos. Everything is in `isometric-city.js`, in the same baked-light style as the rest.
+
+**How positions were found.** `tools/aerial.py` turns the GSI aerial photo onto the venue grid. Surveyed halls, tower legs and OpenStreetMap outlines land on it within about 7 units, so roofs, decks, trees and lawns could be traced in grid units. Use the same tool before you move anything outside.
+
+| Part | What it follows |
+| --- | --- |
+| Conference Tower | Four upside-down pyramids of triangular titanium panels on glass legs, white plant blocks, helipad, planted beds, the glass escalator tube from the Entrance Hall |
+| East 1–6 | Each roof is a square, a turned square, a smaller square and a pyramid. Halls are 17–31 m high inside, so eaves are at 18 m and peaks at 33 m (these were flat at 22 m) |
+| East 7–8, West 3–4, South 3–4 | One long white roof; five turned pyramids around the ribbed atrium skylight; solar panels in a white frame |
+| Galleria, connecting bridge, North Concourse, Entrance Hall | Gabled glass with white trusses, leaning glass walls, a saw-tooth roof |
+| Yagura Bridge | Four blue masts with cables, striped paving, covered ways on both sides |
+| Stations | Both Yurikamome stations with the rounded roof; Kokusai-tenjijo with its white tent roof and arched glass front |
+| TFT, Ariake Frontier (116 m and 77 m), Central Tower, Park Building, hospital, DoubleTree, Sotetsu Grand Fresa, TOC, Sona Area mast | Own models with their real facade, color and roof |
+| Symbol Promenade, disaster prevention park, East parking | Traced ground, with the real tree positions in `data/outdoor_trees.js` (1,134) |
+| Two empty lots | The Panasonic Center is demolished; a data center and a hotel are planned there, with work starting in 2027. The lot beside Ariake Park Building is bare in the aerial photo |
+
+**Also fixed on the way:** 1F Conference Tower and Reception Hall reached about 22 units into the garden. They now end at the real wall, so the C109 garden cosplay marker stands in the garden.
+
+**Sources**
+
+- [GSI Tiles, seamless photo](https://maps.gsi.go.jp/development/ichiran.html) (credit is on the map), and [OpenStreetMap](https://www.openstreetmap.org/copyright) for outlines and most heights
+- Photographs in Wikimedia Commons: [Tokyo Big Sight](https://commons.wikimedia.org/wiki/Category:Tokyo_Big_Sight) and its subcategories, [Ariake](https://commons.wikimedia.org/wiki/Category:Ariake,_Tokyo)
+- [East hall heights](https://www.bigsight.jp/english/organizer/facilities/east.html), [Ariake Frontier heights](https://ja.wikipedia.org/wiki/%E6%9C%89%E6%98%8E%E3%83%95%E3%83%AD%E3%83%B3%E3%83%86%E3%82%A3%E3%82%A2%E3%83%93%E3%83%AB), [the Panasonic Center lot](https://www.kensetsunews.com/sokuho/1245001)
+
+**Good to know**
+
+- A building with a model of its own is listed in `isoModeled`, which skips its plain OpenStreetMap outline. New models need an entry there or the building is drawn twice.
+- Heights without a source are read from photographs: the halls' annexes, West and South roof peaks, low wings, stations and canopies. Good to a few metres.
+- Vehicles, boats, rooftop units and waves are decoration. They do not move.
+- Hall roofs keep a hint of the hall's map color, so they still match the Plan view.
+- 269,000 triangles. Paint colors are parsed once (`isoPaints`), so opening Isometric takes about 0.3 s longer than the version on main, on a 4 times slower processor. Frame times are unchanged.
+
 ## 2026-12-21: the outside view
+
+The section above replaces the tower, roofs, city colors and doubled buildings described here. `isoBuildingNames` is gone; names are set beside each model.
 
 | What was wrong or rough | Now | Why this way |
 | --- | --- | --- |

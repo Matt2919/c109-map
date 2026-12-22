@@ -392,7 +392,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     hazeStreets(throughWanted && !outside ? 0.45 : outside || first ? 1 : level === 'B1' ? wide : 0.35 + 0.4 * wide, dt);
     fadeContext(world.buildings.near, closed * (outside ? 1 : neighbours), dt);
     fadeContext(world.buildings.city, closed * (outside ? 1 : neighbours), dt);
-    fadeContext(world.buildings.blockers, closed * (outside ? 0.42 - 0.3 * easeOpacity((ratio - 1) / 0.6) : neighbours), dt);
+    fadeContext(world.buildings.blockers, closed * (outside ? 0.45 - 0.24 * easeOpacity((ratio - 1) / 0.6) : neighbours), dt);
     fadeContext(world.buildings.trees, closed * (outside ? 1 : neighbours), dt);
     world.shell.visible = outside || first;
     world.exterior.visible = outside;

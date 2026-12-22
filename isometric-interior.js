@@ -11,164 +11,6 @@ function isoDoorFrame(builder, center, dirX, dirY, width, low, high, jambPaint =
   builder.wallSegment(a, b, low, low + 0.08, 1.35, lintelPaint, lintelPaint);
 }
 
-function buildOutdoorLandmarks(site, exterior, outsideLabels) {
-  // 1. East Galleria vaulted glass atrium roof + transverse steel arch ribs (aligned between E1-3 and E4-6)
-  const galleriaSpine = [[192, 482.5], [518, 482.5]];
-  exterior.strip(galleriaSpine, 40, 15.2, '#7ba9d6', 0.45);
-  exterior.strip(galleriaSpine, 20, 16.4, '#9ec7ea', 0.35);
-  exterior.strip(galleriaSpine, 44, 10.8, '#bfd3ea', 0.35);
-  for (let x = 204; x <= 512; x += 28) {
-    exterior.archSpan([x, 461], [x, 504], 11.0, 5.6, 0.85, 0.55, '#dce8f5', 6);
-    exterior.box(x, 461, 0.7, 0.7, 0, 11.2, '#b9cce4', '#7a92ba');
-    exterior.box(x, 504, 0.7, 0.7, 0, 11.2, '#b9cce4', '#7a92ba');
-  }
-
-  // 2. East 7–8 Link Space enclosed atrium + connector to East Galleria
-  exterior.prism([[94, 495], [162, 495], [171, 468], [110, 468]], 9.2, 12.2, '#b8cde6', '#7290be');
-  exterior.strip([[112, 481.5], [164, 481.5]], 12, 12.5, '#8db8e2', 0.28);
-  exterior.prism([[160, 462], [192, 462], [192, 506], [160, 506]], 10.2, 13.4, '#b8cde6', '#7290be');
-  exterior.strip([[162, 484], [190, 484]], 12, 13.7, '#8db8e2', 0.28);
-
-  // 3. North Concourse enclosed skybridge following 2F slabs[12] & [13] + support columns
-  const northBridge = [[498, 494], [580, 548], [648, 504]];
-  exterior.strip(northBridge, 24, 13.8, '#b5cae4', 2.8);
-  exterior.strip(northBridge, 12, 14.3, '#8fb9e3', 0.38);
-  for (const [x, y] of [[530, 514], [580, 546], [620, 520]]) {
-    exterior.cylinder(x - 6, y - 9, 0.75, 0, 11.2, '#9fb5d6', '#7087b0');
-    exterior.cylinder(x + 6, y + 9, 0.75, 0, 11.2, '#9fb5d6', '#7087b0');
-  }
-
-  // 4. South Connecting Passage elevated skywalk following 2F slabs[7] & [9] + piers
-  const southSkywalk = [[874, 476], [874, 200]];
-  exterior.strip(southSkywalk, 9.2, 12.8, '#b6cbe5', 2.6);
-  exterior.strip(southSkywalk, 5.2, 13.2, '#8eb8e1', 0.35);
-  for (let y = 450; y >= 220; y -= 55) {
-    exterior.cylinder(874, y, 0.85, 0, 10.2, '#9eb4d4', '#6d83ac');
-  }
-
-  // 5. West Atrium glazed skylight over central atrium well (between W3 and Rooftop)
-  exterior.box(762, 350, 70, 74, 17.2, 19.6, '#87b4e0', '#5a77a8');
-  for (let y = 320; y <= 380; y += 15) {
-    exterior.archSpan([727, y], [797, y], 19.6, 2.0, 0.9, 0.45, '#dce8f5', 6);
-  }
-
-  // 6. Yagura Bridge twin iconic white arch trusses + abutments over main road
-  for (const x of [756, 782]) {
-    exterior.archSpan([x, 650], [x, 724], 7.1, 11.8, 1.35, 1.05, '#edf3fa', 10);
-    for (let y = 662; y <= 712; y += 12) {
-      const t = (y - 650) / 74;
-      const archH = 7.1 + 4 * 11.8 * t * (1 - t);
-      exterior.box(x, y, 0.42, 0.42, 7.1, archH, '#dce6f4', '#b4c3d8');
-    }
-  }
-  for (const [x, y] of [[755, 651], [783, 651], [755, 723], [783, 723]]) {
-    exterior.box(x, y, 2.2, 2.2, -0.2, 7.0, '#9eb2d0', '#6d82a8');
-  }
-
-  // 7. Elevated Yurikamome viaduct & raised road support piers + 2F deck columns
-  const layerHeight = { 1: 7, 2: 10, 3: 13, 4: 15 };
-  for (const [kind, layer, points] of venueSite.rails) {
-    if (kind !== 'y' || layer <= 0) continue;
-    const top = (layerHeight[layer] || 12) - 0.6;
-    for (let i = 1; i < points.length; i++) {
-      const a = points[i - 1], b = points[i];
-      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      const steps = Math.max(1, Math.floor(len / 46));
-      for (let k = 0; k < steps; k++) {
-        const t = (k + 0.5) / steps;
-        site.cylinder(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, 1.25, -0.3, top, '#99a8c2', '#647699');
-      }
-    }
-  }
-  for (const [, layer, points] of venueSite.roads) {
-    if (layer <= 0) continue;
-    const top = (layerHeight[layer] || 7) - 1.1;
-    for (let i = 1; i < points.length; i += 2) {
-      const a = points[i - 1], b = points[i];
-      site.cylinder((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 1.05, -0.3, top, '#8998b5', '#58688c');
-    }
-  }
-  for (const [floor, poly] of c109VenueStructure.slabs) {
-    if (floor !== 2 || poly.length < 4) continue;
-    for (let i = 0; i < poly.length; i += Math.max(2, Math.floor(poly.length / 4))) {
-      const [px, py] = poly[i];
-      exterior.box(px, py, 0.9, 0.9, -0.2, isoHeight['2F'] - 1.05, '#95a8c8', '#62769e');
-    }
-  }
-
-  // 8. Stations & Water Bus Terminal
-  // Yurikamome Tokyo Big Sight Station [958, 663]
-  site.box(958, 663, 44, 15, 9.6, 15.6, '#d9e7f5', '#6e86b2');
-  site.box(958, 663, 46, 17, 15.6, 16.6, '#90bce4', '#5c78a6');
-  site.strip([[936, 663], [903, 660]], 7, 10.0, '#d8c89e', 0.9);
-  // Yurikamome Ariake Station [519, 987]
-  site.box(519, 987, 38, 14, 9.6, 15.2, '#d9e7f5', '#6e86b2');
-  site.box(519, 987, 40, 16, 15.2, 16.2, '#90bce4', '#5c78a6');
-  // Ariake Passenger Terminal (Water Bus Pier) [917, 516]
-  site.prism([[930, 486], [946, 486], [946, 500], [930, 500]], -1.2, 0.2, '#8fa6c8', '#566d96');
-  site.strip([[938, 487], [946, 462]], 4, [0.2, -2.2], '#c4b48c', 0.5);
-
-  // 9. Giant "Saw, Sawing" sculpture at [807, 621]
-  site.box(807, 621, 5.2, 5.2, 6.8, 7.6, '#cbd8ea', '#8296b8');
-  site.wallSegment([806, 620], [812, 628], 7.4, 16.5, 1.3, '#d7e2ef', '#a9bacf');
-  site.wallSegment([811, 626], [816, 632], 14.2, 19.2, 2.2, '#d9463e', '#a9342e');
-
-  // 10. East parking lot: stalls, and the tents of the C109 East-area reception [-130, 750]
-  site.prism(isoRect([-205, 675, 160, 145]), -0.26, -0.18, '#3d4b80', '#2a355c');
-  site.strip([[-205, 675], [-45, 675], [-45, 820], [-205, 820], [-205, 675]], 0.8, -0.12, '#8fa3d0', 0);
-  for (let y = 692; y <= 806; y += 19) {
-    if (y > 730 && y < 770) continue; // the tents stand here
-    site.strip([[-196, y], [-54, y]], 0.4, -0.14, '#8ba0ce', 0);
-    for (let x = -196; x <= -54; x += 5.4) site.strip([[x, y - 5], [x, y + 5]], 0.3, -0.14, '#7389bb', 0);
-  }
-  for (const [tx, ty] of [[-140, 742], [-124, 742], [-140, 757], [-124, 757]]) {
-    site.box(tx, ty, 12, 9, 2.6, 2.9, '#eef5fc', '#c96b27');
-    site.tapered(isoRect([tx - 6, ty - 4.5, 12, 9]), 2.9, isoRect([tx - 1, ty - 0.8, 2, 1.6]), 5.2, '#f3a565');
-    for (const [dx, dy] of [[-5.6, -4.1], [5.6, -4.1], [5.6, 4.1], [-5.6, 4.1]]) site.box(tx + dx, ty + dy, 0.4, 0.4, -0.18, 2.6, '#dfe8f4', '#8ea2c6');
-  }
-
-  // Yurikamome trains on the elevated line, six cars each, on the mapped track
-  const line = venueSite.rails.filter(([kind, layer, points]) => kind === 'y' && layer >= 2 && points.length > 4).sort((a, b) => b[2].length - a[2].length);
-  const heights = { 2: 10.4, 3: 13.4, 4: 15.4 };
-  for (const [track, first] of [[line.find(([, layer]) => layer === 3), 96], [line[0], 380]]) {
-    if (!track) continue;
-    const [, layer, points] = track, base = heights[layer];
-    for (const { at, way } of isoAlong(points, 9.4, first).slice(0, 6)) {
-      const end = [at[0] + way[0] * 8.6, at[1] + way[1] * 8.6];
-      site.prism(isoSegment(at, end, 2.7), base + 0.5, base + 3.8, '#f6f9fd', '#e3ebf5');
-      site.prism(isoSegment(at, end, 2.8), base + 1.9, base + 2.9, '#27406f', '#27406f');
-      site.prism(isoSegment(at, end, 2.82), base + 0.9, base + 1.25, '#2aa7d8', '#2aa7d8');
-    }
-  }
-  // Buses at the mapped stops, taxis at the station, and the water bus leaving its pier
-  const vehicle = ([x, y], length, wide, high, paint) => {
-    site.box(x, y, length, wide, 0.25, high, paint, paint);
-    site.box(x, y, length * 0.96, wide + 0.08, high * 0.52, high * 0.84, '#24355f', '#24355f');
-  };
-  for (const at of [[975, 640], [963, 640], [607, 649], [722, 990], [661, 1033]]) vehicle(at, 11, 2.7, 3.2, '#e9efe2');
-  for (const at of [[614, 1012], [620, 1012], [626, 1012], [632, 1012]]) vehicle(at, 4.6, 1.9, 1.6, '#f0c64a');
-  const hull = [[958, 452], [988, 446], [998, 450], [988, 455], [958, 458]];
-  site.prism(hull, -3.6, -1.6, '#f4f8fc', '#4a6fb5');
-  site.prism([[961, 452.5], [986, 448], [990, 450.4], [986, 453.4], [961, 457]], -1.6, 0.9, '#8fc4ec', '#5b93c8');
-  site.strip([[956, 455], [936, 459]], 2.2, -3.5, '#8cc4f2', 0);
-
-  // 12. Outdoor landmark labels
-  const named = [
-    [769, 688, 19.5, 'Yagura Bridge', 1],
-    [-125, 748, 4.5, 'East Parking', 1, 'C109 East reception'],
-    [958, 663, 17.5, 'Tokyo Big Sight Sta.', 1],
-    [665, 1064, 14, 'Kokusai-tenjijo Sta.', 1],
-    [519, 987, 17, 'Ariake Sta.', 1],
-    [914, 546, 14, 'Water Bus Pier', 1],
-    [746, 988, 1, 'Promenade Park', 1],
-    [770, 890, 1, 'East Promenade', 0],
-    [807, 621, 20, '"Saw, Sawing"', 0],
-  ];
-  for (const [x, y, h, text, priority, note] of named) {
-    outsideLabels.push({ point: isoWorld([x, y], h), text, priority, note });
-  }
-}
-
 function buildGroundHallInterior(wing, groundPolys, interior) {
   const { key } = wing;
   const wallCap = wing.closed ? '#99acc8' : '#cadbf0';
@@ -271,13 +113,13 @@ function buildFloorInterior(level, elevation, builder) {
   if (level === '1F') {
     // Conference Tower 1F walls & 101-104 room dividers
     // Reception Hall south of the corridor, rooms 101-104 north of it, and the entrance hall between the tower's legs
-    builder.wallRing([[660, 444], [760, 444], [760, 515], [718, 515], [718, 572], [660, 572]], elevation, elevation + 2.7, 0.75, wallTop, wallSide, [{ pt: [751, 515], halfWidth: 5 }]);
-    builder.wallRing(isoRect([662, 507, 53, 63]), elevation, elevation + 2.3, 0.5, '#b6c9e5', '#647cad', [{ pt: [690, 507], halfWidth: 5 }]);
+    builder.wallRing([[660, 444], [760, 444], [760, 515], [718, 515], [718, 549], [660, 549]], elevation, elevation + 2.7, 0.75, wallTop, wallSide, [{ pt: [751, 515], halfWidth: 5 }]);
+    builder.wallRing(isoRect([669, 507, 46, 40]), elevation, elevation + 2.3, 0.5, '#b6c9e5', '#647cad', [{ pt: [690, 507], halfWidth: 5 }]);
     builder.wallRing(isoRect([662, 458, 71, 28]), elevation, elevation + 2.3, 0.5, '#b6c9e5', '#647cad', [{ pt: [673, 486], halfWidth: 2.5 }, { pt: [696, 486], halfWidth: 2.5 }, { pt: [721, 486], halfWidth: 2.5 }]);
     for (const x of [684, 707, 721]) builder.wallSegment([x, 458], [x, 486], elevation, elevation + 2.1, 0.4, '#b6c9e5', '#647cad');
     for (const tx of [673, 696, 714, 727]) builder.box(tx, 471, 6, 4.5, elevation + 0.05, elevation + 0.85, '#c4a678', '#8c724c');
-    for (let y = 520; y <= 560; y += 10) {
-      for (const tx of [672, 688, 704]) builder.box(tx, y, 9, 2, elevation + 0.05, elevation + 0.8, '#d9cbb3', '#968468');
+    for (let y = 517; y <= 541; y += 8) {
+      for (const tx of [677, 691, 705]) builder.box(tx, y, 9, 2, elevation + 0.05, elevation + 0.8, '#d9cbb3', '#968468');
     }
     // South lobby at the foot of the escalators, open to South 1 and the street
     builder.wallRing(isoRect([846, 200, 44, 34]), elevation, elevation + 2.4, 0.5, wallTop, wallSide, [{ pt: [856.6, 200], halfWidth: 7 }, { pt: [866, 234], halfWidth: 10 }]);
