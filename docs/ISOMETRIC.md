@@ -28,7 +28,7 @@ An audit on a desktop, at phone size, and in Safari on an iPhone simulator found
 | 4 | The South 1–2 route was a wide band across the booths | It follows the surveyed escalator and the South 1 side door. Routes are narrower inside 1F halls, and a short step no longer zooms in to the maximum | The old end point was a guess in the middle of the hall |
 | 5 | A lift, an escalator, a restroom and two desks stood on South booths, and a lift on West booths | Moved in `venue.js` to the concourse, the atrium, or the free strip by the wall. The South lift has one position on every floor, so one shaft is drawn and not two | Check new 1F positions against `cells` in `data/map_areas.json`. Positions are still approximate |
 | 6 | The East 1 / East 2 wall line ran through row ス | `place()` pins the plan's two wide aisles (x 490 and 1010) to the surveyed hall walls | One straight scale put the second aisle 3.5 units off |
-| 7 | Two circles in one slot (`a01ab` and `a01b`) were drawn on top of each other | `slotCell()` gives each its half, on the side where Plan marks it | The catalog data really lists both, so the data is unchanged. On some walls `b` is the left one, so the letters alone are not enough |
+| 7 | Two circles in one slot (`a01ab` and `a01b`) were drawn on top of each other | `slotCell()` gives `ab` the part of the slot that the other circle leaves free | The catalog really lists both, so neither can be dropped |
 | 8 | Hall names vanished on the overview | Names are placed before the gate badges, and stay whole at the screen edge | Labels take space in drawing order: first come, first served |
 | 9 | "Tokyo Bay" was nearly invisible, and the map credit was covered on phones | The outdoor labels fade in earlier. The credit is a real link (`#osm-credit`) shown on every floor | OpenStreetMap's license asks for a visible credit |
 | 10 | The top List button ran off narrow phones, and a tap drew an orange ring around the map | The button is hidden under 430 px (the map has its own). The ring shows for keyboard use only (`by-pointer`) | A tap focuses the map so that the arrow keys work |
@@ -36,12 +36,11 @@ An audit on a desktop, at phone size, and in Safari on an iPhone simulator found
 
 ### Also found: wall booths in the wrong order
 
-About 820 wall booths over the three days (rows ア, あ, め and a) stood in the wrong place in Isometric. ア25 was at the East 3 end, but it is in East 1.
+About 820 wall booths over the three days (rows ア, あ, め and a) stood in the wrong place in Isometric. ア25 was at the East 3 end, but it is in East 1. Plan's colored areas on the walls had the same mistake.
 
-- **Cause:** `cells` in `data/map_areas.json` numbers each wall from the wrong corner. The catalog's own marks (`p` in the circle files, `row.px` in the page) walk around the hall without a jump, and they are what Plan shows.
-- **Change:** `wallCells()` in `isometric.js` compares the two. Where a row disagrees, it builds the slots around the marks. If the data is fixed one day, the rows agree and this code does nothing.
-- **Check:** in East, East 7 and South every booth on every day is now where its mark is, and no two booths overlap in any hall. `isoMap.boothCenters()` returns the drawn positions for such a test.
-- **Not fixed here:** the colored sub-genre areas on the walls in Plan come from the same cells, so many of them cover the wrong wall booths. That needs a fix where `map_areas.json` is made, not in this repository.
+- **Cause:** `cells` and the areas' `rects` in `data/map_areas.json` counted every wall from the top or the left. Some walls are numbered the other way. The booth marks (`p` in the circle files) were always right.
+- **Change:** fixed where the file is made (not in this repository), so Isometric and Plan needed no code for it. Two circles in one wall slot now have half a cell each, with `b` toward the higher numbers.
+- **Check:** every booth's cell is at its mark, no two booths overlap in any hall, and no booth changed genre. `isoMap.boothCenters()` returns the drawn positions for such a test.
 
 ### The look
 

@@ -1027,50 +1027,6 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const squeeze = 350 / 450;
     return { ...cell, x: x + 640 + (cell.x - x - 540) * squeeze, w: cell.w * squeeze };
   }
-  // Booth cells along the hall walls (rows ア, あ, め and a) come in the wrong order in map_areas.json: they jump from one
-  // corner to the opposite one, while the catalog's own marks (row.px, what Plan shows) walk around the hall. For a row
-  // where the two disagree, build each slot around its mark: as long as the way to its neighbors allows, 30 at most.
-  function wallCells(rows, area) {
-    const slots = new Map(), wrong = new Set();
-    for (const { s: space, px } of rows) {
-      const [, letter, number, side] = /^(\D+)(\d+)(ab|a|b)$/.exec(space) || [];
-      const cell = area?.cells?.[space];
-      if (!letter || !cell || !px) continue;
-      const [x, y, w, h] = cell;
-      if (Math.abs(px[0] - x - w / 2) > w / 2 + 12 || Math.abs(px[1] - y - h / 2) > h / 2 + 12) wrong.add(letter);
-      const key = letter + number;
-      if (!slots.has(key)) slots.set(key, { letter, number: +number, booths: [], x0: x, y0: y, x1: x + w, y1: y + h });
-      const slot = slots.get(key);
-      slot.booths.push({ space, side, px });
-      slot.x0 = Math.min(slot.x0, x); slot.y0 = Math.min(slot.y0, y);
-      slot.x1 = Math.max(slot.x1, x + w); slot.y1 = Math.max(slot.y1, y + h);
-    }
-    const cells = new Map(), walls = [...slots.values()].filter(slot => wrong.has(slot.letter));
-    for (const slot of walls) {
-      slot.at = [0, 1].map(axis => slot.booths.reduce((sum, { px }) => sum + px[axis], 0) / slot.booths.length);
-      slot.axis = slot.x1 - slot.x0 >= slot.y1 - slot.y0 ? 0 : 1; // the direction of the wall
-      slot.deep = slot.axis ? slot.x1 - slot.x0 : slot.y1 - slot.y0;
-    }
-    for (const slot of walls) {
-      const { axis, at, deep } = slot;
-      const beside = walls.filter(other => other !== slot && other.axis === axis && Math.abs(other.at[1 - axis] - at[1 - axis]) < 12)
-        .map(other => ({ gap: other.at[axis] - at[axis], step: other.number - slot.number })).filter(({ gap }) => gap)
-        .sort((a, b) => Math.abs(a.gap) - Math.abs(b.gap));
-      const half = Math.min(15, Math.abs(beside[0]?.gap ?? 30) / 2);
-      const put = (from, length) => axis ? [at[0] - deep / 2, from, deep, length] : [from, at[1] - deep / 2, length, deep];
-      const start = at[axis] - half;
-      if (slot.booths.length !== 2) {
-        for (const { space } of slot.booths) cells.set(space, put(start, 2 * half));
-        continue;
-      }
-      // Two circles share the slot: "b" is on the side of its mark, or of the higher numbers when the marks are the same.
-      const b = slot.booths.find(({ side }) => side === 'b') || slot.booths[1], a = slot.booths.find(booth => booth !== b);
-      const onward = b.px[axis] - a.px[axis] || (beside[0] ? beside[0].gap * beside[0].step : 1);
-      cells.set(b.space, put(onward > 0 ? start + half : start, half));
-      cells.set(a.space, put(onward > 0 ? start : start + half, half));
-    }
-    return cells;
-  }
   function applyHall(id, geometry, area, rows) {
     const key = id.split('-')[1];
     const hallInfo = firstFloor.find(item => item.key === key);
@@ -1137,31 +1093,20 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         aisles.push({ text: 'A', point: isoWorld(place(x + u * w, y + v * h), 0.38) });
       }
     }
-    // The catalog can list two circles for one slot with overlapping cells: "a01ab" with "a01b", or "a54a" and "a54b"
-    // both as the whole slot. Give each its half, on the side where Plan marks it, so both can be seen and picked.
-    const spaces = new Map(rows.map(row => [row.s, row.px]));
-    function slotCell(space, [cx, cy, cw, ch]) {
-      const [, slot, side] = /^(.*\d)(ab|a|b)$/.exec(space) || [];
-      if (!slot) return [cx, cy, cw, ch];
-      const other = side === 'b' ? [slot + 'a', slot + 'ab'].find(s => spaces.has(s)) : spaces.has(slot + 'b') && slot + 'b';
-      const twin = other && area?.cells?.[other];
-      if (!twin) return [cx, cy, cw, ch];
-      if (twin.join() === [cx, cy, cw, ch].join()) {
-        // On some walls "b" is the left one, so go by the marks and not by the letters.
-        const mark = spaces.get(space), twinMark = spaces.get(other);
-        const [dx, dy] = mark && twinMark ? [mark[0] - twinMark[0], mark[1] - twinMark[1]] : [side === 'b' ? 1 : -1, 0];
-        if (Math.abs(dy) > Math.abs(dx)) return [cx, dy > 0 ? cy + ch / 2 : cy, cw, ch / 2];
-        return [(dx || (side === 'b' ? 1 : -1)) > 0 ? cx + cw / 2 : cx, cy, cw / 2, ch];
-      }
-      if (side !== 'ab') return [cx, cy, cw, ch];
-      if (twin[0] > cx) return [cx, cy, twin[0] - cx, ch];
-      return twin[1] > cy ? [cx, cy, cw, twin[1] - cy] : [cx, cy, cw, ch];
+    // The catalog can list two circles for one slot as "a01ab" and "a01b", and the first cell then covers the second.
+    // Give "ab" the rest of the slot, so both can be seen and picked.
+    const spaces = new Set(rows.map(row => row.s));
+    function slotCell(space, cell) {
+      const slot = /^(.*\d)ab$/.exec(space)?.[1];
+      const other = slot && [slot + 'a', slot + 'b'].find(s => spaces.has(s) && area.cells[s]);
+      if (!other) return cell;
+      const [x, y, w, h] = cell, [tx, ty, tw, th] = area.cells[other];
+      if (tw < w - 0.5) return [tx - x > w / 4 ? x : tx + tw, y, w - tw, h];
+      return th < h - 0.5 ? [x, ty - y > h / 4 ? y : ty + th, w, h - th] : cell;
     }
-    // East 7's row A already has cells of its own (eastRowACell).
-    const onWalls = key === 'e7' ? new Map() : wallCells(rows, area);
     cells = rows.flatMap(row => {
       if (!row.px && !area?.cells?.[row.s]) return [];
-      const [cx, cy, cw, ch] = onWalls.has(row.s) ? onWalls.get(row.s) : area?.cells?.[row.s] ? slotCell(row.s, area.cells[row.s]) : [row.px[0] - 3, row.px[1] - 2, 6, 4];
+      const [cx, cy, cw, ch] = area?.cells?.[row.s] ? slotCell(row.s, area.cells[row.s]) : [row.px[0] - 3, row.px[1] - 2, 6, 4];
       const base = { x: cx, y: cy, w: cw, h: ch, s: row.s, key: row.key, preview: row.all.cutPreview };
       return projectCell(alignWestFront(base, x, y, w, h, key));
     });
