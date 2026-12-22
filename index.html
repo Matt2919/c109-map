@@ -148,7 +148,7 @@ span.acct{color:var(--mut)}
 .iso-mode #map-style button{color:#dce6ff}
 .iso-mode #map-style button[aria-pressed=true]{background:#e7fa85;color:#1b2853}
 .iso-mode #boxbtn,.iso-mode #cuts{display:none}
-#table-cuts[hidden],#floors-apart[hidden],#venue-tools[hidden],#venue-info[hidden],#venue-floor-menu[hidden]{display:none}
+#table-cuts[hidden],#see-through[hidden],#venue-tools[hidden],#venue-info[hidden],#venue-floor-menu[hidden]{display:none}
 #venue-floor-wrap{position:relative}
 #venue-floor-btn{font:600 12px system-ui;background:#25367e;color:#fff;border:1px solid #8499ed;border-radius:6px;padding:6px 10px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;white-space:nowrap}
 #venue-floor-btn:hover{background:#334782}
@@ -205,6 +205,7 @@ body.detail-open #venue-tools{display:none}
 #axon.by-pointer:focus-visible{outline:none}
 #osm-credit{position:absolute;right:0;bottom:0;z-index:4;padding:1px 6px;border-radius:5px 0 0 0;background:#192768c0;font:600 9px/1.2 system-ui;color:#d5e0fb;text-decoration:none}
 #osm-credit[hidden]{display:none}
+@media(max-width:380px){#map-style button{padding:9px 7px}} /* four buttons beside List */
 @media(max-width:430px){#hdr-main #sidebtn{display:none!important}} /* the map has its own List button; this one ran off the screen */
 /* a phone held sideways: one row that scrolls, or the controls cover the map */
 @media(max-height:500px) and (orientation:landscape){
@@ -242,7 +243,7 @@ body.detail-open #venue-tools{display:none}
  <div id="mapv"><iframe id="map" title="Interactive hall map" src="map.html?v=16"></iframe>
   <canvas id="axon" hidden tabindex="0" aria-label="Isometric venue map. Select a hall to see its booths. Keys 1 to 4 open booth halls. Home fits the current floor. Use arrows to pan and plus or minus to zoom."></canvas>
   <canvas id="axon-labels" hidden aria-hidden="true"></canvas>
-  <div id="map-style" role="group" aria-label="Map view"><button data-view="plan" aria-pressed="true">Plan</button><button data-view="iso" aria-pressed="false">Isometric</button><button id="table-cuts" hidden aria-pressed="false" title="Show circle cuts on the tables">Cuts</button><button id="floors-apart" hidden aria-pressed="false" title="Pull the floors apart to see how they connect">Floors</button></div>
+  <div id="map-style" role="group" aria-label="Map view"><button data-view="plan" aria-pressed="true">Plan</button><button data-view="iso" aria-pressed="false">Isometric</button><button id="table-cuts" hidden aria-pressed="false" title="Show circle cuts on the tables">Cuts</button><button id="see-through" hidden aria-pressed="false" title="Fade the floors to see the stairs and lifts between them">See-through</button></div>
   <button id="sidetab" title="Show/hide circles sidebar">›</button>
   <div id="boxbar"></div>
   <div id="venue-tools" hidden>
@@ -560,7 +561,7 @@ function applyView() {
     try {
       isoMap = createIsometricMap($('#axon'), (s, hall) => {
         if (hall === st.lid) pick(s);
-      }, key => changeHall('d' + st.day + '-' + key), setVenueFloor, showFacility, setIsometricHall, coveredMap, on => $('#floors-apart').setAttribute('aria-pressed', on));
+      }, key => changeHall('d' + st.day + '-' + key), setVenueFloor, showFacility, setIsometricHall, coveredMap, on => $('#see-through').setAttribute('aria-pressed', on));
     } catch (error) {
       mapView = 'plan';
       console.warn('The 3D map could not start. Showing Plan.', error);
@@ -575,7 +576,7 @@ function applyView() {
   $('#axon').hidden = $('#axon-labels').hidden = !iso;
   $('#osm-credit').hidden = !iso;
   map.inert = iso;
-  $('#table-cuts').hidden = $('#floors-apart').hidden = !iso;
+  $('#table-cuts').hidden = $('#see-through').hidden = !iso;
   $('#table-cuts').setAttribute('aria-pressed', tableCuts);
   for (const button of $('#map-style').querySelectorAll('[data-view]')) button.setAttribute('aria-pressed', button.dataset.view === mapView);
   if (iso) isoMap.show();
@@ -595,7 +596,7 @@ $('#map-style').onclick = e => {
   drawMap(false);
   if (st.picked) pick(st.picked, true);
 };
-$('#floors-apart').onclick = (e) => isoMap.showApart(e.target.getAttribute('aria-pressed') !== 'true');
+$('#see-through').onclick = (e) => isoMap.seeThrough(e.target.getAttribute('aria-pressed') !== 'true');
 $('#table-cuts').onclick = () => {
   tableCuts = !tableCuts;
   saveLS('c109_table_cuts_v1', tableCuts);

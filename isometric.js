@@ -228,7 +228,7 @@ function buildIsometricRoutes(fromKey, toKey) {
 }
 
 // "covered" tells which edges of the map the page's own controls and panels cover: it returns { left, top, right, bottom }.
-function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallView, covered = () => ({ left: 0, top: 0, right: 0, bottom: 0 }), onApart = () => {}) {
+function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallView, covered = () => ({ left: 0, top: 0, right: 0, bottom: 0 }), onSeeThrough = () => {}) {
   const T = C109Three;
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false, stencil: true, powerPreference: 'low-power' });
   const viewport = document.querySelector('#axon-labels');
@@ -260,10 +260,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   let level = '1F', wing = null, hall = '', requestedHall = '', cellBySpace = new Map(), selected = '';
   let cells = [], matching = new Set(), filtered = false, style = {}, aisles = [], genreLabels = [];
   let facilityIndex = null, route = null, routeParts = [];
-  // "Floors apart": every floor is lifted to an even step, so all of them and the ways between them show at once.
-  let apart = 0, apartWanted = false;
-  const floorLift = (floor, amount = apart) => amount * (isoApart(floor) - isoHeight[floor]) * gridPerMetre;
-  const floorHits = [];
+  // "See-through": the floors stay where they are and fade, so the ways between all of them show. 0 to 1.
+  let through = 0, throughWanted = false;
+  let glide = 0; // how far the camera still has to rise or sink after a change of floor
   let selectedConnection = null, facilityConnections = [];
   let highlightCategory = '', hoveredChip = null, hoveredRoom = null, hoverPos = null;
   const connectionObstructions = new Set();
@@ -275,7 +274,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   let moved = false, ignoreClick = false;
   let safariScale = null;
   let reveal = 0, openDirectly = false, lastFrame = 0;
-  let contextOpacity = new WeakMap();
+  const contextOpacity = new WeakMap();
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const chipOpacity = new Map();
   const hallOrder = firstFloor.filter(item => !item.closed).map(item => item.key);
@@ -343,21 +342,22 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const previous = contextOpacity.get(mesh) ?? desired;
     const haze = approachOpacity(previous, desired, dt, 150);
     contextOpacity.set(mesh, haze);
-    // Below ground, and with the floors apart, the land must let the parking floors show through.
-    const buried = level === 'B1' || apartWanted, { material } = mesh;
+    // Below ground, and when the floors are see-through, the land must let the parking floors show through.
+    const buried = level === 'B1' || throughWanted && level !== 'OUT', { material } = mesh;
     if (material.transparent !== buried) {
       material.transparent = buried;
       material.depthWrite = !buried;
       material.needsUpdate = true;
     }
-    material.opacity = buried ? (apartWanted ? 0.22 : 0.1 + 0.25 * haze) : 1;
+    material.opacity = buried ? (throughWanted ? 0.4 : 0.1 + 0.25 * haze) : 1;
     mesh.renderOrder = buried ? 150 : 0;
     material.userData.haze.value = buried ? 1 : haze;
     if (haze !== desired) schedule();
   }
+  const floorFade = 320; // ms: floors, stairs and streets fade this long when you change floors
   function fadeContext(object, desired, dt) {
     const previous = contextOpacity.get(object) ?? desired;
-    const opacity = approachOpacity(previous, desired, dt, 150);
+    const opacity = approachOpacity(previous, desired, dt, floorFade);
     contextOpacity.set(object, opacity);
     showAtOpacity(object, opacity);
     if (opacity !== desired) schedule();
@@ -382,35 +382,34 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }
     reveal = approachOpacity(reveal, desired, dt, 180);
     if (reveal !== desired) schedule();
-    apart = approachOpacity(apart, Number(apartWanted), dt, 420);
-    if (apart !== Number(apartWanted)) schedule();
-    const closed = apartWanted ? 0 : 1;
+    through = approachOpacity(through, Number(throughWanted), dt, floorFade);
+    if (through !== Number(throughWanted)) schedule();
+    const solid = 1 - 0.88 * through, closed = throughWanted ? 0 : 1;
 
     const wide = 1 - easeOpacity((ratio - 0.9) / 0.8);
     const neighbours = outside ? 1 - easeOpacity((ratio - 1.7) / 0.6) : wide * (first ? 1 : level === 'B1' ? 0.3 : 0.6);
     world.outside.visible = outside;
-    hazeStreets(apartWanted ? 0.3 : outside || first ? 1 : level === 'B1' ? wide : 0.35 + 0.4 * wide, dt);
+    hazeStreets(throughWanted && !outside ? 0.45 : outside || first ? 1 : level === 'B1' ? wide : 0.35 + 0.4 * wide, dt);
     fadeContext(world.buildings.near, closed * (outside ? 1 : neighbours), dt);
     fadeContext(world.buildings.city, closed * neighbours, dt);
     fadeContext(world.buildings.footprints, outside ? 0.45 * (1 - neighbours) : 0, dt);
     fadeContext(world.buildings.trees, closed * (outside ? 1 : neighbours), dt);
-    world.shell.visible = !apartWanted && (outside || first);
+    world.shell.visible = outside || first;
     world.exterior.visible = outside;
-    const index = venueFloorOrder.indexOf(level);
+    const index = venueFloorOrder.indexOf(level), solidFloor = throughWanted ? 0.45 : 1;
     const [fadeFrom, fadeTo] = level === 'B1' ? [0.8, 1.4] : [1.2, 2.3];
     const above = (1 - easeOpacity((ratio - fadeFrom) / (fadeTo - fadeFrom))) * (1 - reveal);
-    fadeContext(world.lowerHalls, apartWanted ? 1 : !outside && index >= 2 ? (index === 2 ? 0.82 : index <= 4 ? 0.62 : 0.48) : 0, dt);
-    fadeContext(world.westSouthBase, !apartWanted && (level === '4F' || level === '5F') ? 0.72 : 0, dt);
-    fadeContext(world.towerBase, apartWanted ? 0 : outside ? 1 : first ? 0.72 * above : index >= 2 ? 0.78 : 0, dt);
+    fadeContext(world.lowerHalls, first && throughWanted ? 0.55 : !outside && index >= 2 ? solidFloor * (index === 2 ? 0.82 : index <= 4 ? 0.62 : 0.48) : 0, dt);
+    fadeContext(world.westSouthBase, !throughWanted && (level === '4F' || level === '5F') ? 0.72 : 0, dt);
+    fadeContext(world.towerBase, throughWanted ? 0.1 : outside ? 1 : first ? 0.72 * above : index >= 2 ? 0.78 : 0, dt);
     for (const tier of world.towerTiers) {
-      const showTier = apartWanted ? 0 : outside ? 1 : first ? 0.72 * above : index >= 2 && tier.high <= isoHeight[level] + 1.2 ? 0.74 : 0;
+      const showTier = throughWanted ? 0.1 : outside ? 1 : first ? 0.72 * above : index >= 2 && tier.high <= isoHeight[level] + 1.2 ? 0.74 : 0;
       fadeContext(tier.mesh, showTier, dt);
     }
     venueFloorOrder.forEach((key, i) => {
       const relative = i - index;
       let opacity = 0;
-      floors[key].group.position.y = floorLift(key);
-      if (apartWanted) opacity = 1;
+      if (throughWanted && !outside) opacity = relative === 0 ? 0.8 : 0.26;
       else if (outside) opacity = Number(key === '1F');
       else if (level === 'B1') opacity = key === 'B1' ? 1 : key === '1F' ? 0.36 * above : 0;
       else if (key === 'B1') opacity = 0;
@@ -422,10 +421,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       fadeContext(floors[key].group, opacity, dt);
     });
     for (const [key, mesh] of wingShells) {
-      const opacity = outside || key !== wing ? 1 : 1 - reveal;
+      const opacity = (outside || key !== wing ? 1 : 1 - reveal) * solid;
       showAtOpacity(mesh, connectionObstructions.has(mesh) ? opacity * 0.24 : opacity);
     }
-    const closedCap = outside ? 1 : 1 - 0.82 * easeOpacity((ratio - 1) / 0.7);
+    const closedCap = (outside ? 1 : 1 - 0.82 * easeOpacity((ratio - 1) / 0.7)) * solid;
     fadeContext(world.closedRoof, connectionObstructions.has(world.closedRoof) ? closedCap * 0.24 : closedCap, dt);
     for (const [key, mesh] of wingFloors) showAtOpacity(mesh, activeWing && key === wing ? reveal : 0);
     showAtOpacity(booths, activeWing ? reveal : 0);
@@ -433,25 +432,23 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     for (const model of world.connections.models) {
       const servesActive = model.stops.has(level);
       const strictlyBelow = !outside && !servesActive && model.maxFloorIdx >= 0 && model.maxFloorIdx <= index && model.minFloorIdx >= (index === 0 ? 0 : 1);
-      model.group.visible = apart < 0.5 && (outside ? model.outdoor : servesActive || strictlyBelow);
-      if (!model.group.visible) continue;
-      const active = model === selectedConnection;
-      for (const [floor, mesh] of model.landings) {
-        showAtOpacity(mesh, outside || servesActive ? 1 : 0.55);
-        mesh.material.color.setHex(active ? 0xffda94 : 0xffffff);
+      const show = outside ? model.outdoor : servesActive || strictlyBelow || throughWanted;
+      const plain = throughWanted && model.kind !== 'ramp'; // the ramps are for trucks, so they fade with the building
+      const faint = throughWanted && !outside && model.kind === 'ramp';
+      const paint = model === selectedConnection ? 0xffda94 : 0xffffff;
+      for (const mesh of model.landings.values()) {
+        fadeContext(mesh, !show ? 0 : faint ? 0.2 : outside || servesActive || plain ? 1 : 0.55, dt);
+        mesh.material.color.setHex(paint);
       }
       for (const { mesh, floors: served } of model.flights) {
         // Whatever leaves from the floor you look at is solid all the way to the next one.
-        showAtOpacity(mesh, outside || served.includes(level) ? 1 : servesActive ? 0.6 : 0.5);
-        mesh.material.color.setHex(active ? 0xffda94 : 0xffffff);
+        fadeContext(mesh, !show ? 0 : faint ? 0.2 : outside || served.includes(level) || plain ? 1 : servesActive ? 0.6 : 0.5, dt);
+        mesh.material.color.setHex(paint);
       }
       for (const [floor, mesh] of model.signs) mesh.visible = !outside && floor === level && (!wing || scale < 9);
     }
-    for (const mesh of Object.values(world.connections.apart)) showAtOpacity(mesh, apart);
-    for (const { floor, to, mesh, inside, stretched } of routeParts) {
-      if (!stretched) mesh.position.y = to ? 0 : floorLift(floor);
-      const here = outside ? (inside ? 0.4 : 1) : floor === level || to === level ? 1 : 0.6;
-      showAtOpacity(mesh, stretched ? apart : to ? here * (1 - apart) : apartWanted ? 1 : here);
+    for (const { floor, to, mesh, inside } of routeParts) {
+      fadeContext(mesh, outside ? (inside ? 0.4 : 1) : floor === level || to === level || throughWanted ? 1 : 0.6, dt);
     }
   }
   let clearOf = { left: 0, top: 0, right: 0, bottom: 0 };
@@ -504,11 +501,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     return c109VenueGeometry.exterior.filter(([, type, floor]) => type === key && floor === 1)
       .flatMap(([, , , points]) => points.map(point => isoWorld(point, 0.2)));
   }
-  function apartFrame() {
-    return venueFloorOrder.flatMap(floor => floors[floor].frame.map(p => p.clone().setY(p.y + floorLift(floor, 1))));
-  }
   function frameForLevel() {
-    if (apartWanted) return apartFrame();
     if (level === 'OUT') return world.outsideFrame;
     if (level === '1F' && wing) return wingFrame(wing);
     return floors[level].frame;
@@ -528,6 +521,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     moveTarget(x - (left - end) / (2 * scale), y + (top - bottom) / (2 * scale));
   }
   function lookAt(point) {
+    glide = 0;
     centerOn(point.dot(mapRight), point.dot(mapUp));
   }
   function moveTarget(x, y) {
@@ -537,6 +531,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   function fitInView(points, limit = 16) {
     if (!points.length) return;
     const [x, y, fit] = frameBounds(points);
+    glide = 0;
     scale = Math.min(limit, fit);
     centerOn(x, y);
   }
@@ -554,12 +549,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   function zoomBy(factor, x = width / 2, y = height / 2) {
     if (!syncViewport() || !Number.isFinite(factor) || factor <= 0) return;
     const previous = scale;
-    const [, , home] = frameBounds(level === 'OUT' ? world.outsideFrame : apartWanted ? apartFrame() : floors[level].frame);
+    const [, , home] = frameBounds(level === 'OUT' ? world.outsideFrame : floors[level].frame);
     scale = Math.max(Math.min(0.3, home * 0.72), Math.min(140, scale * factor));
     const difference = 1 / previous - 1 / scale;
     autoFit = false;
     moveTarget((x - width / 2) * difference, (height / 2 - y) * difference);
-    if (level === '1F' && !apartWanted) {
+    if (level === '1F') {
       if (wing && factor < 1) {
         const [start, end] = revealRange(wing);
         if (scale < end) openDirectly = false;
@@ -594,6 +589,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         if (!connectionObstructions.has(world.closedRoof) && world.closedRoof.material.opacity >= 0.7) targets.push(world.closedRoof);
       }
       if (level !== 'OUT') targets.push(floors[level].group.children[0]);
+    }
+    if (includeBooths && through > 0.5) {
+      // Faded roofs and floors do not block a tap on a stair or a lift behind them.
+      const ways = raycaster.intersectObjects(targets.filter(mesh => mesh.userData.connection), false);
+      if (ways.length) return ways;
     }
     return raycaster.intersectObjects(targets, false);
   }
@@ -728,14 +728,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       ink.restore();
       return fits && opacity >= 0.4 ? [left, top, w, h] : null;
     }
-    if (apart > 0.5) {
-      drawApart();
-      return;
-    }
     // The floor at the far end of each stair or escalator that leaves from here
     if (level !== 'OUT' && scale > 1.9 && (!wing || scale < 9)) {
       for (const model of world.connections.byFloor.get(level) || []) {
-        if (model.kind === 'elevator' || !model.group.visible) continue;
+        if (model.kind === 'elevator') continue;
         for (const [floor, at] of model.stops) {
           if (floor !== level) paintedLabel(floor, isoWorld(at, isoHeight[floor] + 2.6), 1, isoHeight[floor] > isoHeight[level] ? '#eefc9a' : '#ffc27a', 11);
         }
@@ -887,27 +883,6 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       }
       ink.restore();
     }
-    function drawApart() {
-      floorHits.length = drawLabels.length = 0;
-      for (const floor of [...venueFloorOrder].reverse()) {
-        // The floor's name stands at the left end of its slab; tap it to look at that floor alone.
-        const points = floors[floor].frame.map(p => p.clone().setY(p.y + floorLift(floor)));
-        const at = points.reduce((a, b) => screen(b)[0] < screen(a)[0] ? b : a);
-        const hit = chip(width > 560 ? `${floor} · ${venueLevels[floor].name}` : floor, at, floor === level ? '#e7fa85' : '#192768', {
-          ink: floor === level ? '#1b2853' : '#edf2ff', ring: '#8499ed', height: width > 560 ? 20 : 17, size: 11, forced: true, keep: true, before: true,
-        });
-        if (hit) floorHits.push({ hit, floor });
-      }
-      for (const { rect: [x, y, w, h], name, note } of firstFloor) {
-        paintedLabel(name, isoWorld([x + w / 2, y + h / 2], 1), 1, '#f4f7ff', 11, width > 560 ? note : undefined);
-      }
-      const names = [['4F', 758, 285, 'West 3–4'], ['4F', 828, 120, 'South 3–4'], ['2F', 340, 483, 'East Galleria'], ['2F', 790, 540, 'Entrance Plaza'], ['3F', 874, 330, 'Rooftop Terrace']];
-      for (const [floor, x, y, text] of names) {
-        const at = isoWorld([x, y], isoHeight[floor] + 1);
-        paintedLabel(text, at.setY(at.y + floorLift(floor)), 1, '#f4f7ff', 11);
-      }
-      paintLabels(-1);
-    }
     // Hover tooltip
     if (hoverPos && (hoveredChip || hoveredRoom)) {
       let tip;
@@ -971,6 +946,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (canvas.hidden || !syncViewport()) return;
     const dt = lastFrame ? Math.min(32, now - lastFrame) : 16;
     lastFrame = now;
+    if (glide) {
+      // The camera follows to the new floor while the old one fades.
+      const step = reducedMotion.matches || Math.abs(glide) < 0.05 ? glide : glide * Math.min(1, dt / 90);
+      target.y += step;
+      glide -= step;
+      if (glide) schedule();
+    }
     updateCamera();
     showScene(dt);
     world.updateGrid(scale);
@@ -1156,6 +1138,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         autoFit = false;
         scale = Math.max(scale, 7.2);
         measureClear();
+        glide = 0;
         target.copy(cell.point);
         moveTarget(0, -height * 0.11 / scale);
         updateCamera();
@@ -1287,7 +1270,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     routeParts = [];
     if (route) {
       // One ribbon from the station to the hall, up and down the stairs too. Each leg belongs to a floor; between two
-      // legs a sloped part follows the stairs ("to" is the floor it reaches, "stretched" is its shape with floors apart).
+      // legs a sloped part follows the stairs ("to" is the floor it reaches).
       const add = (builder, part) => {
         const mesh = builder.mesh();
         routeGroup.add(mesh);
@@ -1305,12 +1288,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         add(builder, { floor: leg.floor, inside: leg.inside });
         const next = route.legs[i + 1];
         if (!next || next.floor === leg.floor) return;
-        const ends = [leg.points.at(-1), next.points[0]];
-        for (const stretched of [false, true]) {
-          const height = stretched ? isoApart : floor => isoHeight[floor] + 1.1, link = isoMeshBuilder();
-          ribbon(link, ends, [height(leg.floor), height(next.floor)], !stretched);
-          add(link, { floor: leg.floor, to: next.floor, inside: leg.inside && next.inside, stretched });
-        }
+        const link = isoMeshBuilder();
+        ribbon(link, [leg.points.at(-1), next.points[0]], [isoHeight[leg.floor] + 1.1, isoHeight[next.floor] + 1.1], true);
+        add(link, { floor: leg.floor, to: next.floor, inside: leg.inside && next.inside });
       });
       setFloor('OUT');
     }
@@ -1322,9 +1302,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (legs) fit(legs.flatMap(leg => leg.points.map(point => isoWorld(point, isoHeight[leg.floor] + 0.6))), false, 6);
   }
   function setFloor(next) {
-    if (!Object.hasOwn(venueLevels, next)) return;
-    if (apartWanted) showApart(false);
-    if (next === level) return;
+    if (!Object.hasOwn(venueLevels, next) || next === level) return;
     for (const id of pointers.keys()) {
       if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
     }
@@ -1336,7 +1314,6 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     wing = null;
     reveal = 0;
     openDirectly = false;
-    contextOpacity = new WeakMap();
     chipOpacity.clear();
     selected = '';
     facilityIndex = null;
@@ -1350,25 +1327,17 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     onFloor(level);
     onFacility(null);
     if (width && height) {
-      target.y += (isoHeight[next] - isoHeight[previous]) * gridPerMetre;
+      glide += (isoHeight[next] - isoHeight[previous]) * gridPerMetre;
       autoFit = false;
       schedule();
     } else {
       fit();
     }
   }
-  function showApart(on) {
-    if (on === apartWanted) return;
-    if (on && level === 'OUT') setFloor('1F');
-    if (on) {
-      focusFacility(null, false);
-      if (wing) changeWing(null);
-    }
-    apartWanted = on;
-    chipOpacity.clear();
-    overlayHits.length = 0;
-    onApart(on);
-    fit();
+  function seeThrough(on) {
+    throughWanted = on;
+    onSeeThrough(on);
+    schedule();
   }
   function changeWing(key, direct = false) {
     openDirectly = direct;
@@ -1380,7 +1349,6 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   }
   function focusHall(key) {
     if (!hallOrder.includes(key)) return;
-    if (apartWanted) showApart(false);
     setFloor('1F');
     focusFacility(null, false);
     changeWing(key, true);
@@ -1467,7 +1435,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     return Math.abs(a / 2);
   }
   function roomUnderPointer(x, y) {
-    if (apartWanted || level === 'OUT' || (wing && scale > 3.5)) return null;
+    if (level === 'OUT' || (wing && scale > 3.5)) return null;
     updateCamera();
     raycaster.setFromCamera(ndc.set(x / width * 2 - 1, 1 - y / height * 2), camera);
     const planeY = isoHeight[level] * gridPerMetre;
@@ -1481,22 +1449,6 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       .sort((a, b) => polyArea(a.points) - polyArea(b.points))[0] || null;
   }
   function tap(x, y) {
-    if (apartWanted) {
-      const within = ({ hit: [a, b, w, h] }) => x >= a && x <= a + w && y >= b && y <= b + h;
-      let floor = floorHits.find(within)?.floor;
-      if (!floor) {
-        updateCamera();
-        raycaster.setFromCamera(ndc.set(x / width * 2 - 1, 1 - y / height * 2), camera);
-        const slabs = new Map(venueFloorOrder.map(key => [floors[key].group.children[0], key]));
-        slabs.set(world.lowerHalls, '1F');
-        floor = slabs.get(raycaster.intersectObjects([...slabs.keys()], false)[0]?.object);
-      }
-      if (!floor) return;
-      setFloor(floor);
-      showApart(false);
-      fit();
-      return;
-    }
     const facility = overlayHits.find(({ hit: [a, b, w, h] }) => x >= a && x <= a + w && y >= b && y <= b + h);
     if (facility) {
       const models = world.connections.byFacility.get(facility.entry);
@@ -1595,7 +1547,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const point = local(event);
     const previous = pointers.get(event.pointerId);
     if (!previous) {
-      if (event.pointerType !== 'touch' && !pointers.size && !apartWanted) {
+      if (event.pointerType !== 'touch' && !pointers.size) {
         const chipHit = overlayHits.find(({ hit: [a, b, w, h] }) => point[0] >= a && point[0] <= a + w && point[1] >= b && point[1] <= b + h) || null;
         const roomHit = chipHit ? null : roomUnderPointer(...point);
         const changed = chipHit?.index !== hoveredChip?.index || roomHit !== hoveredRoom;
@@ -1695,7 +1647,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   return {
     // For tests: where each booth of the open hall is drawn, on the venue grid.
     boothCenters: () => cells.map(({ s: space, center, w, h }) => ({ space, center, w, h })),
-    setData, setFloor, showApart, setRoute, fitRoute: () => fitRoute(), focusFacility, focusHall, select, zoomBy,
+    setData, setFloor, seeThrough, setRoute, fitRoute: () => fitRoute(), focusFacility, focusHall, select, zoomBy,
     followFacilityFloor,
     setHighlightCategory(cat) {
       highlightCategory = cat && wayfindingCategories[cat] ? cat : '';

@@ -42,9 +42,6 @@ const isoLifts = venueLifts.map(([name, x, y, stops]) => ({
     return [floor, entry];
   }),
 }));
-// The "floors apart" view lifts each floor to an even step, in metres.
-const isoApart = floor => floor === 'OUT' ? 0 : (venueFloorOrder.indexOf(floor) - 1) * 76;
-
 function buildIsometricConnections(scene) {
   const T = C109Three;
   const models = [], byFacility = new Map(), byFloor = new Map();
@@ -52,7 +49,6 @@ function buildIsometricConnections(scene) {
   const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
   const between = (a, b, t) => a.map((value, i) => value + (b[i] - value) * t);
   const rectAt = (x, y, w, h) => rectangle([x - w / 2, y - h / 2, w, h]);
-  const apart = { stairs: isoMeshBuilder(), lifts: isoMeshBuilder(), glass: isoMeshBuilder() };
 
   function makeModel(kind, points, title, outdoor = false) {
     const group = new T.Group();
@@ -181,14 +177,6 @@ function buildIsometricConnections(scene) {
       addSign(model, lower, upSign);
       addSign(model, upper, downSign);
     }
-    if (kind !== 'ramp' && !(outdoor && lower === '1F')) {
-      const from = isoApart(lower), to = isoApart(upper), wide = Math.max(3.2, Math.min(7, thickness));
-      apart.stairs.strip([start, end], wide, [from, to], isEsc ? '#7f97c9' : '#dfe9f7', 1.2);
-      for (const sign of [-1, 1]) {
-        const edge = [start, end].map(pt => pt.map((v, axis) => v + side[axis] * sign * wide / 2));
-        apart.stairs.strip(edge, 0.7, [from + 1.4, to + 1.4], '#f3f8ff', 1.8);
-      }
-    }
     for (const [i, [floor, point]] of [[lower, start], [upper, end]].entries()) {
       const landing = isoMeshBuilder(), h = isoHeight[floor] + 0.06;
       const tip = point.map((value, axis) => value + direction[axis] * 2.6 * (i ? 1 : -1));
@@ -249,18 +237,10 @@ function buildIsometricConnections(scene) {
       glass.prism(corners, top, topOfShaft, '#9fd0f5', '#8cc4f0');
       addPart(model, frame, [floor, next]);
       addPart(model, glass, [floor, next], 0.34);
-      apart.glass.prism(corners, isoApart(floor) + 4, isoApart(next), '#9fd0f5', '#8cc4f0');
     }
-    for (const [a, b] of corners) {
-      apart.lifts.prism(rectAt(a, b, 0.7, 0.7), isoApart(floors[0]), isoApart(floors.at(-1)) + 4, '#d6e4f4', '#9db6d6');
-    }
-    for (const floor of floors) apart.lifts.prism(rectAt(x, y, w + 1.6, d + 1.6), isoApart(floor), isoApart(floor) + 4, '#ffffff', '#7a94c0');
     return model;
   }
   for (const { name, point, stops, entries } of isoLifts) linkMarkers(makeElevator(point, stops, name), entries);
 
-  const apartMeshes = { stairs: apart.stairs.mesh(), lifts: apart.lifts.mesh(), glass: apart.glass.mesh() };
-  apartMeshes.glass.userData.glass = 0.4;
-  scene.add(...Object.values(apartMeshes));
-  return { models, byFloor, byFacility, apart: apartMeshes };
+  return { models, byFloor, byFacility };
 }

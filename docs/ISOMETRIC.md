@@ -39,7 +39,9 @@ The whole view was compared with Tokyo Big Sight's own floor map (<https://www.b
 - **One list.** `venueFlights` and `venueLifts` in `venue.js`, plus the surveyed stairs, are the only source. `isometric-connections.js` makes the 3D models and every floor's markers from them. Before, each floor listed its own markers and the code guessed which ones belonged together, so one lift could stand in two places. Do not add stairs, escalators or lifts to `venueLevels` by hand.
 - **All of it is 3D.** Stairs that leave the floor you look at are solid up to the next floor. Lifts are glass shafts with a cab on each floor. Arrows stand on them: green goes up, orange goes down, and only the current floor shows its own (`model.signs`).
 - **No more 2D lines.** The dashed ways across a floor are tiles in the scene (`isoWalkways`), and a walking route is one ribbon that also climbs the stairs (`routeParts`). Walls and floors can cover them, as in real life. Only text and markers are still drawn flat on top.
-- **Floors apart.** The "Floors" button lifts every floor to an even step (`isoApart`), so all floors and the ways between them show at once. The floors only move (`floorLift`). The connections have a second, stretched shape for this view (`connections.apart`), because stretching real stairs looks wrong. Tap a floor to go there.
+- **Floors fade, they never move.** The "See-through" button fades the building and the other floors in place. Every stair, escalator and lift stays solid, so you see what joins what at its real height (`throughWanted` in `showScene`). Truck ramps fade with the building. Taps reach a stair or lift behind a faded roof.
+- **Changing floors is a fade too.** The old floor fades out while the new one fades in and the camera follows (`floorFade`, `glide`). `contextOpacity` is therefore never reset.
+- **Tried and dropped:** a view that lifted the floors apart. The owner prefers floors that fade in place, so do not bring it back.
 
 ### Still approximate
 
