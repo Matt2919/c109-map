@@ -1,28 +1,15 @@
-// Every way between floors, in one list: the surveyed stairs and escalators (data/venue_structure.js) and the ones read from
-// Tokyo Big Sight's floor map (venueFlights and venueLifts in venue.js). Each is drawn once, at its real height, and every
-// floor it stops at gets its marker from here.
+// Every way between floors, in one list: venueFlights and venueLifts in venue.js, and the outdoor stairs. Each is drawn once,
+// at its real height, and every floor it stops at gets its marker from here.
 const isoFlights = (() => {
-  const east = ([x, y]) => `East Galleria · East ${x < 278 ? '3 / 6' : x < 374 ? '2 / 5' : '1 / 4'}, ${y < 483 ? 'East 1–3' : 'East 4–6'} side`;
-  const south = ([, y]) => y > 200 ? 'South lobby' : y > 125 ? 'South Concourse · South 1 / 3' : 'South Concourse · South 2 / 4';
-  const name = (kind, [x, y], from, to) => {
-    if (kind === 'ramp') return 'Vehicle ramp · not for visitors';
-    if (y > 600) return 'Yagura Bridge stairs';
-    if (x < 530) return east([x, y]);
-    if (x > 850) return south([x, y]);
-    if (kind === 'stairs') return 'Rooftop Exhibition Area · outdoor stairs to the plaza';
-    return from === '4F' && to === '1F' ? 'West Atrium · straight up to West 4' : from === '4F' ? 'South Concourse · up to West 3' : 'South Concourse · down to the West Atrium';
-  };
-  // The survey joins 2F and 4F of the South lobby directly; the floor map shows the escalators stopping at 3F (venueFlights).
-  const surveyed = c109VenueStructure.stairs.filter(([kind, from, p]) => !(kind === 'escalator' && from === '4F' && p[0] > 850 && p[1] > 200));
+  const name = (kind, [x, y]) => kind === 'ramp' ? 'Vehicle ramp · not for visitors' : y > 600 ? 'Yagura Bridge stairs' : 'Rooftop Exhibition Area · outdoor stairs to the plaza';
   const outside = [
-    ['stairs', '2F', [488, 599], '1F', [488, 632], 5.2], ['stairs', '2F', [539, 599], '1F', [539, 622], 4.8],
-    ['stairs', '2F', [585, 599], '1F', [571, 613], 4.8], ['stairs', '2F', [662, 598], '1F', [644, 606], 4.8],
-    ['stairs', '2F', [645, 528], '1F', [632, 543], 4.6],
+    ['stairs', '2F', [486.6, 604.9], '1F', [486.6, 618], 5.2], ['stairs', '2F', [541, 605], '1F', [550.4, 614.4], 4.4],
+    ['stairs', '2F', [580, 604], '1F', [570.6, 613.4], 4.8], ['stairs', '2F', [662, 604.2], '1F', [649, 607], 4],
   ];
   return [
-    ...surveyed.map(([kind, from, p, to, q, width, outdoor]) => ({ kind, from, p, to, q, width, outdoor, name: name(kind, p, from, to), marked: kind !== 'ramp' && (!outdoor || p[1] < 600) })),
+    ...c109VenueStructure.stairs.map(([kind, from, p, to, q, width, outdoor]) => ({ kind, from, p, to, q, width, outdoor, name: name(kind, p), marked: kind !== 'ramp' && p[1] < 600 })),
     ...outside.map(([kind, from, p, to, q, width]) => ({ kind, from, p, to, q, width, outdoor: true, name: 'East Halls exterior stairs' })),
-    ...venueFlights.map(([kind, title, [from, ...p], [to, ...q]]) => ({ kind, from, p, to, q, width: 2.3, outdoor: false, name: title, marked: true })),
+    ...venueFlights.map(([kind, title, [from, ...p], [to, ...q], width, via]) => ({ kind, from, p, to, q, width, via, outdoor: false, name: title, marked: true })),
   ];
 })();
 for (const flight of isoFlights) {
@@ -45,17 +32,18 @@ const isoLifts = venueLifts.map(([name, x, y, stops]) => ({
 // Where a stair or escalator lets you out, for the label at its far end.
 function isoPlace(floor, [x, y]) {
   if (floor === '3F') return x < 530 ? 'restaurant' : 'South lobby';
-  if (floor === '4F') return x > 850 ? (y > 200 ? 'South lobby' : 'South 3–4') : x < 760 ? 'West 3' : y > 400 ? 'West rooftop' : 'West 4';
+  if (floor === '4F') return x > 845 ? (y > 205 ? 'South lobby' : y > 120 ? 'South 3' : 'South 4') : x < 760 ? 'West 3' : y > 400 ? 'West rooftop' : 'West 4';
   if (floor === '6F' || floor === '7F') return 'Conference Tower';
   if (y > 595) return floor === '1F' ? 'street' : 'plaza deck';
   if (x < 530) return 'East Galleria';
-  if (x > 850) return y > 200 ? 'South lobby' : floor === '1F' ? (y > 125 ? 'South 1' : 'South 2') : 'South Concourse';
-  if (floor === '1F') return x < 660 ? 'Restaurant Avenue' : x < 720 ? 'Reception Hall' : y > 440 ? 'Central Terminal' : 'West Atrium';
-  return x < 660 ? 'North Concourse' : y < 430 && x < 800 ? 'South Concourse' : x < 742 ? 'Entrance Hall' : 'Entrance Plaza';
+  if (x > 845) return y > 205 ? 'South lobby' : floor === '1F' ? (y > 121 ? 'South 1' : 'South 2') : 'South Concourse';
+  if (floor === '1F') return x < 660 ? 'Restaurant Avenue' : y < 420 ? 'West Atrium' : x < 730 ? 'Reception Hall' : 'Central Terminal';
+  return x < 660 ? 'North Concourse' : y < 430 && x < 800 ? 'South Concourse' : x < 736 ? 'Entrance Hall' : 'Entrance Plaza';
 }
 // The opening in the upper floor that a flight comes up through, reaching past its foot so the landing below shows.
 function isoOpenings(floor) {
   return isoFlights.filter(({ kind, from, to }) => kind !== 'ramp' && (from === floor ? isoHeight[to] < isoHeight[floor] : to === floor && isoHeight[from] < isoHeight[floor]))
+    .filter(({ from, p, q }) => { const top = from === floor ? p : q, foot = from === floor ? q : p, mid = [0, 1].map(i => top[i] * 0.7 + foot[i] * 0.3); return !isoVoids(floor).some(hole => isoInside(mid, hole)); })
     .map(({ from, p, q, width }) => {
       const [top, foot] = from === floor ? [p, q] : [q, p];
       const length = Math.hypot(foot[0] - top[0], foot[1] - top[1]);
@@ -142,97 +130,61 @@ function buildIsometricConnections(scene) {
     }
   }
 
-  function makeStair(kind, firstFloor, a, secondFloor, b, width, outdoor, title) {
+  function makeStair(kind, firstFloor, a, secondFloor, b, width, outdoor, title, via = []) {
     const pairs = [[firstFloor, a], [secondFloor, b]].sort((p, q) => isoHeight[p[0]] - isoHeight[q[0]]);
-    const [[lower, rawStart], [upper, rawEnd]] = pairs;
-    const low = isoHeight[lower], high = isoHeight[upper], dh = high - low;
-    let start = rawStart, end = rawEnd;
-    let span = distance(start, end);
-    if (!span || dh <= 0) return null;
-    if (kind !== 'ramp' && span < dh * 1.05) {
-      const need = (dh * 1.2 - span) / 2;
-      const ux = (end[0] - start[0]) / span, uy = (end[1] - start[1]) / span;
-      start = [start[0] - ux * need, start[1] - uy * need];
-      end = [end[0] + ux * need, end[1] + uy * need];
-      span = distance(start, end);
-    }
-    const model = makeModel(kind, [[lower, start], [upper, end]], title, outdoor);
-    const builder = isoMeshBuilder();
-    const isEsc = kind === 'escalator';
-    const rail = '#eef5fc';
-    const glass = '#98c4eb';
-    const thickness = width * gridPerMetre;
-    const direction = [(end[0] - start[0]) / span, (end[1] - start[1]) / span];
-    const side = [-direction[1], direction[0]];
-
-    if (kind === 'ramp') {
-      builder.strip([start, end], thickness, [low, high], '#b9bdc2', 0.44);
-    } else {
-      const count = Math.max(10, Math.min(26, Math.round(dh / (isEsc ? 0.52 : 0.46))));
-      const hasMid = !isEsc && dh >= 11;
-      const midA = Math.floor(count * 0.44), midB = Math.ceil(count * 0.54);
-      const flatSteps = hasMid ? midB - midA : 0;
-      const riseSteps = count - flatSteps;
-      const rise = dh / riseSteps;
-      const stepY = idx => {
-        if (!hasMid || idx <= midA) return low + idx * rise;
-        if (idx <= midB) return low + midA * rise;
-        return low + (idx - flatSteps) * rise;
-      };
-      builder.strip([start, end], thickness * 0.82, [low - 0.35, high - 0.35], '#556c96', 0.45);
-      for (const sign of [-1, 1]) {
-        const stringer = [start, end].map(pt => pt.map((v, axis) => v + side[axis] * sign * (thickness / 2 - 0.14)));
-        builder.strip(stringer, 0.34, [low + 0.25, high + 0.25], isEsc ? '#3c5076' : '#9ab2d6', 0.72);
-      }
-      const treadPaint = isEsc ? '#7d92b8' : '#edf4fc';
-      const riserPaint = isEsc ? '#33466b' : '#4d6594';
-      for (let i = 0; i < count; i++) {
-        if (hasMid && i > midA && i <= midB) continue;
-        const t0 = i / count;
-        const t1 = (hasMid && i === midA ? midB + 1 : i + 1) / count;
-        const yBot = stepY(i), yTop = hasMid && i === midA ? yBot : stepY(i + 1);
-        const tread = isoSegment(between(start, end, t0), between(start, end, t1), thickness - 0.32);
-        builder.prism(tread, Math.max(low - 0.2, yBot - 0.18), yTop + 0.04, treadPaint, riserPaint);
-        if (!isEsc && !(hasMid && i === midA)) {
-          const nose = isoSegment(between(start, end, Math.max(t0, t1 - 0.015)), between(start, end, t1), thickness - 0.34);
-          builder.prism(nose, yTop + 0.04, yTop + 0.08, '#2f4573', '#2f4573');
+    const [[lower, start], [upper, end]] = pairs, low = isoHeight[lower], high = isoHeight[upper];
+    if (distance(start, end) < 0.1 || high <= low) return null;
+    const model = makeModel(kind, [[lower, start], [upper, end]], title, outdoor), builder = isoMeshBuilder();
+    const isEsc = kind === 'escalator', rail = '#eef5fc', glass = '#98c4eb', thickness = width * gridPerMetre;
+    // The way up as points with a height. A stair that climbs more than 11 m gets a landing in the middle.
+    let path = [[start, low], ...via.map(([x, y, h]) => [[x, y], h]), [end, high]];
+    if (!isEsc && kind !== 'ramp' && high - low >= 11 && path.length === 2) path = [path[0], [between(start, end, 0.46), (low + high) / 2], [between(start, end, 0.54), (low + high) / 2], path[1]];
+    const legs = path.slice(1).map(([q, to], i) => ({ p: path[i][0], from: path[i][1], q, to, span: distance(path[i][0], q) }));
+    const wayOf = ({ p, q, span }) => [(q[0] - p[0]) / span, (q[1] - p[1]) / span];
+    for (const [i, leg] of legs.entries()) {
+      const { p, q, from, to, span } = leg, dh = to - from, way = wayOf(leg), side = [-way[1], way[0]];
+      const shift = by => pt => [pt[0] + side[0] * by, pt[1] + side[1] * by];
+      if (kind === 'ramp') builder.strip([p, q], thickness, [from, to], '#b9bdc2', 0.44);
+      else if (dh < 0.1) {
+        // A landing: a flat slab on two posts, as wide as the flights that meet on it
+        const reach = [i > 1 && legs[i - 1].to - legs[i - 1].from < 0.1 ? thickness / 2 : 0, i < legs.length - 1 && legs[i + 1].to - legs[i + 1].from < 0.1 ? thickness / 2 : 0];
+        builder.wallSegment([p[0] - way[0] * reach[0], p[1] - way[1] * reach[0]], [q[0] + way[0] * reach[1], q[1] + way[1] * reach[1]], from - 0.4, from, thickness, isEsc ? '#b8cde6' : '#edf4fc', '#6d84b6');
+      } else {
+        const count = Math.max(4, Math.min(48, Math.round(dh / (isEsc ? 0.52 : 0.42)))), rise = dh / count;
+        for (let k = 0; k < count; k++) {
+          const tread = isoSegment(between(p, q, k / count), between(p, q, (k + 1) / count), thickness - 0.5);
+          builder.prism(tread, from + k * rise, from + (k + 1) * rise, isEsc ? '#7d92b8' : '#edf4fc', isEsc ? '#33466b' : '#5d75a3');
         }
+        // Sides: closed down to the floor under a short flight, so a climb toward the viewer does not look flat
+        for (const sign of [-1, 1]) {
+          const [s0, s1] = [p, q].map(shift(sign * (thickness / 2 - 0.12))), foot = high - low <= 8 ? low + 0.04 : null;
+          const at = (pt, h) => isoWorld(pt, h), body = isEsc ? '#4a6195' : '#8ea3cc', light = [0.74, 0.74, 0.98, 0.98];
+          const corners = foot === null ? [at(s0, from - 0.5), at(s1, to - 0.5), at(s1, to + 0.2), at(s0, from + 0.2)] : [at(s0, foot), at(s1, foot), at(s1, to + 0.2), at(s0, from + 0.2)];
+          builder.face(corners[0], corners[1], corners[2], body, [light[0], light[1], light[2]]); builder.face(corners[0], corners[2], corners[3], body, [light[0], light[2], light[3]]);
+        }
+        if (high - low <= 8) {
+          const [c0, c1] = [-1, 1].map(sign => shift(sign * (thickness / 2 - 0.12))([q[0] + way[0] * 0.03, q[1] + way[1] * 0.03]));
+          const [l0, l1, h1, h0] = [isoWorld(c0, low + 0.04), isoWorld(c1, low + 0.04), isoWorld(c1, to - 0.05), isoWorld(c0, to - 0.05)];
+          builder.face(l0, l1, h1, '#6d84b6', [0.62, 0.62, 0.86]); builder.face(l0, h1, h0, '#6d84b6', [0.62, 0.86, 0.86]);
+        } else builder.strip([p, q], thickness - 0.3, [from - 0.5, to - 0.5], '#556c96', 0.12);
       }
-    }
-    for (const sign of [-1, 1]) {
-      const offset = point => point.map((value, axis) => value + side[axis] * sign * (thickness / 2 - 0.14));
-      const handrail = [offset(start), offset(end)];
-      builder.strip(handrail, 0.12, [low + 0.92, high + 0.92], glass, 0.82);
-      builder.strip(handrail, 0.22, [low + 1.08, high + 1.08], rail, 0.16);
-      const posts = Math.max(2, Math.ceil(span / 3.7));
-      for (let i = 0; i <= posts; i++) {
-        const t = i / posts, [x, y] = between(...handrail, t), h = low + t * dh;
-        builder.prism(rectAt(x, y, 0.16, 0.16), h, h + 1.06, rail, '#8fa6c3');
-      }
-    }
-    if (kind !== 'ramp' && dh <= 8) {
-      // A solid body under the flight, down to the floor it starts from. Without it a flight can look flat, because in this
-      // projection a climb toward the viewer moves hardly at all on the screen.
-      const back = [];
       for (const sign of [-1, 1]) {
-        const at = point => point.map((v, axis) => v + side[axis] * sign * (thickness / 2 - 0.05));
-        const a = isoWorld(at(start), low + 0.05), b = isoWorld(at(end), low + 0.05), c = isoWorld(at(end), high - 0.4);
-        builder.face(a, b, c, isEsc ? '#4a6195' : '#7f95c4', [0.74, 0.74, 0.98]);
-        back.push([b, c]);
+        const hand = [p, q].map(shift(sign * (thickness / 2 - 0.12)));
+        if (kind !== 'ramp') builder.strip(hand, 0.1, [from + 0.92, to + 0.92], glass, 0.7);
+        builder.strip(hand, 0.22, [from + 1.1, to + 1.1], isEsc ? '#30353f' : rail, 0.16);
+        const posts = Math.max(1, Math.ceil(span / (isEsc ? 30 : 4)));
+        for (let k = 0; k <= posts; k++) { const t = k / posts, [x, y] = between(...hand, t), h = from + t * dh; builder.prism(rectAt(x, y, 0.18, 0.18), h + 0.02, h + 0.96, rail, '#8fa6c3'); }
       }
-      const [[b0, c0], [b1, c1]] = back;
-      builder.face(b0, b1, c1, '#6d84b6', [0.62, 0.62, 0.86]);
-      builder.face(b0, c1, c0, '#6d84b6', [0.62, 0.86, 0.86]);
     }
+    const direction = wayOf(legs.at(-1)), firstWay = wayOf(legs[0]);
     addPart(model, builder, [lower, upper]);
     if (kind !== 'ramp') {
       const arrow = Math.min(3.4, Math.max(1.9, thickness * 0.8));
       const upSign = isoMeshBuilder(), downSign = isoMeshBuilder();
-      chevrons(upSign, start, end, low, high, arrow, goesUp, 2);
-      chevrons(downSign, end, start, high, low, arrow, goesDown, 2);
+      for (const { p, q, from, to } of legs) if (to - from > 1) { chevrons(upSign, p, q, from, to, arrow, goesUp, 2); chevrons(downSign, q, p, to, from, arrow, goesDown, 2); }
       // A bright pad where you come out, in the color of the arrows that lead there
       const pad = (sign, point, away, floor, paint) => {
-        const at = by => point.map((v, axis) => v + direction[axis] * away * by), h = isoHeight[floor] + 0.34;
+        const way = away > 0 ? direction : firstWay, at = by => point.map((v, axis) => v + way[axis] * away * by), h = isoHeight[floor] + 0.34;
         sign.strip([at(0.7), at(3.2)], thickness + 0.8, h, paint, 0.16);
       };
       pad(upSign, end, 1, upper, goesUp);
@@ -242,25 +194,25 @@ function buildIsometricConnections(scene) {
     }
     for (const [i, [floor, point]] of [[lower, start], [upper, end]].entries()) {
       const landing = isoMeshBuilder(), h = isoHeight[floor] + 0.06;
-      const tip = point.map((value, axis) => value + direction[axis] * 2.6 * (i ? 1 : -1));
-      landing.strip([point, tip], thickness, h, isEsc ? '#b8cde6' : '#dce8f7', 0.24);
+      const way = i ? direction : firstWay, tip = point.map((value, axis) => value + way[axis] * 1.6 * (i ? 1 : -1));
+      landing.strip([point, tip], thickness, h, isEsc ? '#b8cde6' : '#dce8f7', 0.02);
       if (isEsc) {
-        const comb = point.map((value, axis) => value + direction[axis] * 0.55 * (i ? 1 : -1));
-        landing.strip([point, comb], thickness - 0.28, h + 0.03, '#e6c85c', 0.06);
+        const comb = point.map((value, axis) => value + way[axis] * 0.55 * (i ? 1 : -1));
+        landing.strip([point, comb], thickness - 0.28, h + 0.03, '#e6c85c', 0.02);
       }
       addPart(model, landing, [floor]);
     }
     return model;
   }
 
-  for (const { kind, from, p, to, q, width, outdoor, name, entries } of isoFlights) {
-    const model = makeStair(kind, from, p, to, q, width, outdoor, name);
+  for (const { kind, from, p, to, q, width, outdoor, name, via, entries } of isoFlights) {
+    const model = makeStair(kind, from, p, to, q, width, outdoor, name, via);
     if (model) linkMarkers(model, entries);
   }
 
   // A glass shaft through every floor the lift serves, with a cab on each of them.
   function makeElevator(point, served, title) {
-    const [x, y] = point, w = 5.2, d = 4.8;
+    const [x, y] = point, w = 3.4, d = 3.2;
     const floors = [...served].sort((a, b) => isoHeight[a] - isoHeight[b]);
     const model = makeModel('elevator', floors.map(floor => [floor, point]), title);
     const corners = rectAt(x, y, w, d);
@@ -269,9 +221,9 @@ function buildIsometricConnections(scene) {
       builder.prism(corners, y0 + 0.04, y0 + 0.3, '#b9d1df', '#526a89');
       builder.prism(rectAt(x, y - 0.34, w - 1, d - 1), y0 + 0.24, y0 + 2.74, '#9cb8d4', '#617eaa');
       const front = y + d / 2 - 0.34;
-      builder.prism(rectAt(x, front, 3.9, 0.34), y0 + 0.3, y0 + 2.67, '#253e64', '#3b5276');
-      for (const dx of [-0.83, 0.83]) {
-        builder.prism(rectAt(x + dx, front + 0.2, 1.56, 0.16), y0 + 0.39, y0 + 2.49, '#b4ccdf', '#9dbacf');
+      builder.prism(rectAt(x, front, 2.4, 0.34), y0 + 0.3, y0 + 2.67, '#253e64', '#3b5276');
+      for (const dx of [-0.55, 0.55]) {
+        builder.prism(rectAt(x + dx, front + 0.2, 1, 0.16), y0 + 0.39, y0 + 2.49, '#b4ccdf', '#9dbacf');
       }
       const top = y0 + 3;
       for (const [a, b] of corners) {
@@ -282,12 +234,12 @@ function buildIsometricConnections(scene) {
       // Up and down arrows above the cab, for the ways this lift can go from here.
       const sign = isoMeshBuilder(), up = i < floors.length - 1, down = i > 0;
       const arrow = (cx, base, tip, paint) => {
-        const ring = rectAt(cx, y, 2.3, 2.3), top = isoWorld([cx, y], tip);
+        const ring = rectAt(cx, y, 1.9, 1.9), top = isoWorld([cx, y], tip);
         ring.forEach((p, k) => sign.face(isoWorld(p, base), isoWorld(ring[(k + 1) % 4], base), top, paint, [0.72, 1, 0.8, 0.62][k]));
         sign.prism(ring, base - 0.05, base, paint);
       };
-      if (up) arrow(down ? x - 1.5 : x, top + 1, top + 3.4, goesUp);
-      if (down) arrow(up ? x + 1.5 : x, top + 3.4, top + 1, goesDown);
+      if (up) arrow(down ? x - 1.1 : x, top + 1, top + 3.4, goesUp);
+      if (down) arrow(up ? x + 1.1 : x, top + 3.4, top + 1, goesDown);
       addSign(model, floor, sign);
       if (!up) continue;
       const next = floors[i + 1], topOfShaft = isoHeight[next], frame = isoMeshBuilder(), glass = isoMeshBuilder();
