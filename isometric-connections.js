@@ -42,6 +42,29 @@ const isoLifts = venueLifts.map(([name, x, y, stops]) => ({
     return [floor, entry];
   }),
 }));
+// Where a stair or escalator lets you out, for the label at its far end.
+function isoPlace(floor, [x, y]) {
+  if (floor === '3F') return x < 530 ? 'restaurant' : 'South lobby';
+  if (floor === '4F') return x > 850 ? (y > 200 ? 'South lobby' : 'South 3–4') : x < 760 ? 'West 3' : y > 400 ? 'West rooftop' : 'West 4';
+  if (floor === '6F' || floor === '7F') return 'Conference Tower';
+  if (y > 595) return floor === '1F' ? 'street' : 'plaza deck';
+  if (x < 530) return 'East Galleria';
+  if (x > 850) return y > 200 ? 'South lobby' : floor === '1F' ? (y > 125 ? 'South 1' : 'South 2') : 'South Concourse';
+  if (floor === '1F') return x < 660 ? 'Restaurant Avenue' : x < 720 ? 'Reception Hall' : y > 440 ? 'Central Terminal' : 'West Atrium';
+  return x < 660 ? 'North Concourse' : y < 430 && x < 800 ? 'South Concourse' : x < 742 ? 'Entrance Hall' : 'Entrance Plaza';
+}
+// The opening in the upper floor that a flight comes up through, reaching past its foot so the landing below shows.
+function isoOpenings(floor) {
+  return isoFlights.filter(({ kind, from, to }) => kind !== 'ramp' && (from === floor ? isoHeight[to] < isoHeight[floor] : to === floor && isoHeight[from] < isoHeight[floor]))
+    .map(({ from, p, q, width }) => {
+      const [top, foot] = from === floor ? [p, q] : [q, p];
+      const length = Math.hypot(foot[0] - top[0], foot[1] - top[1]);
+      const reach = by => foot.map((v, axis) => v + (v - top[axis]) / length * by);
+      const wide = width * gridPerMetre + 0.7;
+      return [isoSegment(top, reach(3.4), wide), isoSegment(top, foot, wide)];
+    });
+}
+
 function buildIsometricConnections(scene) {
   const T = C109Three;
   const models = [], byFacility = new Map(), byFloor = new Map();
@@ -50,13 +73,30 @@ function buildIsometricConnections(scene) {
   const between = (a, b, t) => a.map((value, i) => value + (b[i] - value) * t);
   const rectAt = (x, y, w, h) => rectangle([x - w / 2, y - h / 2, w, h]);
 
+  // The part of a flight that a floor or a building hides still shows, faintly, where it runs. The mesh is drawn a second
+  // time, only where something nearer is already on the screen (depthFunc 6, "greater"), and before the flights themselves,
+  // so it cannot shine through its own steps. The numbers are Three.js constants that the bundled build does not name.
+  const hiddenPart = opacity => new T.MeshBasicMaterial({
+    vertexColors: true, side: T.DoubleSide, forceSinglePass: true, opacity, depthWrite: false, depthFunc: 6,
+    blending: 5, blendEquation: 100, blendSrc: 204, blendDst: 205, // custom blending keeps it in the solid pass
+    stencilWrite: true, stencilRef: 2, stencilFunc: 517, stencilZPass: 7681,
+  });
+  const hiddenFlight = hiddenPart(0.42), hiddenSign = hiddenPart(0.8);
+  function addHidden(model, mesh, floors, material) {
+    mesh.userData.order = 3;
+    const ghost = new T.Mesh(mesh.geometry, material);
+    ghost.userData.hiddenPart = true;
+    ghost.renderOrder = 2;
+    model.group.add(ghost);
+    model.hidden.push({ mesh: ghost, floors });
+  }
   function makeModel(kind, points, title, outdoor = false) {
     const group = new T.Group();
     const stops = new Map(points);
     const idxs = [...stops.keys()].map(f => venueFloorOrder.indexOf(f)).filter(i => i >= 0);
     const minFloorIdx = idxs.length ? Math.min(...idxs) : -1;
     const maxFloorIdx = idxs.length ? Math.max(...idxs) : -1;
-    const model = { kind, title, group, stops, entries: new Map(), landings: new Map(), signs: new Map(), flights: [], outdoor, minFloorIdx, maxFloorIdx };
+    const model = { kind, title, group, stops, entries: new Map(), landings: new Map(), signs: new Map(), flights: [], hidden: [], outdoor, minFloorIdx, maxFloorIdx };
     models.push(model);
     for (const floor of stops.keys()) {
       if (!byFloor.has(floor)) byFloor.set(floor, []);
@@ -77,6 +117,7 @@ function buildIsometricConnections(scene) {
     mesh.userData.connection = model;
     model.group.add(mesh);
     model.signs.set(floor, mesh);
+    addHidden(model, mesh, [floor], hiddenSign);
   }
   function chevrons(builder, start, end, low, high, size, paint, lift) {
     const run = distance(start, end), count = Math.max(1, Math.min(9, Math.round(run / 6)));
@@ -97,6 +138,7 @@ function buildIsometricConnections(scene) {
     else {
       const idxs = floors.map(f => venueFloorOrder.indexOf(f));
       model.flights.push({ mesh, floors, lowIdx: Math.min(...idxs), highIdx: Math.max(...idxs) });
+      if (!glass) addHidden(model, mesh, floors, hiddenFlight);
     }
   }
 
@@ -168,12 +210,33 @@ function buildIsometricConnections(scene) {
         builder.prism(rectAt(x, y, 0.16, 0.16), h, h + 1.06, rail, '#8fa6c3');
       }
     }
+    if (kind !== 'ramp' && dh <= 8) {
+      // A solid body under the flight, down to the floor it starts from. Without it a flight can look flat, because in this
+      // projection a climb toward the viewer moves hardly at all on the screen.
+      const back = [];
+      for (const sign of [-1, 1]) {
+        const at = point => point.map((v, axis) => v + side[axis] * sign * (thickness / 2 - 0.05));
+        const a = isoWorld(at(start), low + 0.05), b = isoWorld(at(end), low + 0.05), c = isoWorld(at(end), high - 0.4);
+        builder.face(a, b, c, isEsc ? '#4a6195' : '#7f95c4', [0.74, 0.74, 0.98]);
+        back.push([b, c]);
+      }
+      const [[b0, c0], [b1, c1]] = back;
+      builder.face(b0, b1, c1, '#6d84b6', [0.62, 0.62, 0.86]);
+      builder.face(b0, c1, c0, '#6d84b6', [0.62, 0.86, 0.86]);
+    }
     addPart(model, builder, [lower, upper]);
     if (kind !== 'ramp') {
       const arrow = Math.min(3.4, Math.max(1.9, thickness * 0.8));
       const upSign = isoMeshBuilder(), downSign = isoMeshBuilder();
       chevrons(upSign, start, end, low, high, arrow, goesUp, 2);
       chevrons(downSign, end, start, high, low, arrow, goesDown, 2);
+      // A bright pad where you come out, in the color of the arrows that lead there
+      const pad = (sign, point, away, floor, paint) => {
+        const at = by => point.map((v, axis) => v + direction[axis] * away * by), h = isoHeight[floor] + 0.34;
+        sign.strip([at(0.7), at(3.2)], thickness + 0.8, h, paint, 0.16);
+      };
+      pad(upSign, end, 1, upper, goesUp);
+      pad(downSign, start, -1, lower, goesDown);
       addSign(model, lower, upSign);
       addSign(model, upper, downSign);
     }

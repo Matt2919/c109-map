@@ -149,7 +149,13 @@ span.acct{color:var(--mut)}
 .iso-mode #map-style button[aria-pressed=true]{background:#e7fa85;color:#1b2853}
 .iso-mode #boxbtn,.iso-mode #cuts{display:none}
 #table-cuts[hidden],#see-through[hidden],#venue-tools[hidden],#venue-info[hidden],#venue-floor-menu[hidden]{display:none}
-#venue-floor-wrap{position:relative}
+#venue-floor-wrap{position:relative;display:flex;gap:4px}
+#venue-floor-btn{flex:1}
+.venue-step{flex:none;min-width:34px;font:700 12px system-ui;background:#25367e;color:#fff;border:1px solid #8499ed;border-radius:6px;padding:6px 8px;cursor:pointer}
+.venue-step:hover{background:#334782}
+.venue-step:disabled{opacity:.35;cursor:default}
+.venue-step:focus-visible{outline:2px solid #e7fa85;outline-offset:2px}
+@media(pointer:coarse){.venue-step{min-height:36px;min-width:40px}}
 #venue-floor-btn{font:600 12px system-ui;background:#25367e;color:#fff;border:1px solid #8499ed;border-radius:6px;padding:6px 10px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;white-space:nowrap}
 #venue-floor-btn:hover{background:#334782}
 #venue-floor-btn:focus-visible{outline:2px solid #e7fa85;outline-offset:2px}
@@ -216,7 +222,8 @@ body.detail-open #venue-tools{display:none}
   #venue-controls{overflow:visible;margin-bottom:0}
   #venue-controls select,#venue-floor-btn{min-height:30px;padding:3px 6px;font-size:11px}
   #venue-facility,#venue-route{width:auto;flex:1 1 90px;min-width:0}
-  #venue-floor-btn{max-width:150px;overflow:hidden}
+  #venue-floor-btn{max-width:130px;overflow:hidden}
+  .venue-step{min-height:30px;min-width:30px;padding:3px 5px}
   #venue-info,#venue-steps{max-width:260px;max-height:34vh;overflow:auto;width:260px;margin:0 calc(100% - 260px) 0 0;padding:6px 9px}
   #zoom{gap:4px;bottom:14px}
   #zoom button{width:36px;height:36px}
@@ -273,7 +280,9 @@ body.detail-open #venue-tools{display:none}
    </div>
    <div id="venue-controls">
     <div id="venue-floor-wrap">
+     <button class="venue-step" type="button" data-step="-1" aria-label="One floor down" title="One floor down">▼</button>
      <button id="venue-floor-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="venue-floor-menu" title="Change floor"></button>
+     <button class="venue-step" type="button" data-step="1" aria-label="One floor up" title="One floor up">▲</button>
      <div id="venue-floor-menu" role="listbox" aria-label="Venue floor" hidden></div>
     </div>
     <select id="venue-facility" aria-label="Find a facility"></select>
@@ -352,6 +361,9 @@ function setFloorMenuOpen(open) {
   floorBtn.setAttribute('aria-expanded', String(open));
 }
 floorBtn.onclick = () => setFloorMenuOpen(floorMenu.hidden);
+// One floor up or down, over the same spot. From outside, up leads to 2F and down to 1F.
+const nextFloor = (step) => venueFloor === 'OUT' ? (step > 0 ? '2F' : '1F') : venueFloorOrder[venueFloorOrder.indexOf(venueFloor) + step];
+for (const button of floorWrap.querySelectorAll('.venue-step')) button.onclick = () => isoMap.setFloor(nextFloor(Number(button.dataset.step)));
 floorMenu.onclick = (e) => {
   const button = e.target.closest('button[data-floor]');
   if (!button) return;
@@ -445,6 +457,12 @@ function syncVenueControls() {
   for (const button of floorMenu.children) button.setAttribute('aria-selected', String(button.dataset.floor === venueFloor));
   floorBtn.textContent = hallTitle(venueFloor) + ' ▾';
   floorBtn.setAttribute('aria-label', 'Floor: ' + hallTitle(venueFloor));
+  for (const button of floorWrap.querySelectorAll('.venue-step')) {
+    const step = Number(button.dataset.step), next = nextFloor(step);
+    button.disabled = !next;
+    button.title = next ? `${step > 0 ? 'Up' : 'Down'} to ${hallTitle(next)}` : '';
+    button.setAttribute('aria-label', button.title || (step > 0 ? 'No floor above' : 'No floor below'));
+  }
   syncHallPicker();
   const fit = $('#zoom button:last-child');
   fit.textContent = '⤢';

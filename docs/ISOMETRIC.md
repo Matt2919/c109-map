@@ -43,6 +43,20 @@ The whole view was compared with Tokyo Big Sight's own floor map (<https://www.b
 - **Changing floors is a fade too.** The old floor fades out while the new one fades in and the camera follows (`floorFade`, `glide`). `contextOpacity` is therefore never reset.
 - **Tried and dropped:** a view that lifted the floors apart. The owner prefers floors that fade in place, so do not bring it back.
 
+### Making the 1F–2F links readable
+
+People change between 1F and 2F all day, so both ends of every link must be clear from either floor.
+
+| What was unclear | Now |
+| --- | --- |
+| On 1F, zooming in hid 2F, so stairs climbed into nothing | A glass 2F deck with its edge and openings stays overhead (`deck2F`). It has no furniture, so 1F stays readable |
+| East 4–6 stands in front of half of the Galleria's stairs | It is closed for C109, so close up its walls fade with its roof |
+| A climb toward the viewer hardly moves on the screen, so some escalators looked flat | Each short flight has a solid body down to the floor it starts from |
+| On 2F, the floor hid the stairs going down | Every stair has its opening (`isoOpenings`), and its hidden part shows faintly through the floor (`addHidden`: the same mesh, drawn only where something is in front of it) |
+| You could not tell where a stair lets you out | A pad in the arrow's color at the far end, and close up its name, such as "2F South Concourse" (`isoPlace`) |
+| Changing floors took two taps in a list | ▲ and ▼ beside the floor name go one floor up or down over the same spot |
+| The floor tiles had the color of the "up" arrows | The tiles are white. Green only means up, orange only means down |
+
 ### Still approximate
 
 Positions read from the floor map are good to about 10 m, as it is a drawing and not a plan. The lift from the East parking (B1) is a guess: the map does not show which lift goes down. The 3F stop of the South lobby escalators is on the map but not in the survey.

@@ -359,12 +359,12 @@ function isoWalkwayMesh(paths, base) {
       const a = points[i - 1], b = points[i], length = Math.hypot(b[0] - a[0], b[1] - a[1]);
       const at = d => [a[0] + (b[0] - a[0]) * d / length, a[1] + (b[1] - a[1]) * d / length];
       let d = carry;
-      for (; d + 2.6 <= length; d += 5.2) builder.strip([at(d), at(d + 2.6)], 1.5, base + height, '#e7fa85', 0.12);
+      for (; d + 2.6 <= length; d += 5.2) builder.strip([at(d), at(d + 2.6)], 1.5, base + height, '#dfe9ff', 0.12);
       carry = Math.max(0, d - length);
     }
   }
   const mesh = builder.mesh();
-  mesh.userData.glass = 0.8;
+  mesh.userData.glass = 0.6;
   return mesh;
 }
 
@@ -389,6 +389,7 @@ function buildIsometricVenue() {
   const first = isoMeshBuilder(), exterior = isoMeshBuilder(), towerBase = isoMeshBuilder();
   const lowerHalls = isoMeshBuilder(), westSouthBase = isoMeshBuilder();
   const site = isoMeshBuilder(), terrain = isoMeshBuilder();
+  const overhead = isoMeshBuilder(), overheadEdge = isoMeshBuilder();
   // Shadows lie just above the streets, one mesh per thing that casts them, so each fades with its building.
   const shadowPlane = -0.06;
   const nearShadow = isoShadowBuilder(shadowPlane), cityShadow = isoShadowBuilder(shadowPlane);
@@ -655,23 +656,20 @@ function buildIsometricVenue() {
         }
         return c;
       };
+      const openings = isoOpenings('2F');
       for (const [n, points] of c109VenueStructure.slabs) if (n === 2) {
         const ys = points.map(p => p[1]), xs = points.map(p => p[0]);
         const maxY = Math.max(...ys), minY = Math.min(...ys), minX = Math.min(...xs), maxX = Math.max(...xs);
         const plaza = minY >= 650 || (minX >= 820 && maxY <= 506) || (maxY > 565 && minX >= 710);
-        const holes = [];
-        if (minX < 200 && maxX > 500) {
-          for (const [, fA, pA, fB, pB, w] of c109VenueStructure.stairs) {
-            if (fA !== '2F' || fB !== '1F' || pA[0] > 515) continue;
-            const halfW = (w * gridPerMetre) / 2 + 0.35;
-            const x0 = Math.min(pA[0], pB[0]) - 0.2, x1 = Math.max(pA[0], pB[0]) + 0.2;
-            const y0 = Math.min(pA[1], pB[1]) - halfW, y1 = Math.max(pA[1], pB[1]) + halfW;
-            const rect = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-            if (rect.every(pt => insideSlab(pt, points))) holes.push(rect);
-          }
-        }
+        // A railing around three sides of each opening; the fourth is where the flight starts
+        const holes = openings.map(options => options.find(ring => ring.every(pt => insideSlab(pt, points)))).filter(Boolean);
         const top = elevation + (plaza ? 0.01 : 0) + order++ * 0.001;
         builder.prism(points, top - 0.85, top, plaza ? '#c9bc9a' : '#7894c4', plaza ? '#7d7055' : '#496290', undefined, true, holes);
+        // What you see of 2F while you stand on 1F: a glass deck with its edge, so the stairs lead somewhere
+        for (const hole of holes) builder.railing(hole, elevation, 1.05, '#cbd9ec', '#88b6e0', '#dce8f6', false);
+        overhead.prism(points, elevation - 0.5, elevation, '#a9c6f2', '#a9c6f2', undefined, true, holes);
+        overheadEdge.strip([...points, points[0]], 0.42, elevation + 0.05, '#dbe8ff', 0.55);
+        for (const hole of holes) overheadEdge.strip([...hole, hole[0]], 0.3, elevation + 0.05, '#ffffff', 0.4);
         floor.frame.push(...points.map(p => isoWorld(p, elevation)));
       }
       for (const [layer, , points] of venueSite.walks) {
@@ -708,6 +706,12 @@ function buildIsometricVenue() {
   buildings.near.add(nearShadow.mesh(0.4));
   buildings.city.add(cityShadow.mesh(0.34));
   buildings.trees.add(treeShadow.mesh(0.3));
+  const overheadMesh = overhead.mesh(), overheadEdgeMesh = overheadEdge.mesh();
+  overheadMesh.userData.glass = 0.16;
+  overheadEdgeMesh.userData.glass = 0.5;
+  const deck2F = new T.Group();
+  deck2F.add(overheadMesh, overheadEdgeMesh);
+  scene.add(deck2F);
   const lowerHallsMesh = lowerHalls.mesh(), westSouthBaseMesh = westSouthBase.mesh();
   const towerBaseMesh = towerBase.mesh();
   const towerTiers = [...towerTierBuilders.values()].sort((a, b) => a.low - b.low).map(({ low, high, builder }) => {
@@ -763,6 +767,6 @@ function buildIsometricVenue() {
   return {
     scene, outside, streetContext, buildings, shell, exterior: exteriorMesh,
     towerBase: towerBaseMesh, towerTiers, lowerHalls: lowerHallsMesh, westSouthBase: westSouthBaseMesh,
-    closedRoof, floors, labels, outsideLabels, wingShells, wingFloors, hallTargets, outsideFrame, connections, updateGrid,
+    deck2F, closedRoof, floors, labels, outsideLabels, wingShells, wingFloors, hallTargets, outsideFrame, connections, updateGrid,
   };
 }

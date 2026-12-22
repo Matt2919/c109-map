@@ -305,7 +305,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   });
   function meshOpacity(mesh, opacity) {
     const { material, userData } = mesh;
-    if (userData.depthPass) return;
+    if (userData.depthPass || userData.hiddenPart) return;
     if (userData.glass) opacity *= userData.glass;
     if (userData.shadow) {
       material.opacity = userData.shadow * opacity;
@@ -317,7 +317,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       material.needsUpdate = true;
     }
     material.opacity = opacity;
-    mesh.renderOrder = faded ? 10 + (1 - opacity) * 100 : 0;
+    mesh.renderOrder = faded ? 10 + (1 - opacity) * 100 : userData.order || 0;
     if (mesh.isInstancedMesh || userData.flat) return;
     if (faded && !userData.depth) {
       userData.depth = new T.Mesh(mesh.geometry, depthOnly);
@@ -414,17 +414,20 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       else if (level === 'B1') opacity = key === 'B1' ? 1 : key === '1F' ? 0.36 * above : 0;
       else if (key === 'B1') opacity = 0;
       else if (relative === 0) opacity = 1;
-      else if (relative === -1) opacity = 0.78;
+      else if (relative === 1 && first) opacity = 0; // deck2F stands in for it
+      else if (relative === -1) opacity = 0.88;
       else if (relative === -2) opacity = 0.58;
       else if (relative <= -3) opacity = 0.44;
       else if (relative === 1) opacity = 0.28 * above;
       fadeContext(floors[key].group, opacity, dt);
     });
+    const closedCap = (outside ? 1 : 1 - 0.86 * easeOpacity((ratio - 1) / 0.7)) * solid;
     for (const [key, mesh] of wingShells) {
-      const opacity = (outside || key !== wing ? 1 : 1 - reveal) * solid;
+      // East 4-6 is closed and stands in front of the Galleria's stairs, so close up its walls fade with its roof
+      const opacity = key === 'e456' ? closedCap : (outside || key !== wing ? 1 : 1 - reveal) * solid;
       showAtOpacity(mesh, connectionObstructions.has(mesh) ? opacity * 0.24 : opacity);
     }
-    const closedCap = (outside ? 1 : 1 - 0.82 * easeOpacity((ratio - 1) / 0.7)) * solid;
+    fadeContext(world.deck2F, first && !throughWanted ? (wing ? 0.6 : 1) : 0, dt);
     fadeContext(world.closedRoof, connectionObstructions.has(world.closedRoof) ? closedCap * 0.24 : closedCap, dt);
     for (const [key, mesh] of wingFloors) showAtOpacity(mesh, activeWing && key === wing ? reveal : 0);
     showAtOpacity(booths, activeWing ? reveal : 0);
@@ -445,7 +448,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         fadeContext(mesh, !show ? 0 : faint ? 0.2 : outside || served.includes(level) || plain ? 1 : servesActive ? 0.6 : 0.5, dt);
         mesh.material.color.setHex(paint);
       }
-      for (const [floor, mesh] of model.signs) mesh.visible = !outside && floor === level && (!wing || scale < 9);
+      const signs = !outside && (!wing || scale < 9);
+      for (const [floor, mesh] of model.signs) {
+        mesh.visible = signs && floor === level;
+        mesh.renderOrder = 3;
+      }
+      for (const { mesh, floors: served } of model.hidden) mesh.visible = signs && !throughWanted && model.kind !== 'ramp' && served.includes(level);
     }
     for (const { floor, to, mesh, inside } of routeParts) {
       fadeContext(mesh, outside ? (inside ? 0.4 : 1) : floor === level || to === level || throughWanted ? 1 : 0.6, dt);
@@ -579,7 +587,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (includeBooths) {
       const models = level === 'OUT' ? world.connections.models.filter(model => model.outdoor) : world.connections.byFloor.get(level) || [];
       for (const model of models) {
-        if (model.group.visible) targets.push(...model.group.children.filter(mesh => mesh.visible));
+        if (model.group.visible) targets.push(...model.group.children.filter(mesh => mesh.visible && !mesh.userData.hiddenPart));
       }
       if (world.shell.visible) {
         for (const key of ['e456', 'e8']) {
@@ -733,7 +741,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       for (const model of world.connections.byFloor.get(level) || []) {
         if (model.kind === 'elevator') continue;
         for (const [floor, at] of model.stops) {
-          if (floor !== level) paintedLabel(floor, isoWorld(at, isoHeight[floor] + 2.6), 1, isoHeight[floor] > isoHeight[level] ? '#eefc9a' : '#ffc27a', 11);
+          if (floor !== level) paintedLabel(scale > 3.4 ? `${floor} ${isoPlace(floor, at)}` : floor, isoWorld(at, isoHeight[floor] + 2.6), 1, isoHeight[floor] > isoHeight[level] ? '#eefc9a' : '#ffc27a', 11);
         }
       }
     }
