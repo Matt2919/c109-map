@@ -10,8 +10,40 @@ Notes for whoever changes the 3D view next, person or agent. Newest change first
 | `isometric-interior.js` | Hall walls, floor furniture, outdoor landmarks |
 | `isometric-connections.js` | Stairs, escalators, lifts, and which floors they join |
 | `isometric.js` | Camera, touch and mouse, booths, cuts, labels, routes, what is visible when |
-| `venue.js` | Floors, facilities, walking routes (positions on the 1F grid) |
+| `venue.js` | Floors, facilities, walking routes, and every lift and escalator that is not in the survey (positions on the 1F grid) |
 | `index.html` | Buttons, panels, and `coveredMap()`, which tells the 3D map what the controls cover |
+
+## 2026-12-21: real floors, and connections in 3D
+
+The whole view was compared with Tokyo Big Sight's own floor map (<https://www.bigsight.jp/english/visitor/floormap/>), which draws every floor and joins the escalators that belong together. The surveyed shapes (`data/venue_*.js`) agree with it. What had been placed by hand often did not.
+
+### What was wrong
+
+| In the 3D view | In real life | Now |
+| --- | --- | --- |
+| No way from 2F to 6F but a lift | A long escalator goes straight from the Entrance Hall to 6F | Added |
+| Escalators to the Reception Hall, the Central Terminal side, Restaurant Avenue and the East 3F restaurant were missing or wrong | Each exists | Added |
+| An escalator from 7F to 8F | Only lifts reach 8F | Removed |
+| One Conference Tower lift in the middle | Two lift banks, in the tower's north and east legs | Two shafts, in the surveyed legs |
+| One lift for all South floors | Five: the West–South link, the lobby, two along the halls, and the parking | Five shafts |
+| Lifts in the South Connecting Passage and by the Central Terminal missing or on the wrong floors | The passage lift goes up to the Rooftop Terrace; the plaza has a lift to the terminal | Corrected |
+| The Main Gate faced the wrong way, about 20 m off | It is in the Entrance Hall's glass front, facing the plaza | Moved. All walking routes now pass through it |
+| Routes to the East halls crossed open air | The North Concourse bends around it | Routes follow the surveyed decks and end at a real stair and a real door |
+| Reception Hall and rooms 101–104 side by side under the tower | They face each other across a corridor, north of the legs | Moved, with the C109 changing room |
+| 6F, 7F and 8F the same square | The tower is four upside-down pyramids, so 6F and 7F are smaller and cross-shaped | `towerPlate()` |
+| Rooms on 6F–8F, South Parking, the Rooftop Terrace, the 3F restaurant in the wrong place; a corridor on 5F; no corridor in front of West 3–4 | See the floor map | Moved, removed or added |
+| A screen wall on the Event Plaza | No source for it, and it hung over a gap | Removed |
+
+### How connections work now
+
+- **One list.** `venueFlights` and `venueLifts` in `venue.js`, plus the surveyed stairs, are the only source. `isometric-connections.js` makes the 3D models and every floor's markers from them. Before, each floor listed its own markers and the code guessed which ones belonged together, so one lift could stand in two places. Do not add stairs, escalators or lifts to `venueLevels` by hand.
+- **All of it is 3D.** Stairs that leave the floor you look at are solid up to the next floor. Lifts are glass shafts with a cab on each floor. Arrows stand on them: green goes up, orange goes down, and only the current floor shows its own (`model.signs`).
+- **No more 2D lines.** The dashed ways across a floor are tiles in the scene (`isoWalkways`), and a walking route is one ribbon that also climbs the stairs (`routeParts`). Walls and floors can cover them, as in real life. Only text and markers are still drawn flat on top.
+- **Floors apart.** The "Floors" button lifts every floor to an even step (`isoApart`), so all floors and the ways between them show at once. The floors only move (`floorLift`). The connections have a second, stretched shape for this view (`connections.apart`), because stretching real stairs looks wrong. Tap a floor to go there.
+
+### Still approximate
+
+Positions read from the floor map are good to about 10 m, as it is a drawing and not a plan. The lift from the East parking (B1) is a guess: the map does not show which lift goes down. The 3F stop of the South lobby escalators is on the map but not in the survey.
 
 ## 2026-12-21: audit fixes and a new look
 
@@ -26,7 +58,7 @@ An audit on a desktop, at phone size, and in Safari on an iPhone simulator found
 | 2b | A booth tapped low on a phone was hidden by its sheet | `keepSelectedAbove()` slides the map up | Same problem, found while testing |
 | 3 | Walking routes started behind the directions, and end labels were cut off | The page calls `fitRoute()` after the directions are shown. The end labels are kept inside the free area (`keep` in `chip()`) | `setRoute()` used to fit before the panel had a size |
 | 4 | The South 1–2 route was a wide band across the booths | It follows the surveyed escalator and the South 1 side door. Routes are narrower inside 1F halls, and a short step no longer zooms in to the maximum | The old end point was a guess in the middle of the hall |
-| 5 | A lift, an escalator, a restroom and two desks stood on South booths, and a lift on West booths | Moved in `venue.js` to the concourse, the atrium, or the free strip by the wall. The South lift has one position on every floor, so one shaft is drawn and not two | Check new 1F positions against `cells` in `data/map_areas.json`. Positions are still approximate |
+| 5 | A lift, an escalator, a restroom and two desks stood on South booths, and a lift on West booths | Moved in `venue.js` to the concourse, the atrium, or the free strip by the wall. The real floors change above placed the lifts again | Check new 1F positions against `cells` in `data/map_areas.json`. Positions are still approximate |
 | 6 | The East 1 / East 2 wall line ran through row ス | `place()` pins the plan's two wide aisles (x 490 and 1010) to the surveyed hall walls | One straight scale put the second aisle 3.5 units off |
 | 7 | Two circles in one slot (`a01ab` and `a01b`) were drawn on top of each other | `slotCell()` gives `ab` the part of the slot that the other circle leaves free | The catalog really lists both, so neither can be dropped |
 | 8 | Hall names vanished on the overview | Names are placed before the gate badges, and stay whole at the screen edge | Labels take space in drawing order: first come, first served |

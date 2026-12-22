@@ -172,7 +172,7 @@ function eastRowACell(space, planW = 540, planH = 780) {
 
 const concourseLabels = [
   [333, 481, 'East Galleria'],
-  [673, 442, 'North Concourse'],
+  [700, 430, 'Walkway to the West Halls'],
 ];
 
 // OpenStreetMap's indoor points (site.js) join their floor's facilities, unless the same kind of facility is already
@@ -228,7 +228,7 @@ function buildIsometricRoutes(fromKey, toKey) {
 }
 
 // "covered" tells which edges of the map the page's own controls and panels cover: it returns { left, top, right, bottom }.
-function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallView, covered = () => ({ left: 0, top: 0, right: 0, bottom: 0 })) {
+function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallView, covered = () => ({ left: 0, top: 0, right: 0, bottom: 0 }), onApart = () => {}) {
   const T = C109Three;
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false, stencil: true, powerPreference: 'low-power' });
   const viewport = document.querySelector('#axon-labels');
@@ -259,7 +259,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
 
   let level = '1F', wing = null, hall = '', requestedHall = '', cellBySpace = new Map(), selected = '';
   let cells = [], matching = new Set(), filtered = false, style = {}, aisles = [], genreLabels = [];
-  let facilityIndex = null, route = null, routeOutside = null, routeByFloor = new Map();
+  let facilityIndex = null, route = null, routeParts = [];
+  // "Floors apart": every floor is lifted to an even step, so all of them and the ways between them show at once.
+  let apart = 0, apartWanted = false;
+  const floorLift = (floor, amount = apart) => amount * (isoApart(floor) - isoHeight[floor]) * gridPerMetre;
+  const floorHits = [];
   let selectedConnection = null, facilityConnections = [];
   let highlightCategory = '', hoveredChip = null, hoveredRoom = null, hoverPos = null;
   const connectionObstructions = new Set();
@@ -303,6 +307,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   function meshOpacity(mesh, opacity) {
     const { material, userData } = mesh;
     if (userData.depthPass) return;
+    if (userData.glass) opacity *= userData.glass;
     if (userData.shadow) {
       material.opacity = userData.shadow * opacity;
       return;
@@ -338,14 +343,14 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const previous = contextOpacity.get(mesh) ?? desired;
     const haze = approachOpacity(previous, desired, dt, 150);
     contextOpacity.set(mesh, haze);
-    // Below ground the land must let the parking floors show through.
-    const buried = level === 'B1', { material } = mesh;
+    // Below ground, and with the floors apart, the land must let the parking floors show through.
+    const buried = level === 'B1' || apartWanted, { material } = mesh;
     if (material.transparent !== buried) {
       material.transparent = buried;
       material.depthWrite = !buried;
       material.needsUpdate = true;
     }
-    material.opacity = buried ? 0.1 + 0.25 * haze : 1;
+    material.opacity = buried ? (apartWanted ? 0.22 : 0.1 + 0.25 * haze) : 1;
     mesh.renderOrder = buried ? 150 : 0;
     material.userData.haze.value = buried ? 1 : haze;
     if (haze !== desired) schedule();
@@ -377,31 +382,36 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }
     reveal = approachOpacity(reveal, desired, dt, 180);
     if (reveal !== desired) schedule();
+    apart = approachOpacity(apart, Number(apartWanted), dt, 420);
+    if (apart !== Number(apartWanted)) schedule();
+    const closed = apartWanted ? 0 : 1;
 
     const wide = 1 - easeOpacity((ratio - 0.9) / 0.8);
     const neighbours = outside ? 1 - easeOpacity((ratio - 1.7) / 0.6) : wide * (first ? 1 : level === 'B1' ? 0.3 : 0.6);
     world.outside.visible = outside;
-    hazeStreets(outside || first ? 1 : level === 'B1' ? wide : 0.35 + 0.4 * wide, dt);
-    fadeContext(world.buildings.near, outside ? 1 : neighbours, dt);
-    fadeContext(world.buildings.city, neighbours, dt);
+    hazeStreets(apartWanted ? 0.3 : outside || first ? 1 : level === 'B1' ? wide : 0.35 + 0.4 * wide, dt);
+    fadeContext(world.buildings.near, closed * (outside ? 1 : neighbours), dt);
+    fadeContext(world.buildings.city, closed * neighbours, dt);
     fadeContext(world.buildings.footprints, outside ? 0.45 * (1 - neighbours) : 0, dt);
-    fadeContext(world.buildings.trees, outside ? 1 : neighbours, dt);
-    world.shell.visible = outside || first;
+    fadeContext(world.buildings.trees, closed * (outside ? 1 : neighbours), dt);
+    world.shell.visible = !apartWanted && (outside || first);
     world.exterior.visible = outside;
     const index = venueFloorOrder.indexOf(level);
     const [fadeFrom, fadeTo] = level === 'B1' ? [0.8, 1.4] : [1.2, 2.3];
     const above = (1 - easeOpacity((ratio - fadeFrom) / (fadeTo - fadeFrom))) * (1 - reveal);
-    fadeContext(world.lowerHalls, !outside && index >= 2 ? (index === 2 ? 0.82 : index <= 4 ? 0.62 : 0.48) : 0, dt);
-    fadeContext(world.westSouthBase, level === '4F' || level === '5F' ? 0.72 : 0, dt);
-    fadeContext(world.towerBase, outside ? 1 : first ? 0.72 * above : index >= 2 ? 0.78 : 0, dt);
+    fadeContext(world.lowerHalls, apartWanted ? 1 : !outside && index >= 2 ? (index === 2 ? 0.82 : index <= 4 ? 0.62 : 0.48) : 0, dt);
+    fadeContext(world.westSouthBase, !apartWanted && (level === '4F' || level === '5F') ? 0.72 : 0, dt);
+    fadeContext(world.towerBase, apartWanted ? 0 : outside ? 1 : first ? 0.72 * above : index >= 2 ? 0.78 : 0, dt);
     for (const tier of world.towerTiers) {
-      const showTier = outside ? 1 : first ? 0.72 * above : index >= 2 && tier.high <= isoHeight[level] + 1.2 ? 0.74 : 0;
+      const showTier = apartWanted ? 0 : outside ? 1 : first ? 0.72 * above : index >= 2 && tier.high <= isoHeight[level] + 1.2 ? 0.74 : 0;
       fadeContext(tier.mesh, showTier, dt);
     }
     venueFloorOrder.forEach((key, i) => {
       const relative = i - index;
       let opacity = 0;
-      if (outside) opacity = Number(key === '1F');
+      floors[key].group.position.y = floorLift(key);
+      if (apartWanted) opacity = 1;
+      else if (outside) opacity = Number(key === '1F');
       else if (level === 'B1') opacity = key === 'B1' ? 1 : key === '1F' ? 0.36 * above : 0;
       else if (key === 'B1') opacity = 0;
       else if (relative === 0) opacity = 1;
@@ -423,25 +433,26 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     for (const model of world.connections.models) {
       const servesActive = model.stops.has(level);
       const strictlyBelow = !outside && !servesActive && model.maxFloorIdx >= 0 && model.maxFloorIdx <= index && model.minFloorIdx >= (index === 0 ? 0 : 1);
-      model.group.visible = outside ? model.outdoor : servesActive || strictlyBelow;
+      model.group.visible = apart < 0.5 && (outside ? model.outdoor : servesActive || strictlyBelow);
       if (!model.group.visible) continue;
       const active = model === selectedConnection;
       for (const [floor, mesh] of model.landings) {
-        const floorIdx = venueFloorOrder.indexOf(floor);
-        const opacity = outside ? 1 : strictlyBelow ? 0.55 : floor === level ? 1 : floorIdx < index ? 0.65 : active ? 0.78 : 0.3 * above;
-        showAtOpacity(mesh, opacity);
+        showAtOpacity(mesh, outside || servesActive ? 1 : 0.55);
         mesh.material.color.setHex(active ? 0xffda94 : 0xffffff);
       }
-      for (const { mesh, floors: served, highIdx } of model.flights) {
-        const opacity = outside ? 1 : strictlyBelow ? 0.55 :
-          served.includes(level) ? (active || model.kind === 'elevator' ? 0.86 : highIdx === index ? 1 : highIdx === index + 1 ? 0.85 : 0.42 * above + 0.22) :
-          highIdx <= index ? 0.58 : 0;
-        showAtOpacity(mesh, opacity);
+      for (const { mesh, floors: served } of model.flights) {
+        // Whatever leaves from the floor you look at is solid all the way to the next one.
+        showAtOpacity(mesh, outside || served.includes(level) ? 1 : servesActive ? 0.6 : 0.5);
         mesh.material.color.setHex(active ? 0xffda94 : 0xffffff);
       }
+      for (const [floor, mesh] of model.signs) mesh.visible = !outside && floor === level && (!wing || scale < 9);
     }
-    if (routeOutside) routeOutside.visible = outside;
-    for (const [key, mesh] of routeByFloor) mesh.visible = key === level;
+    for (const mesh of Object.values(world.connections.apart)) showAtOpacity(mesh, apart);
+    for (const { floor, to, mesh, inside, stretched } of routeParts) {
+      if (!stretched) mesh.position.y = to ? 0 : floorLift(floor);
+      const here = outside ? (inside ? 0.4 : 1) : floor === level || to === level ? 1 : 0.6;
+      showAtOpacity(mesh, stretched ? apart : to ? here * (1 - apart) : apartWanted ? 1 : here);
+    }
   }
   let clearOf = { left: 0, top: 0, right: 0, bottom: 0 };
   function measureClear() {
@@ -493,7 +504,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     return c109VenueGeometry.exterior.filter(([, type, floor]) => type === key && floor === 1)
       .flatMap(([, , , points]) => points.map(point => isoWorld(point, 0.2)));
   }
+  function apartFrame() {
+    return venueFloorOrder.flatMap(floor => floors[floor].frame.map(p => p.clone().setY(p.y + floorLift(floor, 1))));
+  }
   function frameForLevel() {
+    if (apartWanted) return apartFrame();
     if (level === 'OUT') return world.outsideFrame;
     if (level === '1F' && wing) return wingFrame(wing);
     return floors[level].frame;
@@ -539,12 +554,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   function zoomBy(factor, x = width / 2, y = height / 2) {
     if (!syncViewport() || !Number.isFinite(factor) || factor <= 0) return;
     const previous = scale;
-    const [, , home] = frameBounds(level === 'OUT' ? world.outsideFrame : floors[level].frame);
+    const [, , home] = frameBounds(level === 'OUT' ? world.outsideFrame : apartWanted ? apartFrame() : floors[level].frame);
     scale = Math.max(Math.min(0.3, home * 0.72), Math.min(140, scale * factor));
     const difference = 1 / previous - 1 / scale;
     autoFit = false;
     moveTarget((x - width / 2) * difference, (height / 2 - y) * difference);
-    if (level === '1F') {
+    if (level === '1F' && !apartWanted) {
       if (wing && factor < 1) {
         const [start, end] = revealRange(wing);
         if (scale < end) openDirectly = false;
@@ -594,33 +609,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     food: new Set(['food', 'shop', 'locker', 'atm']),
     cosplay: new Set(['cosplay', 'changing', 'cloak']),
   };
-  const wayfindingSpines = {
-    OUT: [
-      [[699, 1048], [770, 1032], [769, 845], [767, 726], [760, 560], [756, 462]],
-      [[958, 663], [903, 660], [873, 633], [817, 578], [756, 462]],
-      [[917, 516], [855, 514], [818, 514], [756, 462]],
-      [[770, 934], [643, 940], [548, 919], [537, 690], [490, 644], [44, 652], [-48, 718], [-130, 750]],
-    ],
-    '2F': [
-      [[756, 495], [756, 458], [712, 468], [645, 502], [579, 542], [497, 491], [350, 483], [185, 483]],
-      [[738, 445], [735, 420], [752, 395], [755, 345]],
-      [[756, 462], [835, 468], [874, 468], [874, 210], [825, 208]],
-    ],
-    '1F': [
-      [[163, 484], [240, 484], [380, 484], [520, 484], [600, 465], [665, 440], [748, 390], [748, 355]],
-      [[842, 205], [842, 115]],
-    ],
-    '4F': [
-      [[740, 356], [710, 398], [686, 398]],
-      [[740, 356], [835, 340], [840, 260], [805, 222], [860, 195], [868, 95]],
-    ],
-  };
   function connectionBadge(kind, links, model, floor) {
     const prefix = venueFacilityTypes[kind]?.[1] || '';
     const stops = model ? [...model.stops.keys()] : (links || []);
     const others = stops.filter(f => f !== floor && Object.hasOwn(isoHeight, f)).sort((a, b) => isoHeight[a] - isoHeight[b]);
     if (!others.length) return prefix;
-    if (others.length === 1) return `${prefix} →${others[0]}`;
+    if (others.length === 1) return `${prefix} ${isoHeight[others[0]] > isoHeight[floor] ? '↑' : '↓'}${others[0]}`;
     return `${prefix} ${others[0]}–${others.at(-1)}`;
   }
 
@@ -700,7 +694,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const h = opts.height || 16;
       ink.font = '700 ' + (opts.size || 10) + 'px system-ui, sans-serif';
       const w = ink.measureText(text).width + 12;
-      let left = x - w / 2, top = y - h - (opts.offset ?? 5);
+      let left = opts.before ? x - w - 6 : x - w / 2, top = opts.before ? y - h / 2 : y - h - (opts.offset ?? 5);
       if (opts.keep) {
         // The ends of a route stay readable when they are just outside the free part of the map.
         const bottom = height - clearOf.bottom;
@@ -734,24 +728,18 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       ink.restore();
       return fits && opacity >= 0.4 ? [left, top, w, h] : null;
     }
-    // Pedestrian wayfinding spines (always visible to aid self-navigation without Walking Routes)
-    const spines = wayfindingSpines[level];
-    if (spines && !wing) {
-      ink.save();
-      ink.globalAlpha = route ? 0.16 : 0.44;
-      ink.strokeStyle = '#e7fa85';
-      ink.lineWidth = 2.2;
-      ink.setLineDash([5, 6]);
-      const elev = level === 'OUT' ? 0.5 : isoHeight[level] + 0.35;
-      for (const line of spines) {
-        const pts = line.map(p => screen(isoWorld(p, level === 'OUT' && p[1] < 680 && p[0] > 740 ? 7.2 : elev)));
-        ink.beginPath();
-        ink.moveTo(...pts[0]);
-        for (const pt of pts.slice(1)) ink.lineTo(...pt);
-        ink.stroke();
+    if (apart > 0.5) {
+      drawApart();
+      return;
+    }
+    // The floor at the far end of each stair or escalator that leaves from here
+    if (level !== 'OUT' && scale > 1.9 && (!wing || scale < 9)) {
+      for (const model of world.connections.byFloor.get(level) || []) {
+        if (model.kind === 'elevator' || !model.group.visible) continue;
+        for (const [floor, at] of model.stops) {
+          if (floor !== level) paintedLabel(floor, isoWorld(at, isoHeight[floor] + 2.6), 1, isoHeight[floor] > isoHeight[level] ? '#eefc9a' : '#ffc27a', 11);
+        }
       }
-      ink.setLineDash([]);
-      ink.restore();
     }
     // Hall names take their place before the gate badges, facilities and small labels do.
     paintLabels(2);
@@ -770,27 +758,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       }
     }
     if (route) {
-      const legs = level === 'OUT' ? route.legs : route.legs.filter(leg => leg.floor === level);
-      const dashed = level === 'OUT' ? legs.filter(leg => leg.inside) : route.legs.filter(leg => leg.floor !== level);
-      ink.save();
-      ink.globalAlpha = level === 'OUT' ? 1 : 0.45;
-      for (const leg of dashed) {
-        const points = leg.points.map(point => screen(isoWorld(point, isoHeight[leg.floor] + 0.8)));
-        ink.beginPath();
-        ink.moveTo(...points[0]);
-        for (const point of points.slice(1)) ink.lineTo(...point);
-        ink.strokeStyle = level === 'OUT' ? '#ad720b' : '#ffd24e';
-        ink.lineWidth = 3;
-        ink.setLineDash([6, 6]);
-        ink.stroke();
-        ink.setLineDash([]);
-      }
-      ink.restore();
-      if (legs.length) {
-        const first = legs[0], last = legs.at(-1);
-        if (first === route.legs[0]) chip(route.from, isoWorld(first.points[0], isoHeight[first.floor] + 0.9), '#fff', { ink: '#304758', forced: true, keep: true, offset: -23 });
-        if (last === route.legs.at(-1)) chip(route.to, isoWorld(last.points.at(-1), isoHeight[last.floor] + 0.9), '#f3bf44', { ink: '#422d12', forced: true, keep: true });
-      }
+      const first = route.legs[0], last = route.legs.at(-1);
+      chip(route.from, isoWorld(first.points[0], isoHeight[first.floor] + 0.9), '#fff', { ink: '#304758', forced: true, keep: true, offset: -23 });
+      chip(route.to, isoWorld(last.points.at(-1), isoHeight[last.floor] + 0.9), '#f3bf44', { ink: '#422d12', forced: true, keep: true });
     }
     if (level === 'OUT') {
       const tower = world.labels.find(label => label.priority === 2);
@@ -806,6 +776,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       if (index === facilityIndex) return 9;
       if (catSet?.has(entry[0])) return 8;
       if (C109_ENTRY_HELP.has(entry[0])) return 5;
+      if (entry[0] === 'stairs' || entry[0] === 'escalator') return 0; // the arrows on them already tell the way
       return ['entry', 'station', 'aid', 'cosplay', 'accessible'].includes(entry[0]) ? 3 : 1;
     }
     for (const item of facilities) {
@@ -915,6 +886,27 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         }
       }
       ink.restore();
+    }
+    function drawApart() {
+      floorHits.length = drawLabels.length = 0;
+      for (const floor of [...venueFloorOrder].reverse()) {
+        // The floor's name stands at the left end of its slab; tap it to look at that floor alone.
+        const points = floors[floor].frame.map(p => p.clone().setY(p.y + floorLift(floor)));
+        const at = points.reduce((a, b) => screen(b)[0] < screen(a)[0] ? b : a);
+        const hit = chip(width > 560 ? `${floor} · ${venueLevels[floor].name}` : floor, at, floor === level ? '#e7fa85' : '#192768', {
+          ink: floor === level ? '#1b2853' : '#edf2ff', ring: '#8499ed', height: width > 560 ? 20 : 17, size: 11, forced: true, keep: true, before: true,
+        });
+        if (hit) floorHits.push({ hit, floor });
+      }
+      for (const { rect: [x, y, w, h], name, note } of firstFloor) {
+        paintedLabel(name, isoWorld([x + w / 2, y + h / 2], 1), 1, '#f4f7ff', 11, width > 560 ? note : undefined);
+      }
+      const names = [['4F', 758, 285, 'West 3–4'], ['4F', 828, 120, 'South 3–4'], ['2F', 340, 483, 'East Galleria'], ['2F', 790, 540, 'Entrance Plaza'], ['3F', 874, 330, 'Rooftop Terrace']];
+      for (const [floor, x, y, text] of names) {
+        const at = isoWorld([x, y], isoHeight[floor] + 1);
+        paintedLabel(text, at.setY(at.y + floorLift(floor)), 1, '#f4f7ff', 11);
+      }
+      paintLabels(-1);
     }
     // Hover tooltip
     if (hoverPos && (hoveredChip || hoveredRoom)) {
@@ -1292,28 +1284,34 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   function setRoute(fromKey, toKey) {
     route = buildIsometricRoutes(fromKey, toKey);
     dispose(routeGroup);
-    routeOutside = null;
-    routeByFloor = new Map();
+    routeParts = [];
     if (route) {
-      const outdoors = isoMeshBuilder(), legsByFloor = new Map();
-      for (const leg of route.legs) {
-        const at = isoHeight[leg.floor] + 0.14;
-        if (!legsByFloor.has(leg.floor)) legsByFloor.set(leg.floor, isoMeshBuilder());
-        const batch = legsByFloor.get(leg.floor);
-        for (const builder of leg.inside ? [batch] : [batch, outdoors]) {
-          // Narrower indoors, where the aisles are only a few metres wide.
-          const slim = leg.inside && leg.floor === '1F';
-          builder.strip(leg.points, slim ? 1.7 : 4.1, at + 0.35, '#805210', 0.25);
-          builder.strip(leg.points, slim ? 1.1 : 2.9, at + 0.43, '#ffd24e', 0.14);
-        }
-      }
-      routeOutside = outdoors.mesh();
-      routeGroup.add(routeOutside);
-      for (const [key, builder] of legsByFloor) {
+      // One ribbon from the station to the hall, up and down the stairs too. Each leg belongs to a floor; between two
+      // legs a sloped part follows the stairs ("to" is the floor it reaches, "stretched" is its shape with floors apart).
+      const add = (builder, part) => {
         const mesh = builder.mesh();
-        routeByFloor.set(key, mesh);
         routeGroup.add(mesh);
-      }
+        routeParts.push({ ...part, mesh });
+      };
+      const ribbon = (builder, points, heights, slim) => {
+        const raise = by => Array.isArray(heights) ? heights.map(h => h + by) : heights + by;
+        builder.strip(points, slim ? 1.7 : 4.1, raise(0.49), '#805210', 0.25);
+        builder.strip(points, slim ? 1.1 : 2.9, raise(0.57), '#ffd24e', 0.14);
+      };
+      route.legs.forEach((leg, i) => {
+        const builder = isoMeshBuilder();
+        // Narrower indoors, where the aisles are only a few metres wide.
+        ribbon(builder, leg.points, isoHeight[leg.floor], leg.inside && leg.floor === '1F');
+        add(builder, { floor: leg.floor, inside: leg.inside });
+        const next = route.legs[i + 1];
+        if (!next || next.floor === leg.floor) return;
+        const ends = [leg.points.at(-1), next.points[0]];
+        for (const stretched of [false, true]) {
+          const height = stretched ? isoApart : floor => isoHeight[floor] + 1.1, link = isoMeshBuilder();
+          ribbon(link, ends, [height(leg.floor), height(next.floor)], !stretched);
+          add(link, { floor: leg.floor, to: next.floor, inside: leg.inside && next.inside, stretched });
+        }
+      });
       setFloor('OUT');
     }
     schedule();
@@ -1324,7 +1322,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (legs) fit(legs.flatMap(leg => leg.points.map(point => isoWorld(point, isoHeight[leg.floor] + 0.6))), false, 6);
   }
   function setFloor(next) {
-    if (!Object.hasOwn(venueLevels, next) || next === level) return;
+    if (!Object.hasOwn(venueLevels, next)) return;
+    if (apartWanted) showApart(false);
+    if (next === level) return;
     for (const id of pointers.keys()) {
       if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
     }
@@ -1357,6 +1357,19 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       fit();
     }
   }
+  function showApart(on) {
+    if (on === apartWanted) return;
+    if (on && level === 'OUT') setFloor('1F');
+    if (on) {
+      focusFacility(null, false);
+      if (wing) changeWing(null);
+    }
+    apartWanted = on;
+    chipOpacity.clear();
+    overlayHits.length = 0;
+    onApart(on);
+    fit();
+  }
   function changeWing(key, direct = false) {
     openDirectly = direct;
     if (wing === key) return;
@@ -1367,6 +1380,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   }
   function focusHall(key) {
     if (!hallOrder.includes(key)) return;
+    if (apartWanted) showApart(false);
     setFloor('1F');
     focusFacility(null, false);
     changeWing(key, true);
@@ -1453,7 +1467,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     return Math.abs(a / 2);
   }
   function roomUnderPointer(x, y) {
-    if (level === 'OUT' || (wing && scale > 3.5)) return null;
+    if (apartWanted || level === 'OUT' || (wing && scale > 3.5)) return null;
     updateCamera();
     raycaster.setFromCamera(ndc.set(x / width * 2 - 1, 1 - y / height * 2), camera);
     const planeY = isoHeight[level] * gridPerMetre;
@@ -1467,6 +1481,22 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       .sort((a, b) => polyArea(a.points) - polyArea(b.points))[0] || null;
   }
   function tap(x, y) {
+    if (apartWanted) {
+      const within = ({ hit: [a, b, w, h] }) => x >= a && x <= a + w && y >= b && y <= b + h;
+      let floor = floorHits.find(within)?.floor;
+      if (!floor) {
+        updateCamera();
+        raycaster.setFromCamera(ndc.set(x / width * 2 - 1, 1 - y / height * 2), camera);
+        const slabs = new Map(venueFloorOrder.map(key => [floors[key].group.children[0], key]));
+        slabs.set(world.lowerHalls, '1F');
+        floor = slabs.get(raycaster.intersectObjects([...slabs.keys()], false)[0]?.object);
+      }
+      if (!floor) return;
+      setFloor(floor);
+      showApart(false);
+      fit();
+      return;
+    }
     const facility = overlayHits.find(({ hit: [a, b, w, h] }) => x >= a && x <= a + w && y >= b && y <= b + h);
     if (facility) {
       const models = world.connections.byFacility.get(facility.entry);
@@ -1565,7 +1595,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const point = local(event);
     const previous = pointers.get(event.pointerId);
     if (!previous) {
-      if (event.pointerType !== 'touch' && !pointers.size) {
+      if (event.pointerType !== 'touch' && !pointers.size && !apartWanted) {
         const chipHit = overlayHits.find(({ hit: [a, b, w, h] }) => point[0] >= a && point[0] <= a + w && point[1] >= b && point[1] <= b + h) || null;
         const roomHit = chipHit ? null : roomUnderPointer(...point);
         const changed = chipHit?.index !== hoveredChip?.index || roomHit !== hoveredRoom;
@@ -1665,7 +1695,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   return {
     // For tests: where each booth of the open hall is drawn, on the venue grid.
     boothCenters: () => cells.map(({ s: space, center, w, h }) => ({ space, center, w, h })),
-    setData, setFloor, setRoute, fitRoute: () => fitRoute(), focusFacility, focusHall, select, zoomBy,
+    setData, setFloor, showApart, setRoute, fitRoute: () => fitRoute(), focusFacility, focusHall, select, zoomBy,
     followFacilityFloor,
     setHighlightCategory(cat) {
       highlightCategory = cat && wayfindingCategories[cat] ? cat : '';

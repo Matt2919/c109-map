@@ -331,7 +331,41 @@ function isoMeshBuilder() {
     geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
     return new T.Mesh(geometry, material);
   }
-  return { prism, building, strip, tapered, box, wallSegment, wallRing, railing, archSpan, cylinder, mesh };
+  return { face: triangle, prism, building, strip, tapered, box, wallSegment, wallRing, railing, archSpan, cylinder, mesh };
+}
+
+// The main ways through each floor, painted on it as a row of tiles. They are part of the scene, so walls and stairs
+// cover them as they would in the hall. [height in metres, points]
+const isoWalkways = {
+  OUT: [
+    [0.25, [[699, 1048], [770, 1032], [769, 845], [769, 734]]], [7.3, [[769, 699], [764, 560], [760, 484], [746, 480]]],
+    [7.3, [[903, 660], [873, 633], [817, 578], [780, 500], [760, 484]]], [0.25, [[917, 530], [872, 560], [830, 590]]],
+    [0.25, [[770, 934], [643, 940], [548, 919], [537, 690], [490, 644], [44, 652], [-48, 718], [-130, 750]]],
+  ],
+  '1F': [[0.24, [[170, 484], [505, 484]]], [0.24, [[766, 366], [766, 340]]], [0.24, [[868, 206], [868, 232]]]],
+  '2F': [
+    [0.16, [[743, 480], [690, 480], [655, 492], [638, 502], [584, 540], [540, 514], [505, 488], [470, 483], [196, 483]]],
+    [0.16, [[722, 474], [716, 444], [730, 412], [757, 392], [766, 384]]],
+    [0.16, [[758, 482], [800, 476], [860, 476], [873, 466], [873.5, 62]]],
+  ],
+  '3F': [[0.16, [[874, 406], [874, 228]]]],
+  '4F': [[0.3, [[728, 404], [734, 325], [806, 325], [835, 345], [835, 262], [820, 232], [820, 209], [872, 209], [872, 60]]]],
+};
+function isoWalkwayMesh(paths, base) {
+  const builder = isoMeshBuilder();
+  for (const [height, points] of paths) {
+    let carry = 0;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i], length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const at = d => [a[0] + (b[0] - a[0]) * d / length, a[1] + (b[1] - a[1]) * d / length];
+      let d = carry;
+      for (; d + 2.6 <= length; d += 5.2) builder.strip([at(d), at(d + 2.6)], 1.5, base + height, '#e7fa85', 0.12);
+      carry = Math.max(0, d - length);
+    }
+  }
+  const mesh = builder.mesh();
+  mesh.userData.glass = 0.8;
+  return mesh;
 }
 
 function buildIsometricVenue() {
@@ -433,7 +467,7 @@ function buildIsometricVenue() {
   }
   buildOutdoorLandmarks(site, exterior, outsideLabels);
   buildFloorFacilityProps('OUT', 0, exterior);
-  outside.add(site.mesh(), deckShadow.mesh(0.34));
+  outside.add(site.mesh(), deckShadow.mesh(0.34), isoWalkwayMesh(isoWalkways.OUT, 0));
   streetContext.add(terrain.mesh(isoHazeMaterial({ vertexColors: true, side: T.DoubleSide }, true)));
   outsideFrame.push(...bounds.map(p => isoWorld(p, 0)));
 
@@ -606,7 +640,7 @@ function buildIsometricVenue() {
     if (level === '1F') {
       buildFloorInterior('1F', 0, first);
       buildFloorFacilityProps('1F', 0, first);
-      floor.group.add(first.mesh());
+      floor.group.add(first.mesh(), isoWalkwayMesh(isoWalkways['1F'], 0));
       continue;
     }
     const builder = isoMeshBuilder(), elevation = isoHeight[level];
@@ -657,8 +691,8 @@ function buildIsometricVenue() {
     }
     for (const { points, label, kind } of venueLevels[level].rooms) {
       const top = elevation + order++ * 0.003;
-      if (level !== '2F' || label === 'South Parking') {
-        const paint = ({ walk: '#7898bb', hall: '#577aaa', room: '#6d86b4', court: '#839ac2', outdoor: '#829cad', plaza: '#839ac2' })[kind] || '#7890b6';
+      if (level !== '2F' || ['South Parking', 'Event Plaza', 'South lobby'].includes(label)) {
+        const paint = label === 'Event Plaza' ? '#c9bc9a' : ({ walk: '#7898bb', hall: '#577aaa', room: '#6d86b4', court: '#839ac2', outdoor: '#829cad', plaza: '#839ac2' })[kind] || '#7890b6';
         builder.prism(points, elevation - 0.92, top, paint);
       }
       floor.frame.push(...points.map(p => isoWorld(p, elevation)));
@@ -667,6 +701,7 @@ function buildIsometricVenue() {
     buildFloorInterior(level, elevation, builder);
     buildFloorFacilityProps(level, elevation, builder);
     floor.group.add(builder.mesh());
+    if (isoWalkways[level]) floor.group.add(isoWalkwayMesh(isoWalkways[level], elevation));
   }
 
   const buildings = { near: nearBuildings.mesh(), city: cityBuildings.mesh(), footprints: cityFootprints.mesh(), trees: trees.mesh() };

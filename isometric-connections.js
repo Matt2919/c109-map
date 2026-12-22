@@ -1,14 +1,58 @@
-// Each connection is drawn once at its world elevation and shared by its stops.
+// Every way between floors, in one list: the surveyed stairs and escalators (data/venue_structure.js) and the ones read from
+// Tokyo Big Sight's floor map (venueFlights and venueLifts in venue.js). Each is drawn once, at its real height, and every
+// floor it stops at gets its marker from here.
+const isoFlights = (() => {
+  const east = ([x, y]) => `East Galleria · East ${x < 278 ? '3 / 6' : x < 374 ? '2 / 5' : '1 / 4'}, ${y < 483 ? 'East 1–3' : 'East 4–6'} side`;
+  const south = ([, y]) => y > 200 ? 'South lobby' : y > 125 ? 'South Concourse · South 1 / 3' : 'South Concourse · South 2 / 4';
+  const name = (kind, [x, y], from, to) => {
+    if (kind === 'ramp') return 'Vehicle ramp · not for visitors';
+    if (y > 600) return 'Yagura Bridge stairs';
+    if (x < 530) return east([x, y]);
+    if (x > 850) return south([x, y]);
+    if (kind === 'stairs') return 'Rooftop Exhibition Area · outdoor stairs to the plaza';
+    return from === '4F' && to === '1F' ? 'West Atrium · straight up to West 4' : from === '4F' ? 'South Concourse · up to West 3' : 'South Concourse · down to the West Atrium';
+  };
+  // The survey joins 2F and 4F of the South lobby directly; the floor map shows the escalators stopping at 3F (venueFlights).
+  const surveyed = c109VenueStructure.stairs.filter(([kind, from, p]) => !(kind === 'escalator' && from === '4F' && p[0] > 850 && p[1] > 200));
+  const outside = [
+    ['stairs', '2F', [488, 599], '1F', [488, 632], 5.2], ['stairs', '2F', [539, 599], '1F', [539, 622], 4.8],
+    ['stairs', '2F', [585, 599], '1F', [571, 613], 4.8], ['stairs', '2F', [662, 598], '1F', [644, 606], 4.8],
+    ['stairs', '2F', [645, 528], '1F', [632, 543], 4.6],
+  ];
+  return [
+    ...surveyed.map(([kind, from, p, to, q, width, outdoor]) => ({ kind, from, p, to, q, width, outdoor, name: name(kind, p, from, to), marked: kind !== 'ramp' && (!outdoor || p[1] < 600) })),
+    ...outside.map(([kind, from, p, to, q, width]) => ({ kind, from, p, to, q, width, outdoor: true, name: 'East Halls exterior stairs' })),
+    ...venueFlights.map(([kind, title, [from, ...p], [to, ...q]]) => ({ kind, from, p, to, q, width: 2.3, outdoor: false, name: title, marked: true })),
+  ];
+})();
+for (const flight of isoFlights) {
+  if (!flight.marked) continue;
+  const { kind, from, p, to, q, name } = flight;
+  flight.entries = [[from, p, to], [to, q, from]].map(([floor, [x, y], other]) => {
+    const entry = [kind, x, y, name, [other]];
+    venueLevels[floor].facilities.push(entry);
+    return [floor, entry];
+  });
+}
+const isoLifts = venueLifts.map(([name, x, y, stops]) => ({
+  name, point: [x, y], stops,
+  entries: stops.map(floor => {
+    const entry = ['elevator', x, y, name, stops.filter(other => other !== floor)];
+    venueLevels[floor].facilities.push(entry);
+    return [floor, entry];
+  }),
+}));
+// The "floors apart" view lifts each floor to an even step, in metres.
+const isoApart = floor => floor === 'OUT' ? 0 : (venueFloorOrder.indexOf(floor) - 1) * 76;
+
 function buildIsometricConnections(scene) {
   const T = C109Three;
   const models = [], byFacility = new Map(), byFloor = new Map();
-  const transport = new Set(['stairs', 'escalator', 'elevator']);
-  const markers = venueFloorOrder.flatMap(floor => venueLevels[floor].facilities
-    .filter(entry => transport.has(entry[0]))
-    .map(entry => ({ floor, entry, point: entry.slice(1, 3) })));
+  const goesUp = '#e7fa85', goesDown = '#ffb35c';
   const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
   const between = (a, b, t) => a.map((value, i) => value + (b[i] - value) * t);
   const rectAt = (x, y, w, h) => rectangle([x - w / 2, y - h / 2, w, h]);
+  const apart = { stairs: isoMeshBuilder(), lifts: isoMeshBuilder(), glass: isoMeshBuilder() };
 
   function makeModel(kind, points, title, outdoor = false) {
     const group = new T.Group();
@@ -16,7 +60,7 @@ function buildIsometricConnections(scene) {
     const idxs = [...stops.keys()].map(f => venueFloorOrder.indexOf(f)).filter(i => i >= 0);
     const minFloorIdx = idxs.length ? Math.min(...idxs) : -1;
     const maxFloorIdx = idxs.length ? Math.max(...idxs) : -1;
-    const model = { kind, title, group, stops, entries: new Map(), landings: new Map(), flights: [], outdoor, minFloorIdx, maxFloorIdx };
+    const model = { kind, title, group, stops, entries: new Map(), landings: new Map(), signs: new Map(), flights: [], outdoor, minFloorIdx, maxFloorIdx };
     models.push(model);
     for (const floor of stops.keys()) {
       if (!byFloor.has(floor)) byFloor.set(floor, []);
@@ -25,15 +69,33 @@ function buildIsometricConnections(scene) {
     scene.add(group);
     return model;
   }
-  function linkMarker(model, marker) {
-    if (!model.entries.has(marker.floor)) model.entries.set(marker.floor, marker.entry);
-    if (!byFacility.has(marker.entry)) byFacility.set(marker.entry, []);
-    const nearby = byFacility.get(marker.entry);
-    if (!nearby.includes(model)) nearby.push(model);
+  function linkMarkers(model, entries = []) {
+    for (const [floor, entry] of entries) {
+      model.entries.set(floor, entry);
+      byFacility.set(entry, [model]);
+    }
   }
-  function addPart(model, builder, floors) {
+  // Arrows that stand on a connection and show which way it leads from one floor. Only the floor you look at shows its own.
+  function addSign(model, floor, builder) {
     const mesh = builder.mesh();
     mesh.userData.connection = model;
+    model.group.add(mesh);
+    model.signs.set(floor, mesh);
+  }
+  function chevrons(builder, start, end, low, high, size, paint, lift) {
+    const run = distance(start, end), count = Math.max(1, Math.min(9, Math.round(run / 6)));
+    const along = [(end[0] - start[0]) / run, (end[1] - start[1]) / run], side = [-along[1], along[0]];
+    const height = t => low + (high - low) * t + lift;
+    for (let i = 0; i < count; i++) {
+      const tip = (i + 0.5) / count + size * 0.4 / run, back = tip - size * 0.8 / run;
+      const at = (t, across) => [0, 1].map(axis => start[axis] + (end[axis] - start[axis]) * t + side[axis] * across);
+      for (const sign of [-1, 1]) builder.strip([at(back, sign * size * 0.62), at(tip, 0)], size * 0.36, [height(back), height(tip)], paint, 0.3);
+    }
+  }
+  function addPart(model, builder, floors, glass) {
+    const mesh = builder.mesh();
+    mesh.userData.connection = model;
+    if (glass) mesh.userData.glass = glass;
     model.group.add(mesh);
     if (floors.length === 1) model.landings.set(floors[0], mesh);
     else {
@@ -111,6 +173,22 @@ function buildIsometricConnections(scene) {
       }
     }
     addPart(model, builder, [lower, upper]);
+    if (kind !== 'ramp') {
+      const arrow = Math.min(3.4, Math.max(1.9, thickness * 0.8));
+      const upSign = isoMeshBuilder(), downSign = isoMeshBuilder();
+      chevrons(upSign, start, end, low, high, arrow, goesUp, 2);
+      chevrons(downSign, end, start, high, low, arrow, goesDown, 2);
+      addSign(model, lower, upSign);
+      addSign(model, upper, downSign);
+    }
+    if (kind !== 'ramp' && !(outdoor && lower === '1F')) {
+      const from = isoApart(lower), to = isoApart(upper), wide = Math.max(3.2, Math.min(7, thickness));
+      apart.stairs.strip([start, end], wide, [from, to], isEsc ? '#7f97c9' : '#dfe9f7', 1.2);
+      for (const sign of [-1, 1]) {
+        const edge = [start, end].map(pt => pt.map((v, axis) => v + side[axis] * sign * wide / 2));
+        apart.stairs.strip(edge, 0.7, [from + 1.4, to + 1.4], '#f3f8ff', 1.8);
+      }
+    }
     for (const [i, [floor, point]] of [[lower, start], [upper, end]].entries()) {
       const landing = isoMeshBuilder(), h = isoHeight[floor] + 0.06;
       const tip = point.map((value, axis) => value + direction[axis] * 2.6 * (i ? 1 : -1));
@@ -124,113 +202,65 @@ function buildIsometricConnections(scene) {
     return model;
   }
 
-  const exteriorEastStairs = [
-    ['stairs', '2F', [488, 599], '1F', [488, 632], 5.2, true],
-    ['stairs', '2F', [539, 599], '1F', [539, 622], 4.8, true],
-    ['stairs', '2F', [585, 599], '1F', [571, 613], 4.8, true],
-    ['stairs', '2F', [662, 598], '1F', [644, 606], 4.8, true],
-    ['stairs', '2F', [645, 528], '1F', [632, 543], 4.6, true],
-  ];
-  const reference = [...c109VenueStructure.stairs, ...exteriorEastStairs].map(([kind, a, p, b, q, width, outside]) =>
-    makeStair(kind, a, p, b, q, width, outside, ({
-      stairs: outside ? 'East Halls exterior stairs' : 'Venue stairs',
-      escalator: 'Venue escalator',
-      ramp: 'Venue ramp',
-    })[kind])).filter(Boolean);
-  const stairMarkers = markers.filter(({ entry }) => entry[0] !== 'elevator');
-  for (const marker of stairMarkers) {
-    const { floor, point, entry: [kind, , , place, links] } = marker;
-    for (const next of links || []) {
-      if (!Object.hasOwn(isoHeight, next) || next === 'OUT' || next === floor) continue;
-      const peer = stairMarkers.find(other => other.floor === next && other.entry[0] === kind &&
-        other.entry[3] === place && distance(other.point, point) < 42);
-      const found = reference.filter(model => model.kind === kind && model.stops.has(floor) && model.stops.has(next))
-        .map(model => ({ model, score: distance(model.stops.get(floor), point) +
-          (peer ? distance(model.stops.get(next), peer.point) : 0) }))
-        .filter(candidate => candidate.score <= (peer ? 56 : 23))
-        .sort((a, b) => a.score - b.score)[0]?.model;
-      if (byFacility.get(marker.entry)?.some(model => model.stops.has(next))) continue;
-      const dh = Math.abs(isoHeight[floor] - isoHeight[next]);
-      const upSign = isoHeight[next] > isoHeight[floor] ? 1 : -1;
-      const alongY = (point[0] > 845 && point[1] < 230) || (point[0] > 720 && point[0] < 818 && point[1] > 310 && point[1] < 425);
-      const dir = alongY ? [0, -upSign] : [upSign, 0];
-      const minRun = Math.max(12, 1.35 * dh);
-      const endpoint = peer && distance(peer.point, point) >= minRun * 0.75 ? peer.point : [point[0] + dir[0] * minRun, point[1] + dir[1] * minRun];
-      const model = found || makeStair(kind, floor, point, next, endpoint, kind === 'stairs' ? 3.4 : 2.3, false, place);
-      if (!model) continue;
-      linkMarker(model, marker);
-      if (peer) linkMarker(model, peer);
-    }
+  for (const { kind, from, p, to, q, width, outdoor, name, entries } of isoFlights) {
+    const model = makeStair(kind, from, p, to, q, width, outdoor, name);
+    if (model) linkMarkers(model, entries);
   }
 
-  function makeElevator(point, served, title, footprint) {
+  // A glass shaft through every floor the lift serves, with a cab on each of them.
+  function makeElevator(point, served, title) {
     const [x, y] = point, w = 5.2, d = 4.8;
     const floors = [...served].sort((a, b) => isoHeight[a] - isoHeight[b]);
     const model = makeModel('elevator', floors.map(floor => [floor, point]), title);
+    const corners = rectAt(x, y, w, d);
     for (const [i, floor] of floors.entries()) {
       const y0 = isoHeight[floor], builder = isoMeshBuilder();
-      const shell = footprint && floors.length === 1 ? footprint : rectAt(x, y, w, d);
-      builder.prism(shell, y0 + 0.04, y0 + 0.3, '#b9d1df', '#526a89');
+      builder.prism(corners, y0 + 0.04, y0 + 0.3, '#b9d1df', '#526a89');
       builder.prism(rectAt(x, y - 0.34, w - 1, d - 1), y0 + 0.24, y0 + 2.74, '#9cb8d4', '#617eaa');
       const front = y + d / 2 - 0.34;
       builder.prism(rectAt(x, front, 3.9, 0.34), y0 + 0.3, y0 + 2.67, '#253e64', '#3b5276');
       for (const dx of [-0.83, 0.83]) {
         builder.prism(rectAt(x + dx, front + 0.2, 1.56, 0.16), y0 + 0.39, y0 + 2.49, '#b4ccdf', '#9dbacf');
       }
-      const corners = rectAt(x, y, w, d);
       const top = y0 + 3;
       for (const [a, b] of corners) {
         builder.prism(rectAt(a, b, 0.3, 0.3), y0 + 0.1, top, '#e0ebf5', '#9fb8d4');
       }
       builder.strip([...corners, corners[0]], 0.28, top, '#c9deee', 0.23);
       addPart(model, builder, [floor]);
-      if (i === floors.length - 1) continue;
-      const next = floors[i + 1], topOfShaft = isoHeight[next], frame = isoMeshBuilder();
+      // Up and down arrows above the cab, for the ways this lift can go from here.
+      const sign = isoMeshBuilder(), up = i < floors.length - 1, down = i > 0;
+      const arrow = (cx, base, tip, paint) => {
+        const ring = rectAt(cx, y, 2.3, 2.3), top = isoWorld([cx, y], tip);
+        ring.forEach((p, k) => sign.face(isoWorld(p, base), isoWorld(ring[(k + 1) % 4], base), top, paint, [0.72, 1, 0.8, 0.62][k]));
+        sign.prism(ring, base - 0.05, base, paint);
+      };
+      if (up) arrow(down ? x - 1.5 : x, top + 1, top + 3.4, goesUp);
+      if (down) arrow(up ? x + 1.5 : x, top + 3.4, top + 1, goesDown);
+      addSign(model, floor, sign);
+      if (!up) continue;
+      const next = floors[i + 1], topOfShaft = isoHeight[next], frame = isoMeshBuilder(), glass = isoMeshBuilder();
       for (const [a, b] of corners) {
-        frame.prism(rectAt(a, b, 0.22, 0.22), top, topOfShaft, '#a2b9d4', '#829fc0');
+        frame.prism(rectAt(a, b, 0.42, 0.42), top, topOfShaft, '#c3d5ea', '#8fabcd');
       }
-      for (let h = top + 2.5; h < topOfShaft - 1; h += 3.5) {
-        frame.strip([...corners, corners[0]], 0.19, h, '#a2b9d4', 0.17);
+      for (let h = top + 3; h < topOfShaft - 1; h += 3.5) {
+        frame.strip([...corners, corners[0]], 0.34, h, '#b4c9e2', 0.34);
       }
+      glass.prism(corners, top, topOfShaft, '#9fd0f5', '#8cc4f0');
       addPart(model, frame, [floor, next]);
+      addPart(model, glass, [floor, next], 0.34);
+      apart.glass.prism(corners, isoApart(floor) + 4, isoApart(next), '#9fd0f5', '#8cc4f0');
     }
+    for (const [a, b] of corners) {
+      apart.lifts.prism(rectAt(a, b, 0.7, 0.7), isoApart(floors[0]), isoApart(floors.at(-1)) + 4, '#d6e4f4', '#9db6d6');
+    }
+    for (const floor of floors) apart.lifts.prism(rectAt(x, y, w + 1.6, d + 1.6), isoApart(floor), isoApart(floor) + 4, '#ffffff', '#7a94c0');
     return model;
   }
+  for (const { name, point, stops, entries } of isoLifts) linkMarkers(makeElevator(point, stops, name), entries);
 
-  const banks = [];
-  for (const marker of markers.filter(({ entry }) => entry[0] === 'elevator')) {
-    const links = marker.entry[4] || [];
-    const isTower = marker.entry[3].startsWith('Conference Tower');
-    // A shared service label is not enough to move a lift sideways between floors,
-    // except Conference Tower lobby lifts whose schematic floor plans sit at slightly shifted coords.
-    let bank = banks.find(({ entries, stops }) => !entries.some(other => other.floor === marker.floor) &&
-      entries.some(other => {
-        const mutual = links.includes(other.floor) && other.entry[4]?.includes(marker.floor);
-        if (isTower && other.entry[3].startsWith('Conference Tower') && mutual) return true;
-        const maxDist = mutual ? 36 : 19;
-        return distance(other.point, marker.point) <= maxDist && (other.entry[3] === marker.entry[3] || mutual);
-      }) &&
-      stops.has(marker.floor) && entries.some(other => links.includes(other.floor)));
-    if (!bank) {
-      bank = { entries: [], stops: new Set() };
-      banks.push(bank);
-    }
-    bank.entries.push(marker);
-    bank.stops.add(marker.floor);
-    for (const floor of links) {
-      if (Object.hasOwn(isoHeight, floor) && floor !== 'OUT') bank.stops.add(floor);
-    }
-  }
-  for (const { entries, stops } of banks) {
-    const point = isoCenter(entries.map(marker => marker.point));
-    const model = makeElevator(point, stops, entries[0].entry[3]);
-    for (const marker of entries) linkMarker(model, marker);
-  }
-  for (const [floor, footprint] of c109VenueStructure.elevators) {
-    const point = isoCenter(footprint);
-    if (!models.some(model => model.kind === 'elevator' && model.stops.has(floor) && distance(model.stops.get(floor), point) < 7)) {
-      makeElevator(point, [floor], 'Venue elevator', footprint);
-    }
-  }
-  return { models, byFloor, byFacility };
+  const apartMeshes = { stairs: apart.stairs.mesh(), lifts: apart.lifts.mesh(), glass: apart.glass.mesh() };
+  apartMeshes.glass.userData.glass = 0.4;
+  scene.add(...Object.values(apartMeshes));
+  return { models, byFloor, byFacility, apart: apartMeshes };
 }
