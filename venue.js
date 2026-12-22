@@ -236,7 +236,7 @@ const venueLevels = {
     name: 'Outdoor entrances',
     rooms: [venueRoom(-260, 20, 1400, 1090, '', 'ground')],
     // the home view and the zoom fades are set on this box; the ground reaches further west to the East parking lot
-    view: [-60, 20, 1200, 1090],
+    view: [10, 60, 1100, 980],
     facilities: [
       ['entry', 744, 480, 'Main entrance · 2F Entrance Plaza', ['2F'], 'Main · 2F'],
       ['entry', 751, 510, 'Conference Tower entrance', ['1F'], 'Tower'],

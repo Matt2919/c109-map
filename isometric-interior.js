@@ -104,49 +104,65 @@ function buildOutdoorLandmarks(site, exterior, outsideLabels) {
   // Yurikamome Ariake Station [519, 987]
   site.box(519, 987, 38, 14, 9.6, 15.2, '#d9e7f5', '#6e86b2');
   site.box(519, 987, 40, 16, 15.2, 16.2, '#90bce4', '#5c78a6');
-  // Rinkai Line Kokusai-tenjijo Station [699, 1048]
-  site.box(682, 1054, 62, 26, -0.2, 7.2, '#dce7f4', '#6d84b0');
-  site.box(682, 1054, 54, 18, 7.2, 8.6, '#8fb9e3', '#5f7ba8');
   // Ariake Passenger Terminal (Water Bus Pier) [917, 516]
-  site.prism([[900, 495], [936, 495], [946, 534], [894, 534]], -0.6, 0.6, '#8fa6c8', '#566d96');
-  site.box(917, 514, 24, 14, 0.6, 4.8, '#dfe9f5', '#6d88b4');
-  site.strip([[917, 534], [917, 560]], 6, 0.45, '#b8a47c', 0.45);
+  site.prism([[930, 486], [946, 486], [946, 500], [930, 500]], -1.2, 0.2, '#8fa6c8', '#566d96');
+  site.strip([[938, 487], [946, 462]], 4, [0.2, -2.2], '#c4b48c', 0.5);
 
   // 9. Giant "Saw, Sawing" sculpture at [807, 621]
   site.box(807, 621, 5.2, 5.2, 6.8, 7.6, '#cbd8ea', '#8296b8');
   site.wallSegment([806, 620], [812, 628], 7.4, 16.5, 1.3, '#d7e2ef', '#a9bacf');
   site.wallSegment([811, 626], [816, 632], 14.2, 19.2, 2.2, '#d9463e', '#a9342e');
 
-  // 10. East Parking Lot & C109 East-area Reception canopies [-130, 750]
-  site.prism(isoRect([-205, 675, 160, 145]), -0.26, -0.18, '#384574', '#2a355c');
-  for (let y = 700; y <= 795; y += 22) {
-    site.strip([[-190, y], [-65, y]], 0.45, -0.15, '#7c92be', 0.04);
+  // 10. East parking lot: stalls, and the tents of the C109 East-area reception [-130, 750]
+  site.prism(isoRect([-205, 675, 160, 145]), -0.26, -0.18, '#3d4b80', '#2a355c');
+  site.strip([[-205, 675], [-45, 675], [-45, 820], [-205, 820], [-205, 675]], 0.8, -0.12, '#8fa3d0', 0);
+  for (let y = 692; y <= 806; y += 19) {
+    if (y > 730 && y < 770) continue; // the tents stand here
+    site.strip([[-196, y], [-54, y]], 0.4, -0.14, '#8ba0ce', 0);
+    for (let x = -196; x <= -54; x += 5.4) site.strip([[x, y - 5], [x, y + 5]], 0.3, -0.14, '#7389bb', 0);
   }
-  for (const [tx, ty] of [[-132, 742], [-116, 756], [-146, 758]]) {
-    site.box(tx, ty, 12, 8, 0, 3.2, '#eef5fc', '#c96b27');
+  for (const [tx, ty] of [[-140, 742], [-124, 742], [-140, 757], [-124, 757]]) {
+    site.box(tx, ty, 12, 9, 2.6, 2.9, '#eef5fc', '#c96b27');
+    site.tapered(isoRect([tx - 6, ty - 4.5, 12, 9]), 2.9, isoRect([tx - 1, ty - 0.8, 2, 1.6]), 5.2, '#f3a565');
+    for (const [dx, dy] of [[-5.6, -4.1], [5.6, -4.1], [5.6, 4.1], [-5.6, 4.1]]) site.box(tx + dx, ty + dy, 0.4, 0.4, -0.18, 2.6, '#dfe8f4', '#8ea2c6');
   }
 
-  // 11. Seawall / quay promenade edge along Tokyo Bay shoreline
-  const quay = [[840, 26], [858, 200], [888, 435], [898, 535], [945, 575], [1120, 620]];
-  site.strip(quay, 2.4, 0.12, '#92a8cc', 0.85);
+  // Yurikamome trains on the elevated line, six cars each, on the mapped track
+  const line = venueSite.rails.filter(([kind, layer, points]) => kind === 'y' && layer >= 2 && points.length > 4).sort((a, b) => b[2].length - a[2].length);
+  const heights = { 2: 10.4, 3: 13.4, 4: 15.4 };
+  for (const [track, first] of [[line.find(([, layer]) => layer === 3), 96], [line[0], 380]]) {
+    if (!track) continue;
+    const [, layer, points] = track, base = heights[layer];
+    for (const { at, way } of isoAlong(points, 9.4, first).slice(0, 6)) {
+      const end = [at[0] + way[0] * 8.6, at[1] + way[1] * 8.6];
+      site.prism(isoSegment(at, end, 2.7), base + 0.5, base + 3.8, '#f6f9fd', '#e3ebf5');
+      site.prism(isoSegment(at, end, 2.8), base + 1.9, base + 2.9, '#27406f', '#27406f');
+      site.prism(isoSegment(at, end, 2.82), base + 0.9, base + 1.25, '#2aa7d8', '#2aa7d8');
+    }
+  }
+  // Buses at the mapped stops, taxis at the station, and the water bus leaving its pier
+  const vehicle = ([x, y], length, wide, high, paint) => {
+    site.box(x, y, length, wide, 0.25, high, paint, paint);
+    site.box(x, y, length * 0.96, wide + 0.08, high * 0.52, high * 0.84, '#24355f', '#24355f');
+  };
+  for (const at of [[975, 640], [963, 640], [607, 649], [722, 990], [661, 1033]]) vehicle(at, 11, 2.7, 3.2, '#e9efe2');
+  for (const at of [[614, 1012], [620, 1012], [626, 1012], [632, 1012]]) vehicle(at, 4.6, 1.9, 1.6, '#f0c64a');
+  const hull = [[958, 452], [988, 446], [998, 450], [988, 455], [958, 458]];
+  site.prism(hull, -3.6, -1.6, '#f4f8fc', '#4a6fb5');
+  site.prism([[961, 452.5], [986, 448], [990, 450.4], [986, 453.4], [961, 457]], -1.6, 0.9, '#8fc4ec', '#5b93c8');
+  site.strip([[956, 455], [936, 459]], 2.2, -3.5, '#8cc4f2', 0);
 
   // 12. Outdoor landmark labels
   const named = [
     [769, 688, 19.5, 'Yagura Bridge', 1],
-    [1086, 808, 34, 'TFT Building', 1, 'Changing / Cloak'],
     [-125, 748, 4.5, 'East Parking', 1, 'C109 East reception'],
     [958, 663, 17.5, 'Tokyo Big Sight Sta.', 1],
-    [682, 1054, 9.5, 'Kokusai-tenjijo Sta.', 1],
+    [665, 1064, 14, 'Kokusai-tenjijo Sta.', 1],
     [519, 987, 17, 'Ariake Sta.', 1],
-    [917, 514, 6, 'Water Bus Pier', 1],
-    [680, 780, 1, 'Promenade Park', 1],
-    [770, 900, 1, 'East Promenade', 0],
+    [914, 546, 14, 'Water Bus Pier', 1],
+    [746, 988, 1, 'Promenade Park', 1],
+    [770, 890, 1, 'East Promenade', 0],
     [807, 621, 20, '"Saw, Sawing"', 0],
-    [965, 896, 36, 'Ariake Frontier', 0],
-    [832, 905, 32, 'Ariake Park Bldg', 0],
-    [522, 868, 38, 'Ariake Central Tower', 0],
-    [418, 932, 34, 'TOC Ariake', 0],
-    [940, 1020, 34, 'Sotetsu Grand Fresa', 0],
   ];
   for (const [x, y, h, text, priority, note] of named) {
     outsideLabels.push({ point: isoWorld([x, y], h), text, priority, note });

@@ -387,12 +387,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const solid = 1 - 0.88 * through, closed = throughWanted ? 0 : 1;
 
     const wide = 1 - easeOpacity((ratio - 0.9) / 0.8);
-    const neighbours = outside ? 1 - easeOpacity((ratio - 1.7) / 0.6) : wide * (first ? 1 : level === 'B1' ? 0.3 : 0.6);
+    const neighbours = wide * (first ? 1 : level === 'B1' ? 0.3 : 0.6);
     world.outside.visible = outside;
     hazeStreets(throughWanted && !outside ? 0.45 : outside || first ? 1 : level === 'B1' ? wide : 0.35 + 0.4 * wide, dt);
     fadeContext(world.buildings.near, closed * (outside ? 1 : neighbours), dt);
-    fadeContext(world.buildings.city, closed * neighbours, dt);
-    fadeContext(world.buildings.footprints, outside ? 0.45 * (1 - neighbours) : 0, dt);
+    fadeContext(world.buildings.city, closed * (outside ? 1 : neighbours), dt);
+    fadeContext(world.buildings.blockers, closed * (outside ? 0.42 - 0.3 * easeOpacity((ratio - 1) / 0.6) : neighbours), dt);
     fadeContext(world.buildings.trees, closed * (outside ? 1 : neighbours), dt);
     world.shell.visible = outside || first;
     world.exterior.visible = outside;
@@ -637,6 +637,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (level === 'OUT') {
       const detail = easeOpacity((zoomRatio() - 0.6) / 0.25);
       paintedLabel('Tokyo Bay', isoWorld([980, 250]), 0, '#cfe4ff', 11, undefined, detail);
+      paintedLabel('Tokyo Bay', isoWorld([-20, 230]), 0, '#cfe4ff', 11, undefined, detail);
       paintedLabel('Rinkai Line (underground)', isoWorld([300, 1062]), 0, '#e3ebff', 10, undefined, detail);
       for (const item of world.outsideLabels) {
         const show = item.priority >= 1 || zoomRatio() > 1.05;
@@ -963,7 +964,6 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }
     updateCamera();
     showScene(dt);
-    world.updateGrid(scale);
     if (artwork.visible) {
       updateArtwork(now);
       for (const mesh of artwork.children) {

@@ -13,6 +13,24 @@ Notes for whoever changes the 3D view next, person or agent. Newest change first
 | `venue.js` | Floors, facilities, walking routes, and every lift and escalator that is not in the survey (positions on the 1F grid) |
 | `index.html` | Buttons, panels, and `coveredMap()`, which tells the 3D map what the controls cover |
 
+## 2026-12-21: the outside view
+
+| What was wrong or rough | Now | Why this way |
+| --- | --- | --- |
+| Five building names stood on the wrong buildings (Ariake Frontier about 170 m off) | `isoBuildingNames` puts each name on its mapped building | Names come from the same OpenStreetMap shapes, so they cannot drift |
+| Zooming in flattened every city building to a purple patch | Buildings stay. Only towers that stand between you and the venue are see-through (`isoBlocks`, `buildings.blockers`) | Ariake Frontier is 136 m high and hides the entrance from this angle |
+| The bay ended in straight bright lines | The land follows the mapped coast points and runs on past the data (`isoLand`). The sea lies lower, behind a quay wall, with waves | `site.js` cuts its data off at a box. If the coast there ever changes, change `isoCoasts` too |
+| Stations, the North Concourse and the ferry terminal were drawn twice | One of each: hand-made where the track is elevated, mapped otherwise | |
+| A white ring floated around the Conference Tower | Removed | It had no source |
+| The tower was four plain steps | Bands of titanium and glass on every storey, seams, mullions, a parapet and roof plant | It is clad in titanium panels and glass |
+| Bare roofs, decks and streets | Cooling units on the halls, paving joints and edges on the decks, broken lines on wide roads, plots around buildings, railings on the West rooftop | |
+| Nothing moved or stood outside | Two Yurikamome trains on the mapped track, buses at mapped stops, taxis, the water bus, tents and stalls at the East reception | Decoration. They do not move, so an idle map still draws nothing |
+| A faint grid over the ground | Removed | The streets and plots do its job |
+
+- Everything "random" comes from `isoChance(x, y)`, so the scene is the same on every visit.
+- The scene has about twice as many triangles as before (200,000). Opening Isometric takes about 0.35 s longer on a slow phone (measured in Chrome with a 4 times slower processor); the frame rate is unchanged.
+- Decoration, not data: roof plant, colors of city buildings, waves, vehicles. Shapes, heights and positions are from OpenStreetMap.
+
 ## 2026-12-21: real floors, and connections in 3D
 
 The whole view was compared with Tokyo Big Sight's own floor map (<https://www.bigsight.jp/english/visitor/floormap/>), which draws every floor and joins the escalators that belong together. The surveyed shapes (`data/venue_*.js`) agree with it. What had been placed by hand often did not.
