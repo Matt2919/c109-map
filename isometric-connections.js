@@ -103,6 +103,7 @@ function buildIsometricConnections(scene) {
   function addSign(model, floor, builder) {
     const mesh = builder.mesh();
     mesh.userData.connection = model;
+    mesh.userData.sign = true;
     model.group.add(mesh);
     model.signs.set(floor, mesh);
     addHidden(model, mesh, [floor], hiddenSign);
