@@ -227,11 +227,10 @@ function buildIsometricRoutes(fromKey, toKey) {
   };
 }
 
-function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallView) {
+// "covered" tells which edges of the map the page's own controls and panels cover: it returns { left, top, right, bottom }.
+function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallView, covered = () => ({ left: 0, top: 0, right: 0, bottom: 0 })) {
   const T = C109Three;
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'low-power' });
-  const gl = renderer.getContext();
-  const multisampled = gl.getParameter(gl.SAMPLES) > 0;
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false, stencil: true, powerPreference: 'low-power' });
   const viewport = document.querySelector('#axon-labels');
   const ink = viewport.getContext('2d');
   const world = buildIsometricVenue();
@@ -276,8 +275,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const chipOpacity = new Map();
   const hallOrder = firstFloor.filter(item => !item.closed).map(item => item.key);
-  const boothMaterial = new T.MeshBasicMaterial();
+  // Booth tables: how high their tops stand, and the light on each side of the block (the sun is on its +x / -z corner).
+  const tableTop = 0.62, tableFoot = 0.2;
+  const boothMaterial = new T.MeshBasicMaterial({ vertexColors: true });
   const cube = new T.BoxGeometry(1, 1, 1);
+  const cubeLight = [[0.88, 0.88, 0.86], [0.55, 0.58, 0.68], [1, 1, 1], [0.4, 0.4, 0.5], [0.6, 0.63, 0.74], [0.86, 0.86, 0.86]];
+  cube.setAttribute('color', new T.Float32BufferAttribute(cubeLight.flatMap(face => Array(4).fill(face).flat()), 3));
   const matrix = new T.Matrix4();
   const tint = new T.Color();
 
@@ -291,21 +294,36 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const step = dt / duration;
     return value < desired ? Math.min(value + step, desired) : Math.max(value - step, desired);
   }
+  // Fading without a dot pattern. A see-through solid is drawn twice: first only into the depth buffer, then in color where
+  // it is nearest. So its own back walls never show through, and the blend is smooth. More solid things are drawn
+  // first, so a faint floor lies over a stronger one and not the other way round.
+  const depthOnly = new T.MeshBasicMaterial({
+    colorWrite: false, transparent: true, side: T.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetUnits: 1,
+  });
   function meshOpacity(mesh, opacity) {
-    const material = mesh.material;
-    if (multisampled) {
-      const useA2C = opacity < 1;
-      if (material.alphaToCoverage !== useA2C) {
-        // Use multisample coverage so fading surfaces still participate in the depth buffer.
-        material.alphaToCoverage = useA2C;
-        material.needsUpdate = true;
-      }
-    } else if (material.transparent !== (opacity < 1)) {
-      material.transparent = opacity < 1;
-      material.depthWrite = !material.transparent;
+    const { material, userData } = mesh;
+    if (userData.depthPass) return;
+    if (userData.shadow) {
+      material.opacity = userData.shadow * opacity;
+      return;
+    }
+    const faded = opacity < 1;
+    if (material.transparent !== faded) {
+      material.transparent = faded;
       material.needsUpdate = true;
     }
     material.opacity = opacity;
+    mesh.renderOrder = faded ? 10 + (1 - opacity) * 100 : 0;
+    if (mesh.isInstancedMesh || userData.flat) return;
+    if (faded && !userData.depth) {
+      userData.depth = new T.Mesh(mesh.geometry, depthOnly);
+      userData.depth.userData.depthPass = true;
+      mesh.add(userData.depth);
+    }
+    if (userData.depth) {
+      userData.depth.visible = faded;
+      userData.depth.renderOrder = mesh.renderOrder - 0.001;
+    }
   }
   function showAtOpacity(object, opacity) {
     object.visible = opacity > 0.01;
@@ -313,6 +331,24 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     object.traverse(node => {
       if (node.isMesh) meshOpacity(node, opacity);
     });
+  }
+  // The streets stay solid and mix toward the backdrop instead, so shadows always have ground to fall on.
+  function hazeStreets(desired, dt) {
+    const mesh = world.streetContext.children[0];
+    const previous = contextOpacity.get(mesh) ?? desired;
+    const haze = approachOpacity(previous, desired, dt, 150);
+    contextOpacity.set(mesh, haze);
+    // Below ground the land must let the parking floors show through.
+    const buried = level === 'B1', { material } = mesh;
+    if (material.transparent !== buried) {
+      material.transparent = buried;
+      material.depthWrite = !buried;
+      material.needsUpdate = true;
+    }
+    material.opacity = buried ? 0.1 + 0.25 * haze : 1;
+    mesh.renderOrder = buried ? 150 : 0;
+    material.userData.haze.value = buried ? 1 : haze;
+    if (haze !== desired) schedule();
   }
   function fadeContext(object, desired, dt) {
     const previous = contextOpacity.get(object) ?? desired;
@@ -343,9 +379,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (reveal !== desired) schedule();
 
     const wide = 1 - easeOpacity((ratio - 0.9) / 0.8);
-    const neighbours = outside ? 1 - easeOpacity((ratio - 1.7) / 0.6) : wide * (first ? 0.95 : 0.6);
+    const neighbours = outside ? 1 - easeOpacity((ratio - 1.7) / 0.6) : wide * (first ? 1 : level === 'B1' ? 0.3 : 0.6);
     world.outside.visible = outside;
-    fadeContext(world.streetContext, outside ? 1 : level === 'B1' ? 0.25 * wide : first ? 0.8 : 0.3 + 0.45 * wide, dt);
+    hazeStreets(outside || first ? 1 : level === 'B1' ? wide : 0.35 + 0.4 * wide, dt);
     fadeContext(world.buildings.near, outside ? 1 : neighbours, dt);
     fadeContext(world.buildings.city, neighbours, dt);
     fadeContext(world.buildings.footprints, outside ? 0.45 * (1 - neighbours) : 0, dt);
@@ -407,16 +443,26 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (routeOutside) routeOutside.visible = outside;
     for (const [key, mesh] of routeByFloor) mesh.visible = key === level;
   }
+  let clearOf = { left: 0, top: 0, right: 0, bottom: 0 };
+  function measureClear() {
+    const next = covered();
+    // Never give up more than about half of the map to the controls.
+    const share = (a, b, size) => Math.min(1, (0.55 * size) / Math.max(1, a + b));
+    const across = share(next.left, next.right, canvas.clientWidth), down = share(next.top, next.bottom, canvas.clientHeight);
+    clearOf = { left: next.left * across, right: next.right * across, top: next.top * down, bottom: next.bottom * down };
+  }
   function syncViewport() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return false;
     const dpr = Math.min(2, devicePixelRatio || 1);
     if (w === width && h === height && dpr === ratio) return true;
+    measureClear();
     width = w;
     height = h;
     ratio = dpr;
     renderer.setPixelRatio(ratio);
     renderer.setSize(width, height, false);
+    isoUniforms.isoViewHeight.value = canvas.height;
     viewport.width = Math.round(width * ratio);
     viewport.height = Math.round(height * ratio);
     ink.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -456,23 +502,33 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const projectedX = points.map(p => p.dot(mapRight)), projectedY = points.map(p => p.dot(mapUp));
     const x0 = Math.min(...projectedX), x1 = Math.max(...projectedX);
     const y0 = Math.min(...projectedY), y1 = Math.max(...projectedY);
+    const { left, top, right: end, bottom } = clearOf;
     return [(x0 + x1) / 2, (y0 + y1) / 2,
-      0.9 * Math.min(width / Math.max(1, x1 - x0), height / Math.max(1, y1 - y0))];
+      0.94 * Math.min((width - left - end) / Math.max(1, x1 - x0), (height - top - bottom) / Math.max(1, y1 - y0))];
+  }
+  // Centers a point of the scene in the part of the map that the controls leave free.
+  function centerOn(x, y) {
+    const { left, top, right: end, bottom } = clearOf;
+    target.set(0, 0, 0);
+    moveTarget(x - (left - end) / (2 * scale), y + (top - bottom) / (2 * scale));
+  }
+  function lookAt(point) {
+    centerOn(point.dot(mapRight), point.dot(mapUp));
   }
   function moveTarget(x, y) {
     const alongRight = x / horizontalScale;
     target.addScaledVector(right, alongRight).addScaledVector(up, (y - verticalShear * alongRight) / verticalScale);
   }
-  function fitInView(points) {
+  function fitInView(points, limit = 16) {
     if (!points.length) return;
     const [x, y, fit] = frameBounds(points);
-    scale = Math.min(16, fit);
-    target.set(0, 0, 0);
-    moveTarget(x, y);
+    scale = Math.min(limit, fit);
+    centerOn(x, y);
   }
-  function fit(points = frameForLevel(), keepOnResize = true) {
+  function fit(points = frameForLevel(), keepOnResize = true, limit) {
     autoFit = keepOnResize;
-    if (syncViewport()) fitInView(points);
+    measureClear();
+    if (syncViewport()) fitInView(points, limit);
     schedule();
   }
   function pan(dx, dy) {
@@ -577,7 +633,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     drawLabels.length = overlayHits.length = 0;
     const floorIdx = venueFloorOrder.indexOf(level);
     if (level === 'OUT') {
-      const detail = easeOpacity((zoomRatio() - 0.9) / 0.4);
+      const detail = easeOpacity((zoomRatio() - 0.6) / 0.25);
       paintedLabel('Tokyo Bay', isoWorld([980, 250]), 0, '#cfe4ff', 11, undefined, detail);
       paintedLabel('Rinkai Line (underground)', isoWorld([300, 1062]), 0, '#e3ebff', 10, undefined, detail);
       for (const item of world.outsideLabels) {
@@ -644,7 +700,14 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const h = opts.height || 16;
       ink.font = '700 ' + (opts.size || 10) + 'px system-ui, sans-serif';
       const w = ink.measureText(text).width + 12;
-      const left = x - w / 2, top = y - h - (opts.offset ?? 5);
+      let left = x - w / 2, top = y - h - (opts.offset ?? 5);
+      if (opts.keep) {
+        // The ends of a route stay readable when they are just outside the free part of the map.
+        const bottom = height - clearOf.bottom;
+        if (x < -150 || x > width + 150 || y < -150 || y > height + 150) return null;
+        left = Math.max((top > bottom - 220 ? clearOf.left : 0) + 6, Math.min(width - clearOf.right - w - 6, left));
+        top = Math.max(clearOf.top + 6, Math.min(bottom - h - 6, top));
+      }
       const fits = !opts.hide && available(left, top, w, h, opts.forced);
       let opacity = opts.opacity ?? 1;
       if (opts.index !== undefined) {
@@ -667,7 +730,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       ink.textAlign = 'center';
       ink.textBaseline = 'middle';
       ink.fillStyle = opts.ink || '#fff';
-      ink.fillText(text, x, top + h / 2);
+      ink.fillText(text, left + w / 2, top + h / 2);
       ink.restore();
       return fits && opacity >= 0.4 ? [left, top, w, h] : null;
     }
@@ -690,6 +753,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       ink.setLineDash([]);
       ink.restore();
     }
+    // Hall names take their place before the gate badges, facilities and small labels do.
+    paintLabels(2);
     // Hall gate badges (E1-E3, E7, W1-W2, S1-S2)
     if ((level === '1F' && (!wing || scale < 3.5)) || level === '2F') {
       for (const w of firstFloor) {
@@ -723,22 +788,16 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       ink.restore();
       if (legs.length) {
         const first = legs[0], last = legs.at(-1);
-        if (first === route.legs[0]) chip(route.from, isoWorld(first.points[0], isoHeight[first.floor] + 0.9), '#fff', { ink: '#304758', forced: true, offset: -23 });
-        if (last === route.legs.at(-1)) chip(route.to, isoWorld(last.points.at(-1), isoHeight[last.floor] + 0.9), '#f3bf44', { ink: '#422d12', forced: true });
+        if (first === route.legs[0]) chip(route.from, isoWorld(first.points[0], isoHeight[first.floor] + 0.9), '#fff', { ink: '#304758', forced: true, keep: true, offset: -23 });
+        if (last === route.legs.at(-1)) chip(route.to, isoWorld(last.points.at(-1), isoHeight[last.floor] + 0.9), '#f3bf44', { ink: '#422d12', forced: true, keep: true });
       }
     }
-    paintLabels(2);
     if (level === 'OUT') {
       const tower = world.labels.find(label => label.priority === 2);
       const appearance = { ink: '#463d2c', height: 19, size: 11 };
       for (const offset of [14, 39, -30, 64]) {
         if (chip(tower.text, tower.point, '#f5eee0', { ...appearance, offset })) break;
       }
-      ink.font = '600 10px system-ui, sans-serif';
-      ink.textAlign = 'center';
-      ink.textBaseline = 'middle';
-      ink.fillStyle = '#c6d3f2';
-      ink.fillText('Surroundings © OpenStreetMap contributors', width / 2, 12);
     }
     const catSet = highlightCategory ? wayfindingCategories[highlightCategory] : null;
     const facilities = venueLevels[level].facilities.map((entry, index) => ({ entry, index }));
@@ -780,9 +839,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
           chip(cell.s, cell.point, '#f2c747', { forced: true, ink: '#263a41', offset: 10, opacity: reveal });
           continue;
         }
-        if (!matching.has(cell.s) || (!cell.favorite && !cell.visited)) continue;
+        if (!matching.has(cell.s) || (!cell.favorite && !cell.visited && !cell.tag)) continue;
         if (scale >= 2.2 || cell.favorite) {
-          chip(cell.visited ? '✓' : '★', cell.point, cell.visited ? '#328254' : '#875d13', { size: 10, height: 14, offset: 2, opacity: reveal });
+          // A custom tag's color fills the badge, as it colors the mark in Plan.
+          chip(cell.visited ? '✓' : cell.favorite ? '★' : '●', cell.point, cell.tag || (cell.visited ? '#328254' : '#875d13'), { size: 10, height: 14, offset: 2, opacity: reveal });
         }
       }
       if (scale >= 1.7 && scale < 7) {
@@ -794,7 +854,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         for (const cell of cells) {
           if (!matching.has(cell.s)) continue;
           const at = offsetForArt
-            ? isoWorld([cell.center[0] + (cell.w > cell.h ? cell.w * 0.48 : 0), cell.center[1] + (cell.w > cell.h ? 0 : cell.h * 0.48)], 0.55)
+            ? isoWorld([cell.center[0] + (cell.w > cell.h ? cell.w * 0.48 : 0), cell.center[1] + (cell.w > cell.h ? 0 : cell.h * 0.48)], tableTop + 0.06)
             : cell.point;
           paintedLabel(cell.s, at, 0, '#f4f7ff', 9, undefined, reveal);
         }
@@ -887,11 +947,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     function paintLabels(minimum, maximum = Infinity) {
       const visible = drawLabels.filter(label => label.priority >= minimum && label.priority < maximum);
       visible.sort((a, b) => b.priority - a.priority);
-      for (const { text, at, color, size, note, opacity } of visible) {
-        const [x, y] = screen(at);
+      for (const { text, at, color, size, note, opacity, priority } of visible) {
+        let [x, y] = screen(at);
         if (x < -120 || x > width + 120 || y < -40 || y > height + 40) continue;
         ink.font = '700 ' + size + 'px system-ui, sans-serif';
         const w = Math.max(ink.measureText(text).width, note ? 94 : 0) + 6;
+        // A hall's name stays whole while the hall itself is partly on screen.
+        if (priority >= 2 && x > -40 && x < width + 40) x = Math.max(w / 2 + 3, Math.min(width - w / 2 - 3, x));
         if (!available(x - w / 2, y - 11, w, note ? 28 : 15)) continue;
         ink.save();
         ink.globalAlpha = opacity;
@@ -919,12 +981,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     lastFrame = now;
     updateCamera();
     showScene(dt);
-    world.updateGrid(scale, isoHeight[level]);
+    world.updateGrid(scale);
     if (artwork.visible) {
       updateArtwork(now);
       for (const mesh of artwork.children) {
         const amount = reducedMotion.matches ? 1 : clampOpacity((now - mesh.userData.readyAt) / 220);
         meshOpacity(mesh, reveal * amount);
+        mesh.renderOrder = 200;
         if (amount < 1) schedule();
       }
     }
@@ -951,8 +1014,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const cell = cellBySpace.get(selected);
     highlight.visible = !!cell;
     if (cell) {
-      highlight.position.copy(isoWorld(cell.center, 0.37));
-      highlight.scale.set(cell.w + 0.26, 0.35 * gridPerMetre, cell.h + 0.26);
+      highlight.position.copy(isoWorld(cell.center, (tableTop + tableFoot) / 2 + 0.05));
+      highlight.scale.set(cell.w + 0.26, (tableTop - tableFoot + 0.1) * gridPerMetre, cell.h + 0.26);
     }
   }
   function alignWestFront(cell, x, y, w, h, key) {
@@ -964,6 +1027,50 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const squeeze = 350 / 450;
     return { ...cell, x: x + 640 + (cell.x - x - 540) * squeeze, w: cell.w * squeeze };
   }
+  // Booth cells along the hall walls (rows ア, あ, め and a) come in the wrong order in map_areas.json: they jump from one
+  // corner to the opposite one, while the catalog's own marks (row.px, what Plan shows) walk around the hall. For a row
+  // where the two disagree, build each slot around its mark: as long as the way to its neighbors allows, 30 at most.
+  function wallCells(rows, area) {
+    const slots = new Map(), wrong = new Set();
+    for (const { s: space, px } of rows) {
+      const [, letter, number, side] = /^(\D+)(\d+)(ab|a|b)$/.exec(space) || [];
+      const cell = area?.cells?.[space];
+      if (!letter || !cell || !px) continue;
+      const [x, y, w, h] = cell;
+      if (Math.abs(px[0] - x - w / 2) > w / 2 + 12 || Math.abs(px[1] - y - h / 2) > h / 2 + 12) wrong.add(letter);
+      const key = letter + number;
+      if (!slots.has(key)) slots.set(key, { letter, number: +number, booths: [], x0: x, y0: y, x1: x + w, y1: y + h });
+      const slot = slots.get(key);
+      slot.booths.push({ space, side, px });
+      slot.x0 = Math.min(slot.x0, x); slot.y0 = Math.min(slot.y0, y);
+      slot.x1 = Math.max(slot.x1, x + w); slot.y1 = Math.max(slot.y1, y + h);
+    }
+    const cells = new Map(), walls = [...slots.values()].filter(slot => wrong.has(slot.letter));
+    for (const slot of walls) {
+      slot.at = [0, 1].map(axis => slot.booths.reduce((sum, { px }) => sum + px[axis], 0) / slot.booths.length);
+      slot.axis = slot.x1 - slot.x0 >= slot.y1 - slot.y0 ? 0 : 1; // the direction of the wall
+      slot.deep = slot.axis ? slot.x1 - slot.x0 : slot.y1 - slot.y0;
+    }
+    for (const slot of walls) {
+      const { axis, at, deep } = slot;
+      const beside = walls.filter(other => other !== slot && other.axis === axis && Math.abs(other.at[1 - axis] - at[1 - axis]) < 12)
+        .map(other => ({ gap: other.at[axis] - at[axis], step: other.number - slot.number })).filter(({ gap }) => gap)
+        .sort((a, b) => Math.abs(a.gap) - Math.abs(b.gap));
+      const half = Math.min(15, Math.abs(beside[0]?.gap ?? 30) / 2);
+      const put = (from, length) => axis ? [at[0] - deep / 2, from, deep, length] : [from, at[1] - deep / 2, length, deep];
+      const start = at[axis] - half;
+      if (slot.booths.length !== 2) {
+        for (const { space } of slot.booths) cells.set(space, put(start, 2 * half));
+        continue;
+      }
+      // Two circles share the slot: "b" is on the side of its mark, or of the higher numbers when the marks are the same.
+      const b = slot.booths.find(({ side }) => side === 'b') || slot.booths[1], a = slot.booths.find(booth => booth !== b);
+      const onward = b.px[axis] - a.px[axis] || (beside[0] ? beside[0].gap * beside[0].step : 1);
+      cells.set(b.space, put(onward > 0 ? start + half : start, half));
+      cells.set(a.space, put(onward > 0 ? start : start + half, half));
+    }
+    return cells;
+  }
   function applyHall(id, geometry, area, rows) {
     const key = id.split('-')[1];
     const hallInfo = firstFloor.find(item => item.key === key);
@@ -972,7 +1079,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const [left, top, venueWidth, venueDepth] = hallInfo.rect;
     function place(px, py, zone) {
       if (key === 'e123') {
-        return [232.5 + ((px - x) / w) * 283.5, 346.5 + ((py - y - 10) / (h - 20)) * 108.0];
+        // The catalog's two wide aisles (plan x 490 and 1010) are where the halls meet. Pin them to the surveyed walls,
+        // or the East 1 / East 2 wall line runs through row ス.
+        const plan = [0, 490, 1010, 1480], venue = [232.5, 326.3, 422.5, 516];
+        const part = px - x < plan[1] ? 0 : px - x < plan[2] ? 1 : 2;
+        const along = (px - x - plan[part]) / (plan[part + 1] - plan[part]);
+        return [venue[part] + along * (venue[part + 1] - venue[part]), 346.5 + ((py - y - 10) / (h - 20)) * 108.0];
       }
       if (key === 's12') {
         return [796.0 + ((py - y) / h) * 65.0, 47.0 + (1 - (px - x) / w) * 148.5];
@@ -998,21 +1110,23 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const zone = key === 'w12' ? ((cell.y + cell.h / 2 - y) < 389.6 ? 'top' : 'bot') : null;
       const a = place(cell.x, cell.y, zone), b = place(cell.x + cell.w, cell.y + cell.h, zone);
       const center = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-      return { ...cell, center, point: isoWorld(center, 0.55), w: Math.max(0.4, Math.abs(b[0] - a[0])), h: Math.max(0.4, Math.abs(b[1] - a[1])) };
+      return { ...cell, center, point: isoWorld(center, tableTop + 0.06), w: Math.max(0.4, Math.abs(b[0] - a[0])), h: Math.max(0.4, Math.abs(b[1] - a[1])) };
     }
     if (houseTables) {
       booths.remove(houseTables);
       houseTables.geometry.dispose();
       houseTables.material.dispose();
     }
-    const builder = isoMeshBuilder();
+    const builder = isoMeshBuilder(), shadows = isoShadowBuilder(0.23);
     for (const element of svg.querySelectorAll('rect[fill="#cfe3f7"], rect[fill="#d9dee8"]')) {
       const [tx, ty, tw, th] = ['x', 'y', 'width', 'height'].map(name => +element.getAttribute(name));
       if (key === 'e7' && eastRowAStrips.has([tx, ty, tw, th].join(','))) continue;
       const { center: [cx, cy], w: cw, h: ch } = projectCell(alignWestFront({ x: tx, y: ty, w: tw, h: th }, x, y, w, h, key));
-      builder.prism(rectangle([cx - cw / 2, cy - ch / 2, cw, ch]), 0.19, 0.29, '#a0b7c9');
+      builder.prism(rectangle([cx - cw / 2, cy - ch / 2, cw, ch]), 0.19, tableTop - 0.1, '#a9bdd6', '#7f95b8');
+      shadows.cast(rectangle([cx - cw / 2, cy - ch / 2, cw, ch]), tableTop, 1.5);
     }
     houseTables = builder.mesh();
+    houseTables.add(shadows.mesh(0.42));
     booths.add(houseTables);
     aisles = [...svg.querySelectorAll('.isle-label')].map(element => ({
       text: element.textContent.trim(),
@@ -1023,9 +1137,31 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         aisles.push({ text: 'A', point: isoWorld(place(x + u * w, y + v * h), 0.38) });
       }
     }
+    // The catalog can list two circles for one slot with overlapping cells: "a01ab" with "a01b", or "a54a" and "a54b"
+    // both as the whole slot. Give each its half, on the side where Plan marks it, so both can be seen and picked.
+    const spaces = new Map(rows.map(row => [row.s, row.px]));
+    function slotCell(space, [cx, cy, cw, ch]) {
+      const [, slot, side] = /^(.*\d)(ab|a|b)$/.exec(space) || [];
+      if (!slot) return [cx, cy, cw, ch];
+      const other = side === 'b' ? [slot + 'a', slot + 'ab'].find(s => spaces.has(s)) : spaces.has(slot + 'b') && slot + 'b';
+      const twin = other && area?.cells?.[other];
+      if (!twin) return [cx, cy, cw, ch];
+      if (twin.join() === [cx, cy, cw, ch].join()) {
+        // On some walls "b" is the left one, so go by the marks and not by the letters.
+        const mark = spaces.get(space), twinMark = spaces.get(other);
+        const [dx, dy] = mark && twinMark ? [mark[0] - twinMark[0], mark[1] - twinMark[1]] : [side === 'b' ? 1 : -1, 0];
+        if (Math.abs(dy) > Math.abs(dx)) return [cx, dy > 0 ? cy + ch / 2 : cy, cw, ch / 2];
+        return [(dx || (side === 'b' ? 1 : -1)) > 0 ? cx + cw / 2 : cx, cy, cw / 2, ch];
+      }
+      if (side !== 'ab') return [cx, cy, cw, ch];
+      if (twin[0] > cx) return [cx, cy, twin[0] - cx, ch];
+      return twin[1] > cy ? [cx, cy, cw, twin[1] - cy] : [cx, cy, cw, ch];
+    }
+    // East 7's row A already has cells of its own (eastRowACell).
+    const onWalls = key === 'e7' ? new Map() : wallCells(rows, area);
     cells = rows.flatMap(row => {
       if (!row.px && !area?.cells?.[row.s]) return [];
-      const [cx, cy, cw, ch] = area?.cells?.[row.s] || [row.px[0] - 3, row.px[1] - 2, 6, 4];
+      const [cx, cy, cw, ch] = onWalls.has(row.s) ? onWalls.get(row.s) : area?.cells?.[row.s] ? slotCell(row.s, area.cells[row.s]) : [row.px[0] - 3, row.px[1] - 2, 6, 4];
       const base = { x: cx, y: cy, w: cw, h: ch, s: row.s, key: row.key, preview: row.all.cutPreview };
       return projectCell(alignWestFront(base, x, y, w, h, key));
     });
@@ -1035,7 +1171,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       boothMesh.dispose();
     }
     boothMesh = new T.InstancedMesh(cube, boothMaterial, cells.length);
-    cells.forEach((cell, i) => boothMesh.setMatrixAt(i, boothTransform(cell, 0.13, 0.37)));
+    cells.forEach((cell, i) => boothMesh.setMatrixAt(i, boothTransform(cell, tableTop - tableFoot, (tableTop + tableFoot) / 2)));
     boothMesh.instanceMatrix.needsUpdate = true;
     booths.add(boothMesh);
     hall = id;
@@ -1052,6 +1188,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const shown = matching.has(cell.s);
       cell.favorite = options.favorite(cell.key);
       cell.visited = options.visited(cell.key);
+      cell.tag = options.tag(cell.key);
       const paint = options.color(cell.s) || '#628ea7';
       tint.set(filtered && !shown ? '#aebcc6' : paint);
       boothMesh.setColorAt(i, tint);
@@ -1081,6 +1218,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       if (syncViewport()) {
         autoFit = false;
         scale = Math.max(scale, 7.2);
+        measureClear();
         target.copy(cell.point);
         moveTarget(0, -height * 0.11 / scale);
         updateCamera();
@@ -1162,7 +1300,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     function appendArt(cell, graphic, { texture: image, readyAt }, detail) {
       if (!byFile.has(graphic.file)) byFile.set(graphic.file, { image, readyAt: detail ? readyAt : -Infinity, vertices: [], texCoords: [] });
       const { vertices, texCoords } = byFile.get(graphic.file);
-      const y = (cell.s === selected ? 0.56 : 0.445) + (detail ? 0.015 : 0);
+      const y = tableTop + (cell.s === selected ? 0.13 : 0.02) + (detail ? 0.015 : 0);
       const [x, z] = cell.center;
       const ratio = (image.image.width / graphic.cols) / (image.image.height / graphic.rows);
       const left = (graphic.col + 0.025) / graphic.cols, rightUV = (graphic.col + 0.975) / graphic.cols;
@@ -1195,6 +1333,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       geometry.setAttribute('uv', new T.Float32BufferAttribute(texCoords, 2));
       const mesh = new T.Mesh(geometry, new T.MeshBasicMaterial({ map: image, side: T.DoubleSide }));
       mesh.userData.readyAt = readyAt;
+      mesh.userData.flat = true;
       artwork.add(mesh);
     }
     for (const [file, entry] of textureCache) {
@@ -1217,8 +1356,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         if (!legsByFloor.has(leg.floor)) legsByFloor.set(leg.floor, isoMeshBuilder());
         const batch = legsByFloor.get(leg.floor);
         for (const builder of leg.inside ? [batch] : [batch, outdoors]) {
-          builder.strip(leg.points, 4.1, at + 0.35, '#805210', 0.25);
-          builder.strip(leg.points, 2.9, at + 0.43, '#ffd24e', 0.14);
+          // Narrower indoors, where the aisles are only a few metres wide.
+          const slim = leg.inside && leg.floor === '1F';
+          builder.strip(leg.points, slim ? 1.7 : 4.1, at + 0.35, '#805210', 0.25);
+          builder.strip(leg.points, slim ? 1.1 : 2.9, at + 0.43, '#ffd24e', 0.14);
         }
       }
       routeOutside = outdoors.mesh();
@@ -1229,13 +1370,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         routeGroup.add(mesh);
       }
       setFloor('OUT');
-      fitRoute(route.legs);
     }
     schedule();
     return route;
   }
-  function fitRoute(legs) {
-    fit(legs.flatMap(leg => leg.points.map(point => isoWorld(point, isoHeight[leg.floor] + 0.6))), false);
+  // Call it after the directions are on screen, so the route is fitted beside them.
+  function fitRoute(legs = route?.legs) {
+    if (legs) fit(legs.flatMap(leg => leg.points.map(point => isoWorld(point, isoHeight[leg.floor] + 0.6))), false, 6);
   }
   function setFloor(next) {
     if (!Object.hasOwn(venueLevels, next) || next === level) return;
@@ -1303,11 +1444,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       autoFit = false;
       const [, x, y, , links] = entry;
       const elevation = level === 'OUT' && links?.length === 1 && links[0] === '2F' ? 7 : isoHeight[level];
+      // Show the details first: they cover part of the map, and the place must end up beside them.
+      onFacility(entry, index);
+      measureClear();
       const [, , home] = frameBounds(frameForLevel());
-      target.copy(isoWorld([x, y], elevation));
       scale = Math.max(home * 1.45, Math.min(scale, home * 3.0));
-    }
-    onFacility(entry || null, index);
+      lookAt(isoWorld([x, y], elevation));
+    } else onFacility(entry || null, index);
     schedule();
   }
   function focusConnection(model, panView, entry, choices = [model]) {
@@ -1330,12 +1473,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     facilityIndex = index >= 0 ? index : null;
     const links = [...new Set(choices.flatMap(choice => [...choice.stops.keys()]))].filter(floor => floor !== level)
       .sort((a, b) => isoHeight[a] - isoHeight[b]);
+    onFacility([model.kind, x, y, facility?.[3] || model.title, links.length ? links : undefined], facilityIndex);
     if (panView && syncViewport()) {
       autoFit = false;
-      target.copy(isoWorld([x, y], isoHeight[level] + (model.kind === 'elevator' ? 1.5 : 0.8)));
+      measureClear();
       scale = Math.max(scale, 3.0);
+      lookAt(isoWorld([x, y], isoHeight[level] + (model.kind === 'elevator' ? 1.5 : 0.8)));
     }
-    onFacility([model.kind, x, y, facility?.[3] || model.title, links.length ? links : undefined], facilityIndex);
     schedule();
   }
   function followFacilityFloor(next) {
@@ -1460,6 +1604,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   }
   canvas.addEventListener('pointerdown', event => {
     if (event.button !== 0) return;
+    canvas.classList.add('by-pointer');
     canvas.focus({ preventScroll: true });
     canvas.setPointerCapture(event.pointerId);
     const point = local(event);
@@ -1545,6 +1690,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     safariScale = null;
   });
   canvas.addEventListener('keydown', event => {
+    canvas.classList.remove('by-pointer');
     const arrows = { ArrowLeft: [55, 0], ArrowRight: [-55, 0], ArrowUp: [0, 55], ArrowDown: [0, -55] };
     if (arrows[event.key]) pan(...arrows[event.key]);
     else if (['+', '=', '-'].includes(event.key)) zoomBy(event.key === '-' ? 1 / 1.5 : 1.5);
@@ -1572,7 +1718,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   reducedMotion.addEventListener('change', schedule);
   schedule();
   return {
-    setData, setFloor, setRoute, focusFacility, focusHall, select, zoomBy,
+    // For tests: where each booth of the open hall is drawn, on the venue grid.
+    boothCenters: () => cells.map(({ s: space, center, w, h }) => ({ space, center, w, h })),
+    setData, setFloor, setRoute, fitRoute: () => fitRoute(), focusFacility, focusHall, select, zoomBy,
     followFacilityFloor,
     setHighlightCategory(cat) {
       highlightCategory = cat && wayfindingCategories[cat] ? cat : '';
@@ -1590,6 +1738,14 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       schedule();
     },
     zoomReset: resetView,
+    // On a phone the booth sheet comes up over the lower half: slide the map so the chosen booth stays above it.
+    keepSelectedAbove(y) {
+      const cell = cellBySpace.get(selected);
+      if (!cell || !syncViewport()) return;
+      updateCamera();
+      const hidden = screen(cell.point)[1] - (y - 40);
+      if (hidden > 0) pan(0, -hidden);
+    },
     focusFacilityOnFloor(floor, index) {
       setFloor(floor);
       focusFacility(index);
@@ -1606,6 +1762,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         }
       }
       fitRoute([leg]);
+      openDirectly = !!wing;
     },
     show: schedule,
   };

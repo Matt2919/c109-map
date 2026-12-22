@@ -44,6 +44,9 @@ const C109_INFO_MAP = 'https://comiket.co.jp/info-a/TAFO/C109TAFO/C109_Internati
 const C109_ENTRY_HELP = new Set(['queue', 'ticket', 'intl']);
 // Each facility entry is [type, x, y, location, optional connecting floors, optional short name for its map label].
 const venueLevels = {
+  // Keep 1F places clear of the booths: the halls' inside is drawn to the catalog's booth plan. In South 1-2 the lift, the
+  // escalator and the restroom stand in the concourse along the east wall (x > 865), where the surveyed escalators and side
+  // doors are, and the desks stand in the free strip between the booths and the walls. The West lift stands in the atrium.
   '1F': {
     name: 'Exhibition halls',
     rooms: [
@@ -73,14 +76,14 @@ const venueLevels = {
       ['stairs', 521, 468, 'East Galleria · Entrance end', ['2F']],
       ['wc', 729, 361, 'West Atrium · West 1 side'],
       ['wc', 773, 361, 'West Atrium · West 2 side'],
-      ['elevator', 716, 410, 'West Atrium entrance', ['2F', '4F']],
+      ['elevator', 731, 402, 'West Atrium entrance', ['2F', '4F']],
       ['escalator', 748, 387, 'West Atrium', ['2F', '4F']],
       ['locker', 775, 412, 'West Atrium entrance'],
       ['aid', 739, 414, 'West Atrium entrance · Tokyo Big Sight first aid point; on C109 days the first aid rooms are in East 1, Conference Tower 1F and South 1 2F'],
       ['accessible', 795, 193, 'South 1 entrance end'],
-      ['wc', 838, 78, 'South 2 · Parking end'],
-      ['elevator', 851, 113, 'South Halls · Parking end', ['2F', '4F', '5F']],
-      ['escalator', 837, 174, 'South Halls · South 1 end', ['2F']],
+      ['wc', 868.5, 68, 'South 2 · Parking end'],
+      ['elevator', 869, 111, 'South Halls · Parking end', ['2F', '4F', '5F']],
+      ['escalator', 866, 164, 'South Halls · South 1 end', ['2F']],
       ['food', 625, 480, 'North Concourse Restaurant Avenue'],
       ['entry', 763, 539, 'Conference Tower entrance', ['OUT'], 'Tower'],
       ['wc', 779, 525, 'Conference Tower · Reception Hall'],
@@ -93,8 +96,8 @@ const venueLevels = {
       ['hq', 158, 476, 'C109 information · East 7 by the Link Space · lost and found Days 1–2 8:00–16:00, Day 3 8:00–15:00', null, 'Info'],
       ['hq', 748, 350, 'C109 West Area HQ · West Atrium · information, lost and found Days 1–2 8:00–16:00, Day 3 8:00–15:00 · official shop (the Organizer\'s HQ is upstairs on 2F)', null, 'HQ'],
       ['intl', 758, 342, 'International Desk · West Atrium, between West 1 and 2 · Help in English, Chinese and Korean (position approximate)'],
-      ['hq', 843, 117, 'C109 information · South 2 Hall · lost and found Days 1–2 8:00–16:00, Day 3 8:00–15:00', null, 'Info'],
-      ['hq', 845, 194, 'C109 South Area HQ · South 1 Hall, entrance end', null, 'HQ'],
+      ['hq', 861.7, 117, 'C109 information · South 2 Hall · lost and found Days 1–2 8:00–16:00, Day 3 8:00–15:00', null, 'Info'],
+      ['hq', 847.5, 197.6, 'C109 South Area HQ · South 1 Hall, entrance end', null, 'HQ'],
       ['cosplay', 156, 430, 'C109 cosplay area · East 8, inside and outside the hall · Days 1–2 10:30–16:30, Day 3 10:30–16:00', null, 'Cosplay'],
       ['cosplay', 4, 648, 'C109 cosplay area · "antenna site" outside East 7 · Days 1–3 13:00–16:00 (position approximate)', null, 'Cosplay'],
       ['cosplay', 672, 556, 'C109 cosplay area · garden outside the Conference Tower 1F (its north side) · Days 1–2 10:30–16:30, Day 3 10:30–16:00 (position approximate)', null, 'Cosplay'],
@@ -143,7 +146,7 @@ const venueLevels = {
       ['info', 849, 199, 'South Concourse information'],
       ['accessible', 864, 185, 'South Concourse'],
       ['locker', 878, 212, 'South Concourse'],
-      ['elevator', 875, 168, 'South Halls · Parking end', ['1F', '4F', '5F']],
+      ['elevator', 869, 111, 'South Halls · Parking end', ['1F', '4F', '5F']],
       // C109
       ['hq', 752, 352, "C109 Organizer's HQ · West Atrium 2F (position approximate)", null, 'HQ'],
       ['intl', 524, 477, 'International Desk · East Galleria, near the connecting bridge by East 1 · Help in English, Chinese and Korean (position approximate)'],
@@ -180,14 +183,14 @@ const venueLevels = {
       venueRoom(792, 26, 88, 17, '', 'walk'),
     ],
     facilities: [
-      ['elevator', 686, 398, 'West Hall 3 entrance', ['1F', '2F']],
+      ['elevator', 731, 402, 'West Hall 3 entrance', ['1F', '2F']],
       ['locker', 710, 398, 'West Hall 3 entrance'],
       ['escalator', 740, 356, 'West rooftop entrance', ['2F']],
       ['wc', 834, 399, 'West Rooftop Exhibition Area'],
       ['elevator', 805, 222, 'West–South link', ['2F']],
       ['accessible', 861, 181, 'South Hall 3 concourse'],
       ['wc', 868, 143, 'South Halls concourse'],
-      ['elevator', 870, 111, 'South Hall 4 concourse', ['2F', '5F']],
+      ['elevator', 869, 111, 'South Hall 4 concourse', ['1F', '2F', '5F']],
       ['wc', 873, 65, 'South Hall 4 · Parking end'],
       ['escalator', 861, 96, 'South upper halls · Parking end', ['3F', '5F']],
       ['food', 868, 198, 'South Hall 3 food court'],
@@ -201,7 +204,7 @@ const venueLevels = {
     facilities: [
       ['parking', 809, 45, 'South Halls parking access · no parking for general visitors at C109 (come by public transport)'],
       ['accessible', 868, 69, 'South Halls parking access'],
-      ['elevator', 868, 107, 'South elevator connection', ['2F', '4F']],
+      ['elevator', 869, 111, 'South elevator connection', ['1F', '2F', '4F']],
     ],
   },
   '6F': {
@@ -315,7 +318,7 @@ const venueRoutes = {
         { floor: '2F', inside: true, step: 'Through the Main Gate and Entrance Hall, then the North Concourse to the East Galleria',
           points: [[756, 460], [740, 440], [700, 438], [664, 440], [630, 443], [600, 458], [575, 478], [548, 488], [522, 474]] },
         { floor: '1F', inside: true, via: 'Stairs down to 1F', step: 'Galleria 1F to East 1',
-          points: [[520, 470], [492, 476], [470, 470], [470, 445]] },
+          points: [[520, 470], [492, 476], [478.6, 470], [478.6, 453]] },
       ],
     },
     e7: {
@@ -375,9 +378,9 @@ const venueRoutes = {
       name: 'South 1–2',
       legs: [
         { floor: '2F', step: 'Across the Entrance Plaza under the tower, past the Event Plaza, then the South Connecting Passage',
-          points: [[756, 462], [796, 452], [812, 440], [835, 440], [855, 400], [866, 330], [868, 230], [845, 206], [830, 205]] },
-        { floor: '1F', inside: true, via: 'Escalator down to 1F', step: 'South 1–2',
-          points: [[837, 178], [820, 150]] },
+          points: [[756, 462], [796, 452], [812, 440], [835, 440], [855, 400], [866, 330], [868, 230], [868, 182], [865.8, 169]] },
+        { floor: '1F', inside: true, via: 'Escalator down to 1F', step: 'Through the side door into South 1; South 2 is to the right (approximate)',
+          points: [[865.7, 158], [868.5, 163], [868.5, 174.5], [861.5, 174.5]] },
       ],
     },
   },

@@ -10,21 +10,135 @@ const isoSegment = (a, b, width) => {
   return [[a[0] + dx, a[1] + dy], [b[0] + dx, b[1] + dy], [b[0] - dx, b[1] - dy], [a[0] - dx, a[1] - dy]];
 };
 
+// ---- The look of the 3D scene ----
+// All light is baked into vertex colors (no real lights), so the scene costs the same on a phone as flat color does.
+// The sun stands over the grid's +x / -y corner: faces turned to it are a little warm, faces turned away a little blue,
+// walls darken toward the ground, and each building lays a flat shadow on the street (isoShadowMaterial).
+const isoSun = { x: -0.62, y: 0.5 }; // where a shadow falls, in grid units per metre of height
+const isoBackdrop = { top: '#18256e', bottom: '#2f49bf' };
+const isoUniforms = {
+  isoTop: { value: null }, isoBottom: { value: null },
+  isoViewHeight: { value: 1 }, // drawing-buffer pixels, set by the renderer
+};
+const isoBackdropGLSL = `
+uniform vec3 isoTop; uniform vec3 isoBottom; uniform float isoViewHeight;
+vec3 isoBackdropAt() { return mix(isoBottom, isoTop, smoothstep(0.0, 1.0, gl_FragCoord.y / isoViewHeight)); }`;
+
+// 1 on the mapped land, falling to 0 at its edge.
+const isoLandGLSL = '(1.0 - smoothstep(0.74, 1.0, length((vIsoGrid - vec2(450.0, 560.0)) / vec2(980.0, 840.0))))';
+
+// Mixing a color into the backdrop looks like transparency, but the mesh stays solid. The streets use it, so there is
+// something for the shadows to fall on. "horizon" also melts the edge of the mapped area into the backdrop.
+function isoHazeMaterial(options, horizon = false) {
+  const material = new C109Three.MeshBasicMaterial(options);
+  material.userData.haze = { value: 1 };
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, isoUniforms, { isoHaze: material.userData.haze });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vIsoGrid;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvIsoGrid = position.xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec2 vIsoGrid; uniform float isoHaze;${isoBackdropGLSL}`)
+      .replace('#include <opaque_fragment>', `
+        float isoSolid = isoHaze${horizon ? ' * ' + isoLandGLSL : ''};
+        outgoingLight = mix(isoBackdropAt(), outgoingLight, isoSolid);
+        #include <opaque_fragment>`);
+  };
+  material.customProgramCacheKey = () => 'iso-haze-' + horizon;
+  return material;
+}
+// Overlapping shadows must not add up. The stencil lets each pixel darken once per frame.
+function isoShadowMaterial(strength) {
+  const T = C109Three;
+  const material = new T.MeshBasicMaterial({
+    color: '#0a1036', transparent: true, opacity: strength, depthWrite: false, side: T.DoubleSide, forceSinglePass: true,
+    stencilWrite: true, stencilRef: 1, 
+    stencilFunc: 517, stencilZPass: 7681, // NotEqual and Replace; the bundled Three.js does not export the names
+  });
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vIsoGrid;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvIsoGrid = position.xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vIsoGrid;')
+      .replace('#include <opaque_fragment>', `diffuseColor.a *= ${isoLandGLSL};\n#include <opaque_fragment>`);
+  };
+  return material;
+}
+function isoShadowBuilder(plane) {
+  const T = C109Three, vertices = [];
+  const y = plane * gridPerMetre;
+  return {
+    // The footprint, its copy moved away from the sun, and the area each edge sweeps between them.
+    cast(points, height, reach = 1) {
+      const dx = isoSun.x * height * reach, dy = isoSun.y * height * reach;
+      const push = (...corners) => { for (const [a, b] of corners) vertices.push(a, y, b); };
+      const moved = points.map(([a, b]) => [a + dx, b + dy]);
+      for (const [a, b, c] of T.ShapeUtils.triangulateShape(points.map(([a, b]) => new T.Vector2(a, b)), [])) {
+        push(points[a], points[b], points[c]);
+        push(moved[a], moved[b], moved[c]);
+      }
+      points.forEach((point, i) => {
+        const j = (i + 1) % points.length;
+        push(point, points[j], moved[j]);
+        push(point, moved[j], moved[i]);
+      });
+    },
+    mesh(strength) {
+      const geometry = new T.BufferGeometry();
+      geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3));
+      const mesh = new T.Mesh(geometry, isoShadowMaterial(strength));
+      mesh.userData.shadow = strength;
+      mesh.renderOrder = 1;
+      return mesh;
+    },
+  };
+}
+function isoBackdropMesh() {
+  const T = C109Three;
+  isoUniforms.isoTop.value = new T.Color(isoBackdrop.top);
+  isoUniforms.isoBottom.value = new T.Color(isoBackdrop.bottom);
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+  const material = new T.MeshBasicMaterial({ depthTest: false, depthWrite: false });
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, isoUniforms);
+    shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>',
+      'vec4 mvPosition = vec4(position, 1.0); gl_Position = vec4(position.xy, 1.0, 1.0);');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>${isoBackdropGLSL}`)
+      .replace('#include <opaque_fragment>', 'outgoingLight = isoBackdropAt();\n#include <opaque_fragment>');
+  };
+  const mesh = new T.Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -1000;
+  return mesh;
+}
+
 function isoMeshBuilder() {
   const T = C109Three;
   const vertices = [], colors = [];
   const color = new T.Color();
+  // "shade" is one number for the face, or one per corner.
   function triangle(a, b, c, paint, shade = 1) {
-    color.set(paint).multiplyScalar(shade);
-    for (const point of [a, b, c]) {
+    [a, b, c].forEach((point, i) => {
+      const light = Array.isArray(shade) ? shade[i] : shade;
+      const sunny = Math.max(0, Math.min(1, (light - 0.6) / 0.4));
+      color.set(paint);
       vertices.push(point.x, point.y, point.z);
-      colors.push(color.r, color.g, color.b);
-    }
+      colors.push(color.r * light * (0.88 + 0.16 * sunny), color.g * light * (0.95 + 0.06 * sunny), color.b * light * (1.1 - 0.14 * sunny));
+    });
   }
   function quad(a, b, c, d, paint, shade) {
-    triangle(a, b, c, paint, shade);
-    triangle(a, c, d, paint, shade);
+    const each = Array.isArray(shade) ? shade : null;
+    triangle(a, b, c, paint, each ? [each[0], each[1], each[2]] : shade);
+    triangle(a, c, d, paint, each ? [each[0], each[2], each[3]] : shade);
   }
+  // Walls (corners: base, base, top, top) are darker at the foot; taller walls more so.
+  const wallShade = (light, height) => {
+    const foot = light * (1 - Math.min(0.3, 0.05 + height * 0.02));
+    return [foot, foot, light, light];
+  };
   function prism(points, low, high, paint, wallPaint = paint, end = high, cap = true, holes = []) {
     const clean = pts => {
       const r = pts.filter((point, i) => !i || point[0] !== pts[i - 1][0] || point[1] !== pts[i - 1][1]);
@@ -55,11 +169,34 @@ function isoMeshBuilder() {
         const j = (i + 1) % r.length;
         const dx = r[j][0] - r[i][0], dy = r[j][1] - r[i][1];
         const light = sign * (0.55 * dx + 0.83 * dy) / (Math.hypot(dx, dy) || 1);
-        quad(rBase[i], rBase[j], rTop[j], rTop[i], wallPaint, 0.78 + light * 0.16);
+        quad(rBase[i], rBase[j], rTop[j], rTop[i], wallPaint, wallShade(0.78 + light * 0.2, high - low));
       }
     };
     emitWalls(ring, top, base, false);
     cleanHoles.forEach((h, idx) => emitWalls(h, holeTops[idx], holeBases[idx], true));
+  }
+  // A plain building with window bands. The bands are part of the wall, so nothing can flicker against it.
+  function building(points, low, high, roofPaint, wallPaint, windowPaint) {
+    prism(points, high, high, roofPaint);
+    const ring = points.filter((p, i) => !i || p[0] !== points[i - 1][0] || p[1] !== points[i - 1][1]);
+    if (ring.length > 1 && ring[0][0] === ring.at(-1)[0] && ring[0][1] === ring.at(-1)[1]) ring.pop();
+    const sign = T.ShapeUtils.isClockWise(ring.map(([x, y]) => new T.Vector2(x, y))) ? -1 : 1;
+    const storeys = Math.max(1, Math.round((high - low) / 7)), storey = (high - low) / storeys;
+    const levels = [];
+    for (let i = 0; i < storeys; i++) {
+      const foot = low + i * storey;
+      levels.push([foot, foot + storey * 0.42, wallPaint], [foot + storey * 0.42, foot + storey * 0.8, windowPaint], [foot + storey * 0.8, foot + storey, wallPaint]);
+    }
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      const dx = b[0] - a[0], dy = b[1] - a[1], length = Math.hypot(dx, dy);
+      if (!length) continue;
+      const light = 0.78 + sign * (0.55 * dx + 0.83 * dy) / length * 0.2;
+      const at = h => light * (0.72 + 0.28 * Math.min(1, (h - low) / 24));
+      for (const [from, to, paint] of levels) {
+        quad(isoWorld(a, from), isoWorld(b, from), isoWorld(b, to), isoWorld(a, to), paint, [at(from), at(from), at(to), at(to)]);
+      }
+    }
   }
   function strip(points, width, height, paint, thickness = 0.07) {
     for (let i = 1; i < points.length; i++) {
@@ -82,10 +219,10 @@ function isoMeshBuilder() {
     quad(p0, p1, p2, p3, topPaint, 1);
     if (low === high) return;
     const b0 = isoWorld([x0, y0], low), b1 = isoWorld([x1, y0], low), b2 = isoWorld([x1, y1], low), b3 = isoWorld([x0, y1], low);
-    quad(b0, b1, p1, p0, sidePaint, 0.87);
-    quad(b1, b2, p2, p1, sidePaint, 0.91);
-    quad(b2, b3, p3, p2, sidePaint, 0.69);
-    quad(b3, b0, p0, p3, sidePaint, 0.65);
+    quad(b0, b1, p1, p0, sidePaint, wallShade(0.87, high - low));
+    quad(b1, b2, p2, p1, sidePaint, wallShade(0.93, high - low));
+    quad(b2, b3, p3, p2, sidePaint, wallShade(0.66, high - low));
+    quad(b3, b0, p0, p3, sidePaint, wallShade(0.62, high - low));
   }
   function wallSegment(a, b, low, high, thickness, capPaint, wallPaint = capPaint) {
     const seg = isoSegment(a, b, thickness);
@@ -98,7 +235,7 @@ function isoMeshBuilder() {
       const j = (i + 1) % 4;
       const dx = seg[j][0] - seg[i][0], dy = seg[j][1] - seg[i][1], len = Math.hypot(dx, dy) || 1;
       const light = (0.55 * dx + 0.83 * dy) / len;
-      quad(base[i], base[j], top[j], top[i], wallPaint, 0.78 + light * 0.16);
+      quad(base[i], base[j], top[j], top[i], wallPaint, wallShade(0.78 + light * 0.2, high - low));
     }
   }
   function wallRing(points, low, high, thickness, capPaint, wallPaint = capPaint, gaps = []) {
@@ -188,19 +325,19 @@ function isoMeshBuilder() {
       }
     }
   }
-  function mesh() {
+  function mesh(material = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, forceSinglePass: true })) {
     const geometry = new T.BufferGeometry();
     geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3));
     geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
-    return new T.Mesh(geometry, new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }));
+    return new T.Mesh(geometry, material);
   }
-  return { prism, strip, tapered, box, wallSegment, wallRing, railing, archSpan, cylinder, mesh };
+  return { prism, building, strip, tapered, box, wallSegment, wallRing, railing, archSpan, cylinder, mesh };
 }
 
 function buildIsometricVenue() {
   const T = C109Three;
   const scene = new T.Scene();
-  scene.background = new T.Color('#3044ca');
+  scene.add(isoBackdropMesh());
   const outside = new T.Group();
   const shell = new T.Group();
   const groundContext = new T.Group();
@@ -218,13 +355,22 @@ function buildIsometricVenue() {
   const first = isoMeshBuilder(), exterior = isoMeshBuilder(), towerBase = isoMeshBuilder();
   const lowerHalls = isoMeshBuilder(), westSouthBase = isoMeshBuilder();
   const site = isoMeshBuilder(), terrain = isoMeshBuilder();
+  // Shadows lie just above the streets, one mesh per thing that casts them, so each fades with its building.
+  const shadowPlane = -0.06;
+  const nearShadow = isoShadowBuilder(shadowPlane), cityShadow = isoShadowBuilder(shadowPlane);
+  const treeShadow = isoShadowBuilder(shadowPlane), deckShadow = isoShadowBuilder(shadowPlane);
   let surfaceOrder = 0;
   const nextSurface = () => 0.015 + (surfaceOrder++) * 0.002;
 
   for (const polygon of floorConnections) first.prism(polygon, -0.18, 0.009, '#748ab7');
 
-  for (const poly of venueSite.water) terrain.prism(poly, -0.7, -0.7, '#1e54ab');
-  for (const item of venueSite.parks) terrain.prism(item, -0.53, -0.53, '#2f7a5a');
+  // The land is part of the streets, so every floor's view stands on ground instead of floating on the backdrop.
+  terrain.prism(rectangle([-560, -300, 2020, 1720]), -0.72, -0.72, '#2b3c92');
+  for (const poly of venueSite.water) {
+    terrain.prism(poly, -0.7, -0.7, '#2170c4');
+    terrain.strip([...poly, poly[0]], 2.6, -0.68, '#6fb4e8', 0.01);
+  }
+  for (const item of venueSite.parks) terrain.prism(item, -0.53, -0.53, '#35855f');
   for (const [layer, poly] of venueSite.plazas) {
     if (layer <= 0) terrain.prism(poly, -0.39, -0.39, '#3c5aa3');
   }
@@ -262,7 +408,9 @@ function buildIsometricVenue() {
     const near = isTFT || venueBoxes.some(([x, y, w, h]) =>
       Math.min(...xs) < x + w && Math.max(...xs) > x && Math.min(...ys) < y + h && Math.max(...ys) > y);
     const batch = near ? nearBuildings : cityBuildings;
-    batch.prism(poly, -0.25, height, isTFT ? '#9b8c7c' : '#6f799e', isTFT ? '#706458' : '#4b5578');
+    if (isTFT) batch.building(poly, -0.25, height, '#b39f8a', '#8d7a69', '#5f6684');
+    else batch.building(poly, -0.25, height, '#8d98bf', '#6a759f', '#495583');
+    (near ? nearShadow : cityShadow).cast(poly, height);
     if (isTFT) {
       const [cx, cy] = isoCenter(poly);
       batch.box(cx, cy, 18, 18, height, height + 2.2, '#8db9e2', '#647aa4');
@@ -272,17 +420,21 @@ function buildIsometricVenue() {
     if (!near) cityFootprints.prism(poly, -0.61, -0.61, '#6f799e');
   }
   for (const [x, y] of venueSite.trees) {
-    trees.prism(rectangle([x - 0.35, y - 0.35, 0.7, 0.7]), -0.35, 2.2, '#49675a');
-    trees.prism([[x - 1.9, y], [x, y - 1.9], [x + 1.9, y], [x, y + 1.9]], 1.65, 4.2, '#467e58');
+    const crown = size => [[x - size, y], [x, y - size], [x + size, y], [x, y + size]];
+    trees.prism(rectangle([x - 0.35, y - 0.35, 0.7, 0.7]), -0.35, 2.2, '#5d6b58');
+    trees.tapered(crown(2), 1.6, crown(1.5), 3.6, '#4f9a63');
+    trees.tapered(crown(1.5), 3.6, crown(0.2), 5.6, '#66b374');
+    treeShadow.cast(crown(1.7), 4.6);
   }
   for (const [layer, poly] of venueSite.plazas) {
-    if (layer > 0) site.prism(poly, (layerHeight[layer] || 7) - 1.15, (layerHeight[layer] || 7) - 0.21, '#e6d3a3', '#8a7550');
+    if (layer <= 0) continue;
+    site.prism(poly, (layerHeight[layer] || 7) - 1.15, (layerHeight[layer] || 7) - 0.21, '#e6d3a3', '#8a7550');
+    deckShadow.cast(poly, layerHeight[layer] || 7);
   }
-  site.prism(venueLevels.OUT.rooms[0].points, -0.72, -0.72, '#233f86');
   buildOutdoorLandmarks(site, exterior, outsideLabels);
   buildFloorFacilityProps('OUT', 0, exterior);
-  outside.add(site.mesh());
-  streetContext.add(terrain.mesh());
+  outside.add(site.mesh(), deckShadow.mesh(0.34));
+  streetContext.add(terrain.mesh(isoHazeMaterial({ vertexColors: true, side: T.DoubleSide }, true)));
   outsideFrame.push(...bounds.map(p => isoWorld(p, 0)));
 
   for (const [floor, polygon] of c109VenueStructure.slabs) {
@@ -417,6 +569,10 @@ function buildIsometricVenue() {
       });
     }
     const roofMesh = roof.mesh();
+    const hallShadow = isoShadowBuilder(shadowPlane);
+    for (const [, , , points] of ground) hallShadow.cast(points, heights[key]);
+    for (const [, , , points] of upper) hallShadow.cast(points, upperHeights[key]);
+    roofMesh.add(hallShadow.mesh(0.4));
     if (cap !== roof) {
       closedRoof = cap.mesh();
       shell.add(closedRoof);
@@ -514,6 +670,9 @@ function buildIsometricVenue() {
   }
 
   const buildings = { near: nearBuildings.mesh(), city: cityBuildings.mesh(), footprints: cityFootprints.mesh(), trees: trees.mesh() };
+  buildings.near.add(nearShadow.mesh(0.4));
+  buildings.city.add(cityShadow.mesh(0.34));
+  buildings.trees.add(treeShadow.mesh(0.3));
   const lowerHallsMesh = lowerHalls.mesh(), westSouthBaseMesh = westSouthBase.mesh();
   const towerBaseMesh = towerBase.mesh();
   const towerTiers = [...towerTierBuilders.values()].sort((a, b) => a.low - b.low).map(({ low, high, builder }) => {
@@ -530,7 +689,8 @@ function buildIsometricVenue() {
   scene.add(towerBaseMesh);
   const connections = buildIsometricConnections(scene);
   let grid, gridStep;
-  function updateGrid(zoom, elevation) {
+  // The grid is printed on the land. On an upper floor's own level it would run across the decks and halls below.
+  function updateGrid(zoom) {
     let step = 4;
     while (step < 28 / zoom) step *= 2;
     if (step !== gridStep) {
@@ -559,11 +719,11 @@ function buildIsometricVenue() {
       }
       const geometry = new T.BufferGeometry();
       geometry.setAttribute('position', new T.Float32BufferAttribute(positions.subarray(0, ptr), 3));
-      grid = new T.Mesh(geometry, new T.MeshBasicMaterial({ color: '#465bd0', side: T.DoubleSide }));
+      grid = new T.Mesh(geometry, isoHazeMaterial({ color: '#374ba8', side: T.DoubleSide }, true));
       gridStep = step;
+      grid.position.y = -0.71 * gridPerMetre;
       scene.add(grid);
     }
-    grid.position.y = (elevation - 0.84) * gridPerMetre;
   }
   return {
     scene, outside, streetContext, buildings, shell, exterior: exteriorMesh,

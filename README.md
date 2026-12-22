@@ -48,4 +48,6 @@ The **OUT** view shows the site from outside: the bay, roads, walkways and raise
 
 The hall footprints, Conference Tower, concourses, rooftop decks, stairs, canopies, and fixed interior features use Sokubai3D geometry from Textetc with permission. The exterior outlines align with three shared station positions. Each hall interior fits the C109 catalog's booth plan. Isometric uses the same 4F outlines indoors and outdoors. Heights are approximate and draw on the published [West](https://www.bigsight.jp/english/organizer/facilities/west.html) and [South](https://www.bigsight.jp/english/organizer/facilities/south.html) hall dimensions.
 
+[docs/ISOMETRIC.md](docs/ISOMETRIC.md) explains how the 3D view is built, what changed, and why.
+
 The map draws its 3D scene with Three.js r185, bundled locally under the [MIT license](vendor/three.LICENSE.txt).
