@@ -164,6 +164,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   const viewport = document.querySelector('#axon-labels');
   const ink = viewport.getContext('2d');
   const world = buildIsometricVenue();
+  const light = createIsoLight(renderer, world.scene);
   const { scene, floors, wingShells, wingFloors } = world;
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 700, 4700);
   // Match the original map's two screen axes, including its upright height scale.
@@ -210,7 +211,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   const hallOrder = firstFloor.filter(item => !item.closed).map(item => item.key);
   // Booth tables: how high their tops stand, and the light on each side of the block (the sun is on its +x / -z corner).
   const tableTop = 0.62, tableFoot = 0.2;
-  const boothMaterial = new T.MeshBasicMaterial({ vertexColors: true });
+  const boothMaterial = isoPaintMaterial({ side: 0 });
   const cube = new T.BoxGeometry(1, 1, 1);
   const cubeLight = [[0.88, 0.88, 0.86], [0.55, 0.58, 0.68], [1, 1, 1], [0.4, 0.4, 0.5], [0.6, 0.63, 0.74], [0.86, 0.86, 0.86]];
   cube.setAttribute('color', new T.Float32BufferAttribute(cubeLight.flatMap(face => Array(4).fill(face).flat()), 3));
@@ -883,10 +884,34 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       }
     }
   }
+  // What throws shadows: everything solid that shows, so not the see-through towers in front of the entrance. A roof that begins to fade stops at once, so the hall below it is lit,
+  // and a hall floor counts from the start.
+  const roofs = new Set([...world.wingShells.values(), world.closedRoof]), unlit = new Set([world.streetContext, world.deck2F, world.buildings.blockers, booths, artwork, routeGroup]);
+  function shadowCasters() {
+    const list = [];
+    const visit = object => {
+      if (!object.visible || unlit.has(object)) return;
+      const { userData, material, isMesh } = object;
+      if (isMesh && material.vertexColors && !userData.glass && !userData.hiddenPart && !userData.sign
+        && (roofs.has(object) ? material.opacity > 0.97 : material.opacity > (userData.hallFloor ? 0 : 0.4))) list.push(object);
+      object.children.forEach(visit);
+    };
+    visit(scene);
+    return list;
+  }
+  // The corners of the view, on the floor you look at and as high up as the buildings there go
+  function groundInView() {
+    const floor = isoHeight[level] * gridPerMetre, corners = [];
+    for (const x of [0, width]) for (const y of [0, height]) {
+      const from = new T.Vector3(2 * x / width - 1, 1 - 2 * y / height, 0).unproject(camera);
+      for (const high of [floor, floor + (level === 'OUT' ? 40 : 4)]) corners.push(from.clone().addScaledVector(angle, (high - from.y) / angle.y));
+    }
+    return corners;
+  }
   function render(now) {
     frame = 0;
     if (canvas.hidden || !syncViewport()) return;
-    const dt = lastFrame ? Math.min(32, now - lastFrame) : 16;
+    const dt = lastFrame ? Math.max(0, Math.min(32, now - lastFrame)) : 16;
     lastFrame = now;
     if (glide) {
       // The camera follows to the new floor while the old one fades.
@@ -906,6 +931,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         if (amount < 1) schedule();
       }
     }
+    if (light.update(shadowCasters(), groundInView(), isoSkyLayers[level === 'OUT' ? 'outside' : 'inside'].map(h => h + isoHeight[level]), throughWanted ? 0.7 : 1, dt, reducedMotion.matches)) schedule();
     renderer.render(scene, camera);
     drawOverlay(dt);
   }
@@ -1589,6 +1615,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       if (entry.texture) entry.texture.needsUpdate = true;
     }
     artStamp = '';
+    light.forget();
     schedule();
   });
   new ResizeObserver(schedule).observe(canvas);
