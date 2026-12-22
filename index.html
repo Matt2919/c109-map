@@ -137,7 +137,7 @@ span.acct{color:var(--mut)}
 @media(pointer:coarse){.mark{min-height:44px;width:min(44px,100%)}.row .mark{width:44px}.booth-open{min-height:40px}}
 #retry[hidden]{display:none}
 #axon,#axon-labels{position:absolute;inset:0;width:100%;height:100%}
-#axon{touch-action:none;cursor:grab;background:#3044ca}
+#axon{touch-action:none;cursor:grab;background:#243794}
 #axon-labels{pointer-events:none}
 #axon:active{cursor:grabbing}
 #map-style{position:absolute;left:12px;top:12px;z-index:6;display:flex;gap:2px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:3px;box-shadow:0 2px 10px #0002}
@@ -148,8 +148,14 @@ span.acct{color:var(--mut)}
 .iso-mode #map-style button{color:#dce6ff}
 .iso-mode #map-style button[aria-pressed=true]{background:#e7fa85;color:#1b2853}
 .iso-mode #boxbtn,.iso-mode #cuts{display:none}
-#table-cuts[hidden],#venue-tools[hidden],#venue-info[hidden],#venue-floor-menu[hidden]{display:none}
-#venue-floor-wrap{position:relative}
+#table-cuts[hidden],#see-through[hidden],#venue-tools[hidden],#venue-info[hidden],#venue-floor-menu[hidden]{display:none}
+#venue-floor-wrap{position:relative;display:flex;gap:4px}
+#venue-floor-btn{flex:1}
+.venue-step{flex:none;min-width:34px;font:700 12px system-ui;background:#25367e;color:#fff;border:1px solid #8499ed;border-radius:6px;padding:6px 8px;cursor:pointer}
+.venue-step:hover{background:#334782}
+.venue-step:disabled{opacity:.35;cursor:default}
+.venue-step:focus-visible{outline:2px solid #e7fa85;outline-offset:2px}
+@media(pointer:coarse){.venue-step{min-height:36px;min-width:40px}}
 #venue-floor-btn{font:600 12px system-ui;background:#25367e;color:#fff;border:1px solid #8499ed;border-radius:6px;padding:6px 10px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;white-space:nowrap}
 #venue-floor-btn:hover{background:#334782}
 #venue-floor-btn:focus-visible{outline:2px solid #e7fa85;outline-offset:2px}
@@ -201,6 +207,27 @@ body.detail-open #venue-tools{display:none}
 }
 #mapv:has(#boxbar[style*="flex"]) #map-style{top:52px}
 #map-style button:focus-visible,#axon:focus-visible{outline:3px solid #efad35;outline-offset:-3px}
+/* a tap also focuses the map (for the arrow keys), and browsers then draw the keyboard ring around all of it */
+#axon.by-pointer:focus-visible{outline:none}
+#osm-credit{position:absolute;right:0;bottom:0;z-index:4;padding:1px 6px;border-radius:5px 0 0 0;background:#192768c0;font:600 9px/1.2 system-ui;color:#d5e0fb;text-decoration:none}
+#osm-credit[hidden]{display:none}
+@media(max-width:380px){#map-style button{padding:9px 7px}} /* four buttons beside List */
+@media(max-width:430px){#hdr-main #sidebtn{display:none!important}} /* the map has its own List button; this one ran off the screen */
+/* a phone held sideways: one row that scrolls, or the controls cover the map */
+@media(max-height:500px) and (orientation:landscape){
+  body{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)} /* clear of the camera cutout */
+  #venue-tools{left:6px;right:60px;bottom:14px;max-width:none;display:flex;flex-wrap:wrap;gap:4px}
+  #venue-quick,#venue-controls{flex:1 1 0;min-width:0}
+  #venue-quick,#venue-controls{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:3px 4px;margin-bottom:0;align-items:center}
+  #venue-controls{overflow:visible;margin-bottom:0}
+  #venue-controls select,#venue-floor-btn{min-height:30px;padding:3px 6px;font-size:11px}
+  #venue-facility,#venue-route{width:auto;flex:1 1 90px;min-width:0}
+  #venue-floor-btn{max-width:130px;overflow:hidden}
+  .venue-step{min-height:30px;min-width:30px;padding:3px 5px}
+  #venue-info,#venue-steps{max-width:260px;max-height:34vh;overflow:auto;width:260px;margin:0 calc(100% - 260px) 0 0;padding:6px 9px}
+  #zoom{gap:4px;bottom:14px}
+  #zoom button{width:36px;height:36px}
+}
 @media(pointer:coarse){#map-style button{min-height:36px}}
 </style></head><body>
 <header id="hdr">
@@ -223,7 +250,7 @@ body.detail-open #venue-tools{display:none}
  <div id="mapv"><iframe id="map" title="Interactive hall map" src="map.html?v=16"></iframe>
   <canvas id="axon" hidden tabindex="0" aria-label="Isometric venue map. Select a hall to see its booths. Keys 1 to 4 open booth halls. Home fits the current floor. Use arrows to pan and plus or minus to zoom."></canvas>
   <canvas id="axon-labels" hidden aria-hidden="true"></canvas>
-  <div id="map-style" role="group" aria-label="Map view"><button data-view="plan" aria-pressed="true">Plan</button><button data-view="iso" aria-pressed="false">Isometric</button><button id="table-cuts" hidden aria-pressed="false" title="Show circle cuts on the tables">Cuts</button></div>
+  <div id="map-style" role="group" aria-label="Map view"><button data-view="plan" aria-pressed="true">Plan</button><button data-view="iso" aria-pressed="false">Isometric</button><button id="table-cuts" hidden aria-pressed="false" title="Show circle cuts on the tables">Cuts</button><button id="see-through" hidden aria-pressed="false" title="Fade the floors to see the stairs and lifts between them">See-through</button></div>
   <button id="sidetab" title="Show/hide circles sidebar">›</button>
   <div id="boxbar"></div>
   <div id="venue-tools" hidden>
@@ -253,13 +280,16 @@ body.detail-open #venue-tools{display:none}
    </div>
    <div id="venue-controls">
     <div id="venue-floor-wrap">
+     <button class="venue-step" type="button" data-step="-1" aria-label="One floor down" title="One floor down">▼</button>
      <button id="venue-floor-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="venue-floor-menu" title="Change floor"></button>
+     <button class="venue-step" type="button" data-step="1" aria-label="One floor up" title="One floor up">▲</button>
      <div id="venue-floor-menu" role="listbox" aria-label="Venue floor" hidden></div>
     </div>
     <select id="venue-facility" aria-label="Find a facility"></select>
     <select id="venue-route" aria-label="Walking route"></select>
    </div>
   </div>
+  <a id="osm-credit" hidden href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" title="Surroundings: OpenStreetMap contributors (ODbL). Roof shapes and trees traced from GSI Tiles, Geospatial Information Authority of Japan.">© OpenStreetMap contributors · GSI Japan</a>
   <div id="zoom"><button aria-label="Zoom in" onclick="activeCamera().zoomBy(1.5)">+</button><button aria-label="Zoom out" onclick="activeCamera().zoomBy(1/1.5)">−</button><button onclick="activeCamera().zoomReset()" title="Fit">⤢</button></div>
   <div id="detail"></div></div>
  <div id="sideback"></div>
@@ -267,14 +297,16 @@ body.detail-open #venue-tools{display:none}
  <div id="circles"></div>
 </div>
 <script src="data/venue_geometry.js?v=1"></script>
-<script src="venue.js?v=16"></script>
+<script src="venue.js?v=18"></script>
 <script src="site.js?v=5"></script>
 <script src="data/venue_structure.js?v=2"></script>
 <script src="vendor/three-r185.min.js"></script>
-<script src="isometric-scene.js?v=5"></script>
-<script src="isometric-interior.js?v=1"></script>
-<script src="isometric-connections.js?v=2"></script>
-<script src="isometric.js?v=59"></script>
+<script src="isometric-scene.js?v=7"></script>
+<script src="isometric-interior.js?v=2"></script>
+<script src="data/outdoor_trees.js?v=1"></script>
+<script src="isometric-city.js?v=1"></script>
+<script src="isometric-connections.js?v=3"></script>
+<script src="isometric.js?v=61"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {
@@ -298,7 +330,9 @@ const FAV_TAG = '__fav__';
 const clampGW = (w) => Math.min(280, Math.max(72, Math.round(w)));
 const portraitMQ = window.matchMedia('(max-width: 700px) and (orientation: portrait)');
 const isMobilePortrait = () => portraitMQ.matches;
-const st = { tags: new Set(), tagsAll: false, cuts: loadLS(LS.cuts, true), listGrid: loadLS(LS.listGrid, false), tabGrid: loadLS(LS.tabGrid, true), gw: clampGW(loadLS(LS.gw, 132)), day: 1, lid: '', genre: '', sub: '', sub2: '', sub3: '', q: '', queryKey: '', en: loadLS(LS.en, true), tab: 'map', picked: '', boxMode: false, boxSel: [], sidebar: isMobilePortrait() ? false : loadLS(LS.sidebar, true), filtersOpen: false };
+// a phone held sideways starts with the list closed, or it takes half of the small map
+const roomForSidebar = () => !window.matchMedia('(max-height: 500px)').matches;
+const st = { tags: new Set(), tagsAll: false, cuts: loadLS(LS.cuts, true), listGrid: loadLS(LS.listGrid, false), tabGrid: loadLS(LS.tabGrid, true), gw: clampGW(loadLS(LS.gw, 132)), day: 1, lid: '', genre: '', sub: '', sub2: '', sub3: '', q: '', queryKey: '', en: loadLS(LS.en, true), tab: 'map', picked: '', boxMode: false, boxSel: [], sidebar: isMobilePortrait() ? false : loadLS(LS.sidebar, roomForSidebar()), filtersOpen: false };
 let lastMapRows = [];
 let isoMap = null, isoHall = '', venueFloor = '1F';
 let mapView = loadLS(LS.view, loadLS('c109_isometric_v1', false) === true ? 'iso' : 'plan');
@@ -329,6 +363,9 @@ function setFloorMenuOpen(open) {
   floorBtn.setAttribute('aria-expanded', String(open));
 }
 floorBtn.onclick = () => setFloorMenuOpen(floorMenu.hidden);
+// One floor up or down, over the same spot. From outside, up leads to 2F and down to 1F.
+const nextFloor = (step) => venueFloor === 'OUT' ? (step > 0 ? '2F' : '1F') : venueFloorOrder[venueFloorOrder.indexOf(venueFloor) + step];
+for (const button of floorWrap.querySelectorAll('.venue-step')) button.onclick = () => isoMap.setFloor(nextFloor(Number(button.dataset.step)));
 floorMenu.onclick = (e) => {
   const button = e.target.closest('button[data-floor]');
   if (!button) return;
@@ -422,6 +459,12 @@ function syncVenueControls() {
   for (const button of floorMenu.children) button.setAttribute('aria-selected', String(button.dataset.floor === venueFloor));
   floorBtn.textContent = hallTitle(venueFloor) + ' ▾';
   floorBtn.setAttribute('aria-label', 'Floor: ' + hallTitle(venueFloor));
+  for (const button of floorWrap.querySelectorAll('.venue-step')) {
+    const step = Number(button.dataset.step), next = nextFloor(step);
+    button.disabled = !next;
+    button.title = next ? `${step > 0 ? 'Up' : 'Down'} to ${hallTitle(next)}` : '';
+    button.setAttribute('aria-label', button.title || (step > 0 ? 'No floor above' : 'No floor below'));
+  }
   syncHallPicker();
   const fit = $('#zoom button:last-child');
   fit.textContent = '⤢';
@@ -473,7 +516,7 @@ fillFacilities();
 // Walking routes: from either station to a hall block, drawn on the map and listed step by step.
 const routeSelect = $('#venue-route');
 const directions = $('#venue-directions');
-const compactVenue = matchMedia('(max-width:560px)');
+const compactVenue = matchMedia('(max-width:560px),(max-height:500px)');
 routeSelect.append(new Option('Walking routes…', ''));
 const entryRoutes = document.createElement('optgroup');
 entryRoutes.label = 'C109 entry routes';
@@ -510,23 +553,35 @@ routeSelect.onchange = () => {
   const [fromKey, toKey] = routeSelect.value.split(':');
   isoMap.focusFacility(null);
   showRoute(isoMap.setRoute(fromKey, toKey));
+  isoMap.fitRoute();
 };
 $('#venue-steps-close').onclick = () => { showRoute(isoMap.setRoute(null)); routeSelect.focus(); };
 $('#venue-steps-list').onclick = (e) => {
   const button = e.target.closest('button[data-step]');
   if (!button) return;
-  isoMap.focusRouteStep(Number(button.dataset.step));
   if (compactVenue.matches) {
     directions.open = false;
     directions.querySelector('summary').focus();
   }
+  isoMap.focusRouteStep(Number(button.dataset.step));
 };
+// What the controls cover of the 3D map, in pixels from each edge, so it can frame things in the part that is free.
+function coveredMap() {
+  const box = $('#mapv').getBoundingClientRect();
+  const rect = (id) => { const r = $(id).getBoundingClientRect(); return r.width ? r : null; };
+  const controls = rect('#venue-quick'), panel = rect('#venue-info') || rect('#venue-steps');
+  const out = { left: 0, top: rect('#map-style').bottom - box.top, right: 52, bottom: controls ? box.bottom - controls.top : 0 };
+  // A panel stands beside the free part on a wide map and below it on a narrow one.
+  if (panel && box.right - panel.right > 380) out.left = panel.right - box.left;
+  else if (panel) out.bottom = box.bottom - panel.top;
+  return out;
+}
 function applyView() {
   if (useIso() && !isoMap) {
     try {
       isoMap = createIsometricMap($('#axon'), (s, hall) => {
         if (hall === st.lid) pick(s);
-      }, key => changeHall('d' + st.day + '-' + key), setVenueFloor, showFacility, setIsometricHall);
+      }, key => changeHall('d' + st.day + '-' + key), setVenueFloor, showFacility, setIsometricHall, coveredMap, on => $('#see-through').setAttribute('aria-pressed', on));
     } catch (error) {
       mapView = 'plan';
       console.warn('The 3D map could not start. Showing Plan.', error);
@@ -539,8 +594,9 @@ function applyView() {
   const iso = useIso();
   document.body.classList.toggle('iso-mode', iso);
   $('#axon').hidden = $('#axon-labels').hidden = !iso;
+  $('#osm-credit').hidden = !iso;
   map.inert = iso;
-  $('#table-cuts').hidden = !iso;
+  $('#table-cuts').hidden = $('#see-through').hidden = !iso;
   $('#table-cuts').setAttribute('aria-pressed', tableCuts);
   for (const button of $('#map-style').querySelectorAll('[data-view]')) button.setAttribute('aria-pressed', button.dataset.view === mapView);
   if (iso) isoMap.show();
@@ -560,6 +616,7 @@ $('#map-style').onclick = e => {
   drawMap(false);
   if (st.picked) pick(st.picked, true);
 };
+$('#see-through').onclick = (e) => isoMap.seeThrough(e.target.getAttribute('aria-pressed') !== 'true');
 $('#table-cuts').onclick = () => {
   tableCuts = !tableCuts;
   saveLS('c109_table_cuts_v1', tableCuts);
@@ -1213,7 +1270,7 @@ function drawMap(updateList = true) {
   const rows = hallAll.filter(match);
   if (useIso()) {
     isoMap.setData(lid, p, D.areas[lid], hallAll, rows, {
-      filtered: !!(st.genre || st.q || st.tags.size), selected: st.picked, favorite: isFav, visited: isVisited,
+      filtered: !!(st.genre || st.q || st.tags.size), selected: st.picked, favorite: isFav, visited: isVisited, tag: tagColor,
       color: space => genreColor(lid, space),
       genre: space => atBooth(lid, space)?.g,
       english: st.en,
@@ -1540,6 +1597,10 @@ function pick(s, focus = false) {
   const putRight = posInfo && posInfo.side ? (posInfo.side === 'right') : !!(posInfo && posInfo.w > 0 && posInfo.sx < posInfo.w * 0.5);
   $('#detail').classList.toggle('right', putRight);
   showDetail(s);
+  if (s && useIso()) {
+    const sheet = $('#detail').getBoundingClientRect(), box = $('#mapv').getBoundingClientRect();
+    if (sheet.width > box.width * 0.7) isoMap.keepSelectedAbove(sheet.top - box.top);
+  }
   document.querySelectorAll('#list [data-s]').forEach((r) => r.classList.toggle('sel', r.dataset.s === s));
 }
 
@@ -2115,7 +2176,7 @@ $('#sidebtn').onclick = $('#sidetab').onclick = () => { st.sidebar = !st.sidebar
 $('#sideback').onclick = () => { st.sidebar = false; applySidebar(false); };
 $('#fltbtn').onclick = () => { st.filtersOpen = !st.filtersOpen; $('#hdr').classList.toggle('f-open', st.filtersOpen); updateFilterBadge(); };
 portraitMQ.addEventListener('change', () => {
-  st.sidebar = isMobilePortrait() ? false : loadLS(LS.sidebar, true);
+  st.sidebar = isMobilePortrait() ? false : loadLS(LS.sidebar, roomForSidebar());
   applySidebar(false);
 });
 applySidebar(false); updateFilterBadge();

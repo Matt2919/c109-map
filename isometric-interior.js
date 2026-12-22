@@ -11,148 +11,6 @@ function isoDoorFrame(builder, center, dirX, dirY, width, low, high, jambPaint =
   builder.wallSegment(a, b, low, low + 0.08, 1.35, lintelPaint, lintelPaint);
 }
 
-function buildOutdoorLandmarks(site, exterior, outsideLabels) {
-  // 1. East Galleria vaulted glass atrium roof + transverse steel arch ribs (aligned between E1-3 and E4-6)
-  const galleriaSpine = [[192, 482.5], [518, 482.5]];
-  exterior.strip(galleriaSpine, 40, 15.2, '#7ba9d6', 0.45);
-  exterior.strip(galleriaSpine, 20, 16.4, '#9ec7ea', 0.35);
-  exterior.strip(galleriaSpine, 44, 10.8, '#bfd3ea', 0.35);
-  for (let x = 204; x <= 512; x += 28) {
-    exterior.archSpan([x, 461], [x, 504], 11.0, 5.6, 0.85, 0.55, '#dce8f5', 6);
-    exterior.box(x, 461, 0.7, 0.7, 0, 11.2, '#b9cce4', '#7a92ba');
-    exterior.box(x, 504, 0.7, 0.7, 0, 11.2, '#b9cce4', '#7a92ba');
-  }
-
-  // 2. East 7–8 Link Space enclosed atrium + connector to East Galleria
-  exterior.prism([[94, 495], [162, 495], [171, 468], [110, 468]], 9.2, 12.2, '#b8cde6', '#7290be');
-  exterior.strip([[112, 481.5], [164, 481.5]], 12, 12.5, '#8db8e2', 0.28);
-  exterior.prism([[160, 462], [192, 462], [192, 506], [160, 506]], 10.2, 13.4, '#b8cde6', '#7290be');
-  exterior.strip([[162, 484], [190, 484]], 12, 13.7, '#8db8e2', 0.28);
-
-  // 3. North Concourse enclosed skybridge following 2F slabs[12] & [13] + support columns
-  const northBridge = [[498, 494], [580, 548], [648, 504]];
-  exterior.strip(northBridge, 24, 13.8, '#b5cae4', 2.8);
-  exterior.strip(northBridge, 12, 14.3, '#8fb9e3', 0.38);
-  for (const [x, y] of [[530, 514], [580, 546], [620, 520]]) {
-    exterior.cylinder(x - 6, y - 9, 0.75, 0, 11.2, '#9fb5d6', '#7087b0');
-    exterior.cylinder(x + 6, y + 9, 0.75, 0, 11.2, '#9fb5d6', '#7087b0');
-  }
-
-  // 4. South Connecting Passage elevated skywalk following 2F slabs[7] & [9] + piers
-  const southSkywalk = [[874, 476], [874, 200]];
-  exterior.strip(southSkywalk, 9.2, 12.8, '#b6cbe5', 2.6);
-  exterior.strip(southSkywalk, 5.2, 13.2, '#8eb8e1', 0.35);
-  for (let y = 450; y >= 220; y -= 55) {
-    exterior.cylinder(874, y, 0.85, 0, 10.2, '#9eb4d4', '#6d83ac');
-  }
-
-  // 5. West Atrium glazed skylight over central atrium well (between W3 and Rooftop)
-  exterior.box(762, 350, 70, 74, 17.2, 19.6, '#87b4e0', '#5a77a8');
-  for (let y = 320; y <= 380; y += 15) {
-    exterior.archSpan([727, y], [797, y], 19.6, 2.0, 0.9, 0.45, '#dce8f5', 6);
-  }
-
-  // 6. Yagura Bridge twin iconic white arch trusses + abutments over main road
-  for (const x of [756, 782]) {
-    exterior.archSpan([x, 650], [x, 724], 7.1, 11.8, 1.35, 1.05, '#edf3fa', 10);
-    for (let y = 662; y <= 712; y += 12) {
-      const t = (y - 650) / 74;
-      const archH = 7.1 + 4 * 11.8 * t * (1 - t);
-      exterior.box(x, y, 0.42, 0.42, 7.1, archH, '#dce6f4', '#b4c3d8');
-    }
-  }
-  for (const [x, y] of [[755, 651], [783, 651], [755, 723], [783, 723]]) {
-    exterior.box(x, y, 2.2, 2.2, -0.2, 7.0, '#9eb2d0', '#6d82a8');
-  }
-
-  // 7. Elevated Yurikamome viaduct & raised road support piers + 2F deck columns
-  const layerHeight = { 1: 7, 2: 10, 3: 13, 4: 15 };
-  for (const [kind, layer, points] of venueSite.rails) {
-    if (kind !== 'y' || layer <= 0) continue;
-    const top = (layerHeight[layer] || 12) - 0.6;
-    for (let i = 1; i < points.length; i++) {
-      const a = points[i - 1], b = points[i];
-      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      const steps = Math.max(1, Math.floor(len / 46));
-      for (let k = 0; k < steps; k++) {
-        const t = (k + 0.5) / steps;
-        site.cylinder(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, 1.25, -0.3, top, '#99a8c2', '#647699');
-      }
-    }
-  }
-  for (const [, layer, points] of venueSite.roads) {
-    if (layer <= 0) continue;
-    const top = (layerHeight[layer] || 7) - 1.1;
-    for (let i = 1; i < points.length; i += 2) {
-      const a = points[i - 1], b = points[i];
-      site.cylinder((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 1.05, -0.3, top, '#8998b5', '#58688c');
-    }
-  }
-  for (const [floor, poly] of c109VenueStructure.slabs) {
-    if (floor !== 2 || poly.length < 4) continue;
-    for (let i = 0; i < poly.length; i += Math.max(2, Math.floor(poly.length / 4))) {
-      const [px, py] = poly[i];
-      exterior.box(px, py, 0.9, 0.9, -0.2, isoHeight['2F'] - 1.05, '#95a8c8', '#62769e');
-    }
-  }
-
-  // 8. Stations & Water Bus Terminal
-  // Yurikamome Tokyo Big Sight Station [958, 663]
-  site.box(958, 663, 44, 15, 9.6, 15.6, '#d9e7f5', '#6e86b2');
-  site.box(958, 663, 46, 17, 15.6, 16.6, '#90bce4', '#5c78a6');
-  site.strip([[936, 663], [903, 660]], 7, 10.0, '#d8c89e', 0.9);
-  // Yurikamome Ariake Station [519, 987]
-  site.box(519, 987, 38, 14, 9.6, 15.2, '#d9e7f5', '#6e86b2');
-  site.box(519, 987, 40, 16, 15.2, 16.2, '#90bce4', '#5c78a6');
-  // Rinkai Line Kokusai-tenjijo Station [699, 1048]
-  site.box(682, 1054, 62, 26, -0.2, 7.2, '#dce7f4', '#6d84b0');
-  site.box(682, 1054, 54, 18, 7.2, 8.6, '#8fb9e3', '#5f7ba8');
-  // Ariake Passenger Terminal (Water Bus Pier) [917, 516]
-  site.prism([[900, 495], [936, 495], [946, 534], [894, 534]], -0.6, 0.6, '#8fa6c8', '#566d96');
-  site.box(917, 514, 24, 14, 0.6, 4.8, '#dfe9f5', '#6d88b4');
-  site.strip([[917, 534], [917, 560]], 6, 0.45, '#b8a47c', 0.45);
-
-  // 9. Giant "Saw, Sawing" sculpture at [807, 621]
-  site.box(807, 621, 5.2, 5.2, 6.8, 7.6, '#cbd8ea', '#8296b8');
-  site.wallSegment([806, 620], [812, 628], 7.4, 16.5, 1.3, '#d7e2ef', '#a9bacf');
-  site.wallSegment([811, 626], [816, 632], 14.2, 19.2, 2.2, '#d9463e', '#a9342e');
-
-  // 10. East Parking Lot & C109 East-area Reception canopies [-130, 750]
-  site.prism(isoRect([-205, 675, 160, 145]), -0.26, -0.18, '#384574', '#2a355c');
-  for (let y = 700; y <= 795; y += 22) {
-    site.strip([[-190, y], [-65, y]], 0.45, -0.15, '#7c92be', 0.04);
-  }
-  for (const [tx, ty] of [[-132, 742], [-116, 756], [-146, 758]]) {
-    site.box(tx, ty, 12, 8, 0, 3.2, '#eef5fc', '#c96b27');
-  }
-
-  // 11. Seawall / quay promenade edge along Tokyo Bay shoreline
-  const quay = [[840, 26], [858, 200], [888, 435], [898, 535], [945, 575], [1120, 620]];
-  site.strip(quay, 2.4, 0.12, '#92a8cc', 0.85);
-
-  // 12. Outdoor landmark labels
-  const named = [
-    [769, 688, 19.5, 'Yagura Bridge', 1],
-    [1086, 808, 34, 'TFT Building', 1, 'Changing / Cloak'],
-    [-125, 748, 4.5, 'East Parking', 1, 'C109 East reception'],
-    [958, 663, 17.5, 'Tokyo Big Sight Sta.', 1],
-    [682, 1054, 9.5, 'Kokusai-tenjijo Sta.', 1],
-    [519, 987, 17, 'Ariake Sta.', 1],
-    [917, 514, 6, 'Water Bus Pier', 1],
-    [680, 780, 1, 'Promenade Park', 1],
-    [770, 900, 1, 'East Promenade', 0],
-    [807, 621, 20, '"Saw, Sawing"', 0],
-    [965, 896, 36, 'Ariake Frontier', 0],
-    [832, 905, 32, 'Ariake Park Bldg', 0],
-    [522, 868, 38, 'Ariake Central Tower', 0],
-    [418, 932, 34, 'TOC Ariake', 0],
-    [940, 1020, 34, 'Sotetsu Grand Fresa', 0],
-  ];
-  for (const [x, y, h, text, priority, note] of named) {
-    outsideLabels.push({ point: isoWorld([x, y], h), text, priority, note });
-  }
-}
-
 function buildGroundHallInterior(wing, groundPolys, interior) {
   const { key } = wing;
   const wallCap = wing.closed ? '#99acc8' : '#cadbf0';
@@ -254,14 +112,18 @@ function buildFloorInterior(level, elevation, builder) {
 
   if (level === '1F') {
     // Conference Tower 1F walls & 101-104 room dividers
-    builder.wallRing(isoRect([688, 465, 157, 78]), elevation, elevation + 2.7, 0.75, wallTop, wallSide, [{ pt: [763, 543], halfWidth: 6 }]);
-    builder.wallRing(isoRect([696, 475, 72, 44]), elevation, elevation + 2.3, 0.5, '#b6c9e5', '#647cad', [{ pt: [732, 519], halfWidth: 4.5 }]);
-    builder.wallRing(isoRect([788, 477, 47, 42]), elevation, elevation + 2.3, 0.5, '#b6c9e5', '#647cad', [{ pt: [788, 498], halfWidth: 4 }]);
-    builder.wallSegment([811, 477], [811, 519], elevation, elevation + 2.1, 0.4, '#b6c9e5', '#647cad');
-    builder.wallSegment([788, 498], [835, 498], elevation, elevation + 2.1, 0.4, '#b6c9e5', '#647cad');
-    for (const [tx, ty] of [[799, 487], [823, 487], [799, 509], [823, 509]]) {
-      builder.box(tx, ty, 7.5, 4.5, elevation + 0.05, elevation + 0.85, '#c4a678', '#8c724c');
+    // Reception Hall south of the corridor, rooms 101-104 north of it, and the entrance hall between the tower's legs
+    builder.wallRing([[660, 444], [760, 444], [760, 515], [718, 515], [718, 549], [660, 549]], elevation, elevation + 2.7, 0.75, wallTop, wallSide, [{ pt: [751, 515], halfWidth: 5 }]);
+    builder.wallRing(isoRect([669, 507, 46, 40]), elevation, elevation + 2.3, 0.5, '#b6c9e5', '#647cad', [{ pt: [690, 507], halfWidth: 5 }]);
+    builder.wallRing(isoRect([662, 458, 71, 28]), elevation, elevation + 2.3, 0.5, '#b6c9e5', '#647cad', [{ pt: [673, 486], halfWidth: 2.5 }, { pt: [696, 486], halfWidth: 2.5 }, { pt: [721, 486], halfWidth: 2.5 }]);
+    for (const x of [684, 707, 721]) builder.wallSegment([x, 458], [x, 486], elevation, elevation + 2.1, 0.4, '#b6c9e5', '#647cad');
+    for (const tx of [673, 696, 714, 727]) builder.box(tx, 471, 6, 4.5, elevation + 0.05, elevation + 0.85, '#c4a678', '#8c724c');
+    for (let y = 517; y <= 541; y += 8) {
+      for (const tx of [677, 691, 705]) builder.box(tx, y, 9, 2, elevation + 0.05, elevation + 0.8, '#d9cbb3', '#968468');
     }
+    // South lobby at the foot of the escalators, open to South 1 and the street
+    builder.wallRing(isoRect([846, 200, 44, 34]), elevation, elevation + 2.4, 0.5, wallTop, wallSide, [{ pt: [856.6, 200], halfWidth: 7 }, { pt: [866, 234], halfWidth: 10 }]);
+    builder.wallRing(isoRect([794, 10, 72, 26]), elevation, elevation + 1.25, 0.55, '#a8bad6', '#566a94', [{ pt: [830, 10], halfWidth: 9 }]);
     // Restaurant Avenue alcoves & tables
     builder.wallRing(isoRect([599, 469, 58, 28]), elevation, elevation + 2.1, 0.45, wallTop, wallSide, [{ pt: [628, 497], halfWidth: 7 }]);
     for (let x = 609; x <= 649; x += 12) {
@@ -269,7 +131,7 @@ function buildFloorInterior(level, elevation, builder) {
       builder.cylinder(x, 486, 1.3, elevation + 0.05, elevation + 0.8, '#d4c3a8', '#96846a');
     }
     // Central Terminal bus islands & shelters
-    for (let x = 706; x <= 826; x += 34) {
+    for (let x = 736; x <= 804; x += 34) {
       builder.box(x, 558, 20, 4.5, elevation - 0.1, elevation + 0.28, '#8fa6cc', '#5a7099');
       builder.box(x, 558, 13, 3.2, elevation + 2.7, elevation + 3.05, '#d5e4f5', '#87a2cb');
       builder.box(x - 5.5, 558, 0.45, 0.45, elevation + 0.28, elevation + 2.7, '#b5c7e0', '#7c92ba');
@@ -285,22 +147,13 @@ function buildFloorInterior(level, elevation, builder) {
 
   if (level === '2F') {
     // Glass balustrades along exposed outer edges of 2F plazas, concourses, Connecting Bridge, and Yagura Bridge
-    builder.railing([[716, 528], [716, 602], [818, 602], [818, 551], [867, 551], [867, 447], [819, 447]], elevation, 1.15, post, glass, rail, false);
+    builder.railing([[716, 530], [716, 602], [818, 602], [818, 551], [867, 551], [867, 506]], elevation, 1.15, post, glass, rail, false);
     builder.railing([[186, 458], [518, 458]], elevation, 1.1, post, glass, rail, false);
     builder.railing([[186, 506], [518, 506]], elevation, 1.1, post, glass, rail, false);
     builder.railing([[490, 478], [580, 532], [648, 502]], elevation, 1.1, post, glass, rail, false);
     builder.railing([[486, 507], [584, 580], [664, 502]], elevation, 1.1, post, glass, rail, false);
     builder.railing([[358, 459], [399, 459], [399, 474], [358, 474]], elevation, 1.05, post, glass, rail, true);
     builder.railing([[461, 458], [474, 458], [474, 471], [461, 471]], elevation, 1.05, post, glass, rail, true);
-    for (let i = 13; i < c109VenueStructure.stairs.length; i++) {
-      if (i === 14 || i === 17 || i === 18) continue;
-      const [, fA, pA, fB, pB, w] = c109VenueStructure.stairs[i];
-      if (fA !== '2F' || fB !== '1F' || pA[0] > 515) continue;
-      const halfW = (w * gridPerMetre) / 2 + 0.38;
-      const xTop = pA[0], xBot = pB[0];
-      const y0 = pA[1] - halfW, y1 = pA[1] + halfW;
-      builder.railing([[xTop, y0], [xBot, y0], [xBot, y1], [xTop, y1]], elevation, 1.05, post, glass, rail, false);
-    }
     builder.railing([[878.5, 476], [878.5, 200]], elevation, 1.1, post, glass, rail, false);
     builder.railing([[756, 651], [756, 700]], elevation, 1.15, post, glass, rail, false);
     builder.railing([[783, 651], [783, 700]], elevation, 1.15, post, glass, rail, false);
@@ -310,17 +163,20 @@ function buildFloorInterior(level, elevation, builder) {
       builder.strip(lane, 2.4, elevation + 0.19, '#3a4f78', 0.08);
       builder.railing(lane, elevation + 0.10, 0.95, post, glass, rail);
     }
-    // Main Gate entrance gantry [756, 458] & open glazed facade flanks
-    builder.box(745, 458, 1.6, 1.8, elevation, elevation + 4.3, '#dce8f8', '#6882b3');
-    builder.box(767, 458, 1.6, 1.8, elevation, elevation + 4.3, '#dce8f8', '#6882b3');
-    builder.wallSegment([745, 458], [767, 458], elevation + 3.5, elevation + 4.6, 2.2, '#e9f2fc', '#2a437c');
-    builder.wallSegment([718, 458], [737, 458], elevation, elevation + 2.8, 0.55, wallTop, glass);
-    builder.wallSegment([800, 458], [820, 458], elevation, elevation + 2.8, 0.55, wallTop, glass);
-    for (let x = 748.5; x <= 763.5; x += 3.7) {
-      builder.box(x, 458, 0.35, 1.8, elevation, elevation + 1.05, '#c8d9ee', '#6e84ad');
+    // The Main Gate stands in the Entrance Hall's glass front, which faces the plaza (+x)
+    builder.box(741, 471, 1.8, 1.6, elevation, elevation + 4.3, '#dce8f8', '#6882b3');
+    builder.box(741, 489, 1.8, 1.6, elevation, elevation + 4.3, '#dce8f8', '#6882b3');
+    builder.wallSegment([741, 471], [741, 489], elevation + 3.5, elevation + 4.6, 2.2, '#e9f2fc', '#2a437c');
+    builder.wallSegment([739, 457], [739, 471], elevation, elevation + 2.8, 0.55, wallTop, glass);
+    builder.wallSegment([739, 489], [739, 497], elevation, elevation + 2.8, 0.55, wallTop, glass);
+    for (let y = 474; y <= 486; y += 3) {
+      builder.box(741, y, 1.8, 0.35, elevation, elevation + 1.05, '#c8d9ee', '#6e84ad');
     }
-    // Event Plaza big LED screen wall + W-S reception canopy
-    builder.wallSegment([822, 450], [838, 450], elevation, elevation + 5.8, 1.1, '#cbd9ef', '#1d2a4d');
+    // The tower's four legs stand on the plaza and carry everything above
+    for (const [low, , leg] of c109VenueStructure.tower) {
+      if (low === 0 && isoCenter(leg)[0] > 760) builder.prism(leg, elevation, elevation + 4.4, '#edefea', '#c3c9d2');
+    }
+    // West-South reception canopy
     builder.box(800, 485, 11, 6, elevation + 2.6, elevation + 3.1, '#f2e3c2', '#c0641d');
     for (const [cx, cy] of [[795, 482.5], [805, 482.5], [795, 487.5], [805, 487.5]]) {
       builder.box(cx, cy, 0.35, 0.35, elevation, elevation + 2.6, '#d9e4f2', '#8296ba');
@@ -332,24 +188,22 @@ function buildFloorInterior(level, elevation, builder) {
     }
     // South 1-2 entrance hall & South Parking parapet
     builder.wallRing(isoRect([793, 199, 75, 21]), elevation, elevation + 2.6, 0.6, wallTop, wallSide, [{ pt: [825, 210], halfWidth: 8 }]);
-    builder.wallRing(isoRect([870, 57, 26, 142]), elevation, elevation + 1.3, 0.55, '#a8bad6', '#566a94', [{ pt: [870, 155], halfWidth: 5 }]);
+    builder.wallRing(isoRect([794, 10, 72, 26]), elevation, elevation + 1.3, 0.55, '#a8bad6', '#566a94', [{ pt: [863, 36], halfWidth: 5 }]);
     return;
   }
 
   if (level === '3F') {
-    builder.wallRing(isoRect([205, 457, 116, 43]), elevation, elevation + 2.4, 0.55, wallTop, wallSide, [{ pt: [265, 500], halfWidth: 9 }]);
-    builder.wallSegment([244, 457], [244, 488], elevation, elevation + 2.1, 0.4, '#b6c9e5', '#647cad');
-    builder.wallSegment([282, 457], [282, 488], elevation, elevation + 2.1, 0.4, '#b6c9e5', '#647cad');
-    for (let x = 216; x <= 310; x += 14) {
-      builder.cylinder(x, 480, 1.5, elevation + 0.05, elevation + 0.85, '#d9cbb3', '#968468');
+    builder.wallRing(isoRect([180, 465, 28, 34]), elevation, elevation + 2.4, 0.55, wallTop, wallSide, [{ pt: [208, 482], halfWidth: 5 }]);
+    for (const [x, y] of [[187, 483], [194, 491], [187, 492], [195, 473]]) {
+      builder.cylinder(x, y, 1.5, elevation + 0.05, elevation + 0.85, '#d9cbb3', '#968468');
     }
-    const terrace = venueLevels['3F'].rooms[1];
-    if (terrace) builder.railing(terrace.points, elevation, 1.15, post, glass, rail, true);
-    for (const [px, py] of [[842, 266], [852, 240], [866, 212], [875, 188]]) {
-      builder.box(px, py, 4.8, 3.2, elevation, elevation + 0.65, '#b8c6db', '#6c7ea6');
-      builder.box(px, py, 3.8, 2.2, elevation + 0.65, elevation + 1.35, '#42865f', '#2f6647');
+    // Rooftop Terrace: planters along the roof of the South Connecting Passage
+    builder.railing(isoRect([868, 234, 12, 184]), elevation, 1.15, post, glass, rail, true);
+    for (let y = 250; y <= 395; y += 24) {
+      builder.box(870.5, y, 2.6, 8, elevation, elevation + 0.65, '#b8c6db', '#6c7ea6');
+      builder.box(870.5, y, 1.8, 7, elevation + 0.65, elevation + 1.35, '#42865f', '#2f6647');
     }
-    builder.wallRing(isoRect([852, 156, 54, 33]), elevation, elevation + 2.4, 0.5, wallTop, wallSide, [{ pt: [852, 174], halfWidth: 6 }]);
+    builder.wallRing(isoRect([846, 200, 44, 34]), elevation, elevation + 2.4, 0.5, wallTop, wallSide, [{ pt: [874, 234], halfWidth: 5 }]);
     return;
   }
 
@@ -378,43 +232,41 @@ function buildFloorInterior(level, elevation, builder) {
     for (const [, points] of c109VenueGeometry.roofDecks) {
       builder.railing(points, elevation, 1.15, post, glass, rail, true);
     }
-    builder.wallRing(isoRect([865, 56, 15, 144]), elevation, elevation + 1.8, 0.45, post, wallSide, [{ pt: [865, 130], halfWidth: 18 }]);
+    builder.wallRing(isoRect([865, 40, 15, 160]), elevation, elevation + 1.8, 0.45, post, wallSide, [{ pt: [865, 130], halfWidth: 18 }]);
     return;
   }
 
   if (level === '5F') {
-    builder.wallRing(isoRect([792, 18, 88, 25]), elevation, elevation + 1.25, 0.55, '#b2c2db', '#5c6f98', [{ pt: [872, 43], halfWidth: 6 }]);
-    for (let x = 804; x <= 872; x += 18) {
-      builder.box(x, 30, 1.0, 1.0, elevation, elevation + 2.6, '#c5d4e8', '#7388b0');
-      builder.strip([[x + 8, 21], [x + 8, 40]], 0.45, elevation + 0.04, '#dce6f5', 0.04);
+    builder.wallRing(isoRect([794, 10, 72, 26]), elevation, elevation + 1.25, 0.55, '#b2c2db', '#5c6f98');
+    for (let x = 804; x <= 846; x += 14) {
+      builder.box(x, 23, 1.0, 1.0, elevation, elevation + 2.6, '#c5d4e8', '#7388b0');
+      builder.strip([[x + 7, 13], [x + 7, 33]], 0.45, elevation + 0.04, '#dce6f5', 0.04);
     }
-    builder.railing(isoRect([865, 43, 15, 157]), elevation, 1.15, post, glass, rail, true);
     return;
   }
 
   if (level === '6F' || level === '7F' || level === '8F') {
-    builder.wallRing(isoRect([713, 424, 106, 104]), elevation, elevation + 1.55, 0.65, '#dce8f6', '#8db6df');
+    const plate = venueLevels[level].rooms.find(room => room.plate);
+    builder.wallRing(plate.points, elevation, elevation + 1.55, 0.65, '#dce8f6', '#8db6df');
     for (const room of venueLevels[level].rooms) {
       if (!room.label || room.kind === 'walk') continue;
       if (level === '7F' && room.label === 'International Conference Hall') {
-        builder.wallRing(room.points, elevation, elevation + 3.1, 0.65, wallTop, wallSide, [{ pt: [767, 494], halfWidth: 8 }]);
-        // Presenter stage + backdrop wall + lectern on north end
-        builder.box(767, 446, 36, 10, elevation + 0.05, elevation + 1.15, '#b58c5a', '#7c5d37');
-        builder.wallSegment([751, 441], [783, 441], elevation + 1.15, elevation + 3.2, 0.9, '#dce6f4', '#4e6392');
-        builder.box(767, 449, 2.2, 1.4, elevation + 1.15, elevation + 2.2, '#e3cfa6', '#8a6b42');
-        // 7 tiered amphitheater seating rows split by two aisles
-        for (let r = 0; r < 7; r++) {
-          const y = 457 + r * 4.7;
-          const h = elevation + 0.35 + r * 0.32;
-          for (const [cx, w] of [[747, 15], [767, 18], [787, 15]]) {
-            builder.box(cx, y, w, 3.6, elevation + 0.04, h, '#5b73ab', '#3e5282');
-            builder.box(cx, y + 1.3, w - 0.6, 0.9, h, h + 0.65, '#8fa7db', '#5b73ab');
+        builder.wallRing(room.points, elevation, elevation + 3.1, 0.65, wallTop, wallSide, [{ pt: [746, 477], halfWidth: 5 }]);
+        builder.box(768, 461, 26, 6, elevation + 0.05, elevation + 1.15, '#b58c5a', '#7c5d37');
+        builder.wallSegment([757, 457.5], [779, 457.5], elevation + 1.15, elevation + 3.2, 0.9, '#dce6f4', '#4e6392');
+        // seating rows that rise away from the stage, split by two aisles
+        for (let row = 0; row < 6; row++) {
+          const y = 469 + row * 4.6, h = elevation + 0.35 + row * 0.32;
+          for (const [cx, w] of [[754, 9], [768, 13], [782, 9]]) {
+            builder.box(cx, y, w, 3.4, elevation + 0.04, h, '#5b73ab', '#3e5282');
+            builder.box(cx, y + 1.2, w - 0.6, 0.9, h, h + 0.65, '#8fa7db', '#5b73ab');
           }
         }
       } else {
         const [cx, cy] = isoCenter(room.points);
-        builder.wallRing(room.points, elevation, elevation + 2.5, 0.55, wallTop, wallSide, [{ pt: [cx, cy + 16], halfWidth: 5 }]);
-        builder.box(cx, cy, 8, 5, elevation + 0.04, elevation + 0.85, '#c4a87c', '#826a48');
+        const deep = Math.max(...room.points.map(p => p[1])) - cy;
+        builder.wallRing(room.points, elevation, elevation + 2.5, 0.55, wallTop, wallSide, [{ pt: [cx, cy + deep], halfWidth: 3 }]);
+        builder.box(cx, cy, 6, Math.min(5, deep), elevation + 0.04, elevation + 0.85, '#c4a87c', '#826a48');
       }
     }
     return;
