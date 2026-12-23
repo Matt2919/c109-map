@@ -12,7 +12,7 @@ Choose **Isometric** in the upper-left corner to explore Tokyo Big Sight in 3D. 
 
 ## Build and publish
 
-GitHub Pages builds every push to `main`. The build splits the public circle catalog and map areas by hall, creates a cross-day search index, and generates small artwork tiles for the grid. The zoomed map and booth details use original-resolution 180 × 256 cuts. Artwork tiles and Isometric previews are split by day and hall. The Circles tab can load artwork for any result you browse.
+GitHub Pages builds every push to `main`. The build splits the public circle catalog and map areas by hall, creates a cross-day search index (`search.js` has the rules; `data/readings.json` says how kanji names are read), and generates small artwork tiles for the grid. The zoomed map and booth details use original-resolution 180 × 256 cuts. Artwork tiles and Isometric previews are split by day and hall. The Circles tab can load artwork for any result you browse.
 
 To preview the published layout locally, install Pillow in a Python virtual environment and run the following from the repository root. Use an empty output directory for each build. Add `--cut-source <archive>` to use the same [original artwork package](https://github.com/Matt2919/c109-map/releases/tag/circle-cuts-180x256-v1) as Pages. The default build uses the bundled 140 × 200 artwork.
 
