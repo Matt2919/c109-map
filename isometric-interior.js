@@ -13,15 +13,38 @@ const isoFloorPaint = { galleria: isoInk.pale, bridge: '#d5d9de', concourse: iso
 
 // The traced outlines are stored as steps of a tenth of a grid unit
 const isoTraced = {};
+// Some thin walls were traced with no thickness: both sides lie in one place and flicker. Move the outline of such a wall
+// out by a few centimetres. Other walls stay as they are.
+function isoThicken(ring, hole, by = 0.04) {
+  const points = ring.filter((p, i) => { const q = ring[(i + 1) % ring.length]; return Math.hypot(p[0] - q[0], p[1] - q[1]) > 1e-6; }), n = points.length;
+  if (n < 2) return ring;
+  const edges = points.map((p, i) => { const q = points[(i + 1) % n], l = Math.hypot(q[0] - p[0], q[1] - p[1]); return { p, l, way: [(q[0] - p[0]) / l, (q[1] - p[1]) / l] }; });
+  const flat = edges.some((a, i) => edges.some((b, j) => {
+    if (j <= i || a.way[0] * b.way[0] + a.way[1] * b.way[1] > -0.9999) return false;
+    const [dx, dy] = [b.p[0] - a.p[0], b.p[1] - a.p[1]], along = dx * a.way[0] + dy * a.way[1];
+    return Math.abs(dx * a.way[1] - dy * a.way[0]) < 0.02 && Math.min(a.l, along) - Math.max(0, along - b.l) > 0.05;
+  }));
+  if (!flat) return ring;
+  const area = points.reduce((sum, [x, y], i) => { const [u, v] = points[(i + 1) % n]; return sum + x * v - u * y; }, 0);
+  const side = (area < 0 ? -1 : 1) * (hole ? -1 : 1);
+  return points.flatMap(([x, y], i) => {
+    const a = edges[(i + n - 1) % n].way, b = edges[i].way, dot = a[0] * b[0] + a[1] * b[1];
+    const [ax, ay, bx, bz] = [a[1] * side, -a[0] * side, b[1] * side, -b[0] * side];
+    if (dot > -0.5) return [[x + (ax + bx) / (1 + dot) * by, y + (ay + bz) / (1 + dot) * by]];
+    const past = (a[0] * b[1] - a[1] * b[0]) * side > -1e-6 ? 1 : 0; // the end of a wall gets a square end
+    return [[x + (ax + a[0] * past) * by, y + (ay + a[1] * past) * by], [x + (bx - b[0] * past) * by, y + (bz - b[1] * past) * by]];
+  });
+}
 function isoPlan(level) {
   if (isoTraced[level]) return isoTraced[level];
   const plan = c109VenueInterior[level];
   if (!plan) return null;
   const ring = steps => { const out = []; let x = 0, y = 0; for (let i = 0; i < steps.length; i += 2) out.push([(x += steps[i]) / 10, (y += steps[i + 1]) / 10]); return out; };
+  const wall = rings => rings.map((steps, i) => isoThicken(ring(steps), i > 0));
   return isoTraced[level] = {
-    walls: plan.walls.map(rings => rings.map(ring)),
+    walls: plan.walls.map(wall),
     stairs: plan.stairs.map(([x, y, dx, dy, run, wide]) => ({ at: [x / 10, y / 10], way: [dx / 100, dy / 100], run: run / 10, wide: wide / 10 })),
-    halls: Object.fromEntries(Object.entries(plan.halls ?? {}).map(([key, walls]) => [key, walls.map(rings => rings.map(ring))])),
+    halls: Object.fromEntries(Object.entries(plan.halls ?? {}).map(([key, walls]) => [key, walls.map(wall)])),
     columns: plan.columns.map(([x, y, r]) => [x / 10, y / 10, r / 100]),
   };
 }
@@ -41,8 +64,9 @@ function isoKit(b, g, e, level) {
     for (const mouth of mouths) b.railing(mouth, e, 1.05, isoInk.steel, isoInk.glass, isoInk.steel);
   };
   const line = (points, width, paint) => { layer += 0.002; b.strip(points, width, e + 0.03 + layer, paint, 0); };
-  // Start again at the bottom, for a part of the building that shares no floor with the last one
-  const apart = () => { layer = 0.002; };
+  // Start again near the bottom, for a part of the building that shares no floor with the last one. The first patches
+  // (0.002 to 0.01) are the wide bands around the halls, and everything has to stay above those.
+  const apart = () => { layer = 0.012; };
   const top = () => e + 0.05 + layer;
 
   function plan(high = 1.7, paint = isoInk.wall, cap = isoInk.wallTop, keep = () => true) {

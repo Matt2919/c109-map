@@ -138,27 +138,29 @@ const concourseLabels = [
   [700, 430, 'Walkway to the West Halls'],
 ];
 
-function buildIsometricRoutes(fromKey, toKey) {
-  const from = venueRoutes.from[fromKey], to = venueRoutes.to[toKey];
-  if (!from || !to || (to.only && !to.only.includes(fromKey))) return null;
-  const legs = to.direct ? to.direct[fromKey] : [...from.legs, ...to.legs];
-  if (!legs?.length) return null;
+function measureRoute(legs, more) {
   let length = 0;
   for (const { points } of legs) {
     for (let i = 1; i < points.length; i++) {
       length += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
     }
   }
-  const metres = Math.round(length / gridPerMetre / 10) * 10;
+  const exact = length / gridPerMetre, metres = exact < 95 ? Math.max(5, Math.round(exact / 5) * 5) : Math.round(exact / 10) * 10;
   return {
-    legs, from: from.name, to: to.name, note: to.note, metres,
-    minutes: Math.max(1, Math.round(metres / 75)),
+    legs, metres, minutes: Math.max(1, Math.round(metres / 75)), ...more,
     steps: legs.map(({ floor, inside, via, step }) => ({ floor, inside, text: via ? via + '. ' + step : step })),
   };
 }
+function buildIsometricRoutes(fromKey, toKey) {
+  const from = venueRoutes.from[fromKey], to = venueRoutes.to[toKey];
+  if (!from || !to || (to.only && !to.only.includes(fromKey))) return null;
+  const legs = to.direct ? to.direct[fromKey] : [...from.legs, ...to.legs];
+  if (!legs?.length) return null;
+  return measureRoute(legs, { from: from.name, to: to.name, note: to.note });
+}
 
 // "covered" tells which edges of the map the page's own controls and panels cover: it returns { left, top, right, bottom }.
-function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallView, covered = () => ({ left: 0, top: 0, right: 0, bottom: 0 }), onSeeThrough = () => {}) {
+function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallView, covered = () => ({ left: 0, top: 0, right: 0, bottom: 0 }), onSeeThrough = () => {}, onRouteGone = () => {}) {
   const T = C109Three;
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false, stencil: true, powerPreference: 'low-power' });
   const viewport = document.querySelector('#axon-labels');
@@ -198,8 +200,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   let highlightCategory = '', hoveredChip = null, hoveredRoom = null, hoverPos = null;
   const connectionObstructions = new Set();
   let width = 0, height = 0, ratio = 0, scale = 1, frame = 0, autoFit = true;
-  let houseTables = null, boothMesh = null, artStamp = '';
-  const textureCache = new Map(), textureLoader = new T.TextureLoader();
+  let houseTables = null, clothMesh = null, boardMesh = null, beamMesh = null, boothStamp = '', aisleMap = null, artStamp = '';
+  const textureCache = new Map();
   const overlayHits = [], drawLabels = [];
   const pointers = new Map();
   let moved = false, ignoreClick = false;
@@ -209,14 +211,13 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const chipOpacity = new Map();
   const hallOrder = firstFloor.filter(item => !item.closed).map(item => item.key);
-  // Booth tables: how high their tops stand, and the light on each side of the block (the sun is on its +x / -z corner).
-  const tableTop = 0.62, tableFoot = 0.2;
-  const boothMaterial = isoPaintMaterial({ side: 0 });
-  const cube = new T.BoxGeometry(1, 1, 1);
-  const cubeLight = [[0.88, 0.88, 0.86], [0.55, 0.58, 0.68], [1, 1, 1], [0.4, 0.4, 0.5], [0.6, 0.63, 0.74], [0.86, 0.86, 0.86]];
-  cube.setAttribute('color', new T.Float32BufferAttribute(cubeLight.flatMap(face => Array(4).fill(face).flat()), 3));
+  // Booth tables: how high they stand above the ground of the venue. A favorite stands higher.
+  const tableTop = 1, tableFoot = 0.17, boardThick = 0.09, tableInset = 0.12, favoriteLift = 0.45, beamHigh = 7;
+  const topOf = cell => tableTop + (cell.raised ? favoriteLift : 0);
+  const boothMaterial = isoPaintMaterial({ side: 0 }), tableShapes = isoTableShapes(), beamShape = isoBeamShape();
+  const beamMaterial = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true });
   const matrix = new T.Matrix4();
-  const tint = new T.Color();
+  const tint = new T.Color(), gold = new T.Color('#ffc21a');
 
   const clampOpacity = value => Math.min(1, Math.max(0, value));
   function easeOpacity(value) {
@@ -517,7 +518,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     raycaster.setFromCamera(ndc.set(x / width * 2 - 1, 1 - y / height * 2), camera);
     const targets = world.shell.visible ? world.hallTargets.filter(mesh =>
       mesh.visible && !connectionObstructions.has(mesh) && (reveal < 0.5 || mesh.userData.venueHall !== wing)) : [];
-    if (includeBooths && reveal >= 0.5 && booths.visible && boothMesh?.count) targets.push(boothMesh);
+    if (includeBooths && reveal >= 0.5 && booths.visible && clothMesh?.count) targets.push(boardMesh, clothMesh);
     if (includeBooths) {
       const models = level === 'OUT' ? world.connections.models.filter(model => model.outdoor) : world.connections.byFloor.get(level) || [];
       for (const model of models) {
@@ -699,7 +700,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (route) {
       const first = route.legs[0], last = route.legs.at(-1);
       chip(route.from, isoWorld(first.points[0], isoHeight[first.floor] + 0.9), '#fff', { ink: '#304758', forced: true, keep: true, offset: -23 });
-      chip(route.to, isoWorld(last.points.at(-1), isoHeight[last.floor] + 0.9), '#f3bf44', { ink: '#422d12', forced: true, keep: true });
+      if (!route.booth || route.to !== selected) chip(route.to, isoWorld(last.points.at(-1), isoHeight[last.floor] + 0.9), '#f3bf44', { ink: '#422d12', forced: true, keep: true });
     }
     if (level === 'OUT') {
       const tower = world.labels.find(label => label.priority === 2);
@@ -764,7 +765,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         for (const cell of cells) {
           if (!matching.has(cell.s)) continue;
           const at = offsetForArt
-            ? isoWorld([cell.center[0] + (cell.w > cell.h ? cell.w * 0.48 : 0), cell.center[1] + (cell.w > cell.h ? 0 : cell.h * 0.48)], tableTop + 0.06)
+            ? isoWorld([cell.center[0] + (cell.w > cell.h ? cell.w * 0.48 : 0), cell.center[1] + (cell.w > cell.h ? 0 : cell.h * 0.48)], topOf(cell) + 0.06)
             : cell.point;
           paintedLabel(cell.s, at, 0, '#f4f7ff', 9, undefined, reveal);
         }
@@ -886,7 +887,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   }
   // What throws shadows: everything solid that shows, so not the see-through towers in front of the entrance. A roof that begins to fade stops at once, so the hall below it is lit,
   // and a hall floor counts from the start.
-  const roofs = new Set([...world.wingShells.values(), world.closedRoof]), unlit = new Set([world.streetContext, world.deck2F, world.buildings.blockers, booths, artwork, routeGroup]);
+  const roofs = new Set([...world.wingShells.values(), world.closedRoof]), unlit = new Set([world.streetContext, world.deck2F, world.buildings.blockers, highlight, artwork, routeGroup]);
   function shadowCasters() {
     const list = [];
     const visit = object => {
@@ -921,7 +922,9 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       if (glide) schedule();
     }
     updateCamera();
+    if (route?.booth && fittingWidth() !== aisleWidth) drawRoute(route);
     showScene(dt);
+    unpackPictures();
     if (artwork.visible) {
       updateArtwork(now);
       for (const mesh of artwork.children) {
@@ -955,17 +958,44 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       mesh.material.dispose();
     }
   }
-  function boothTransform(cell, thickness, y) {
-    matrix.makeScale(cell.w, thickness * gridPerMetre, cell.h);
-    matrix.setPosition(isoWorld(cell.center, y));
+  const isBooth = object => !!object && (object === clothMesh || object === boardMesh);
+  // The shapes stand on their foot; "inset" makes room between two tables.
+  function boothTransform(cell, foot, high, inset) {
+    matrix.makeScale(cell.w - inset * 2, high * gridPerMetre, cell.h - inset * 2);
+    matrix.setPosition(isoWorld(cell.center, foot));
     return matrix;
+  }
+  // Tables that are up because they are favorites. Their shadows change with them, so the light has to know ("stamp").
+  function placeBooths() {
+    const raised = cells.filter(cell => cell.raised), stamp = hall + ':' + raised.map(cell => cell.s).join();
+    if (stamp === boothStamp) return;
+    boothStamp = stamp;
+    cells.forEach((cell, i) => {
+      const top = topOf(cell);
+      cell.point = isoWorld(cell.center, top + 0.06);
+      clothMesh.setMatrixAt(i, boothTransform(cell, tableFoot, top - boardThick - tableFoot, 0.08));
+      boardMesh.setMatrixAt(i, boothTransform(cell, top - boardThick, boardThick, 0.025));
+    });
+    for (const mesh of [clothMesh, boardMesh]) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.boundingSphere = mesh.boundingBox = null;
+      mesh.userData.stamp = stamp;
+    }
+    if (beamMesh) { booths.remove(beamMesh); beamMesh.dispose(); }
+    beamMesh = new T.InstancedMesh(beamShape, beamMaterial, raised.length);
+    raised.forEach((cell, i) => beamMesh.setMatrixAt(i, boothTransform(cell, topOf(cell) + 0.05, beamHigh, 0.04)));
+    beamMesh.userData.shadow = 1; // always see-through, never solid
+    beamMesh.userData.glass = 1;
+    beamMesh.renderOrder = 210;
+    booths.add(beamMesh);
   }
   function updateSelection() {
     const cell = cellBySpace.get(selected);
     highlight.visible = !!cell;
     if (cell) {
-      highlight.position.copy(isoWorld(cell.center, (tableTop + tableFoot) / 2 + 0.05));
-      highlight.scale.set(cell.w + 0.26, (tableTop - tableFoot + 0.1) * gridPerMetre, cell.h + 0.26);
+      const top = topOf(cell);
+      highlight.position.copy(isoWorld(cell.center, (top + tableFoot) / 2 + 0.05));
+      highlight.scale.set(cell.w + 0.26, (top - tableFoot + 0.1) * gridPerMetre, cell.h + 0.26);
     }
   }
   function alignWestFront(cell, x, y, w, h, key) {
@@ -980,6 +1010,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   function applyHall(id, geometry, area, rows) {
     const key = id.split('-')[1];
     const hallInfo = firstFloor.find(item => item.key === key);
+    if (route?.booth) { // it led through the booths of the hall before
+      drawRoute(null);
+      onRouteGone();
+    }
     const svg = new DOMParser().parseFromString(geometry.svg, 'image/svg+xml');
     const [x, y, w, h] = svg.documentElement.getAttribute('viewBox').trim().split(/\s+/).map(Number);
     const [left, top, venueWidth, venueDepth] = hallInfo.rect;
@@ -996,7 +1030,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         return [796.0 + ((py - y) / h) * 65.0, 47.0 + (1 - (px - x) / w) * 148.5];
       }
       if (key === 'e7') {
-        return [158.0 - (px - x) * 0.205, 622.0 - (py - y) * 0.145];
+        // 3% narrower than the catalog's drawing, so rows A and W stay inside the surveyed south wall
+        return [154.4 - (px - x) * 0.1983, 622.0 - (py - y) * 0.145];
       }
       if (key === 'w12') {
         const z = zone || ((py - y) < 389.6 ? 'top' : 'bot');
@@ -1016,23 +1051,23 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const zone = key === 'w12' ? ((cell.y + cell.h / 2 - y) < 389.6 ? 'top' : 'bot') : null;
       const a = place(cell.x, cell.y, zone), b = place(cell.x + cell.w, cell.y + cell.h, zone);
       const center = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-      return { ...cell, center, point: isoWorld(center, tableTop + 0.06), w: Math.max(0.4, Math.abs(b[0] - a[0])), h: Math.max(0.4, Math.abs(b[1] - a[1])) };
+      return { ...cell, center, w: Math.max(0.4, Math.abs(b[0] - a[0])), h: Math.max(0.4, Math.abs(b[1] - a[1])) };
     }
     if (houseTables) {
       booths.remove(houseTables);
       houseTables.geometry.dispose();
       houseTables.material.dispose();
     }
-    const builder = isoMeshBuilder(), shadows = isoShadowBuilder(0.23);
+    const builder = isoMeshBuilder(), blocks = [];
     for (const element of svg.querySelectorAll('rect[fill="#cfe3f7"], rect[fill="#d9dee8"]')) {
       const [tx, ty, tw, th] = ['x', 'y', 'width', 'height'].map(name => +element.getAttribute(name));
       if (key === 'e7' && eastRowAStrips.has([tx, ty, tw, th].join(','))) continue;
       const { center: [cx, cy], w: cw, h: ch } = projectCell(alignWestFront({ x: tx, y: ty, w: tw, h: th }, x, y, w, h, key));
-      builder.prism(rectangle([cx - cw / 2, cy - ch / 2, cw, ch]), 0.19, tableTop - 0.1, '#a9bdd6', '#7f95b8');
-      shadows.cast(rectangle([cx - cw / 2, cy - ch / 2, cw, ch]), tableTop, 1.5);
+      // Smaller than the block, so its sides stay behind the cloth of the booths: at the same place the two would flicker.
+      builder.prism(rectangle([cx - cw / 2 + tableInset, cy - ch / 2 + tableInset, cw - tableInset * 2, ch - tableInset * 2]), 0.19, tableTop - 0.14, '#a9bdd6', '#5d6c92');
+      blocks.push([cx - cw / 2, cy - ch / 2, cw, ch]);
     }
     houseTables = builder.mesh();
-    houseTables.add(shadows.mesh(0.42));
     booths.add(houseTables);
     aisles = [...svg.querySelectorAll('.isle-label')].map(element => ({
       text: element.textContent.trim(),
@@ -1061,14 +1096,20 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       return projectCell(alignWestFront(base, x, y, w, h, key));
     });
     cellBySpace = new Map(cells.map(cell => [cell.s, cell]));
-    if (boothMesh) {
-      booths.remove(boothMesh);
-      boothMesh.dispose();
+    for (const mesh of [clothMesh, boardMesh]) if (mesh) {
+      booths.remove(mesh);
+      mesh.dispose();
     }
-    boothMesh = new T.InstancedMesh(cube, boothMaterial, cells.length);
-    cells.forEach((cell, i) => boothMesh.setMatrixAt(i, boothTransform(cell, tableTop - tableFoot, (tableTop + tableFoot) / 2)));
-    boothMesh.instanceMatrix.needsUpdate = true;
-    booths.add(boothMesh);
+    clothMesh = new T.InstancedMesh(tableShapes.cloth, boothMaterial, cells.length);
+    boardMesh = new T.InstancedMesh(tableShapes.board, boothMaterial, cells.length);
+    booths.add(clothMesh, boardMesh);
+    boothStamp = '';
+    aisleMap = () => {
+      const walls = isoPlan('1F')?.halls[key] ?? [], outlines = isoHallShells[key] ?? [rectangle(hallInfo.rect)];
+      const map = isoAisles(outlines, [...blocks, ...cells.map(({ center: [cx, cy], w: cw, h: ch }) => [cx - cw / 2, cy - ch / 2, cw, ch])], walls, c109VenueGeometry.interiors[key]?.pillars ?? []);
+      aisleMap = () => map;
+      return map;
+    };
     hall = id;
   }
   function setData(id, geometry, area, all, visible, options) {
@@ -1086,14 +1127,17 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       cell.tag = options.tag(cell.key);
       const paint = options.color(cell.s) || '#628ea7';
       tint.set(filtered && !shown ? '#aebcc6' : paint);
-      boothMesh.setColorAt(i, tint);
+      cell.raised = shown && cell.favorite;
+      clothMesh.setColorAt(i, cell.raised ? gold : tint);
+      boardMesh.setColorAt(i, cell.raised ? gold : tint);
       const genre = shown && options.genre(cell.s);
       if (genre) {
         if (!grouped.has(genre.id)) grouped.set(genre.id, { genre, points: [] });
-        grouped.get(genre.id).points.push(cell.point);
+        grouped.get(genre.id).points.push(isoWorld(cell.center, tableTop + 0.06));
       }
     });
-    if (boothMesh.instanceColor) boothMesh.instanceColor.needsUpdate = true;
+    for (const mesh of [clothMesh, boardMesh]) mesh.instanceColor.needsUpdate = true;
+    placeBooths();
     genreLabels = [...grouped.values()].sort((a, b) => b.points.length - a.points.length).map(({ genre, points }) => {
       const center = new T.Vector3();
       for (const point of points) center.add(point);
@@ -1127,31 +1171,57 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     return cell ? { sx: screen(cell.point)[0], w: width } : null;
   }
 
+  // Pictures of the cuts. The browser unpacks them in the background, and the graphics card gets only a few per frame: handing
+  // over a packed picture makes everything wait until it is unpacked, which froze the zoom for half a second.
+  const arrived = [], Picture = Object.getPrototypeOf(T.DepthTexture); // Texture: the bundled Three.js does not export the name
+  function loadPicture(file) {
+    if (window.createImageBitmap) return fetch(file).then(answer => answer.ok ? answer.blob() : Promise.reject(answer.status)).then(blob => createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
+    return new Promise((done, fail) => Object.assign(new Image(), { onload() { done(this); }, onerror: fail, src: file }));
+  }
   function texture(file) {
     let entry = textureCache.get(file);
     if (entry) {
       textureCache.delete(file);
     } else {
-      entry = { texture: null, readyAt: 0 };
-      textureLoader.load(file, image => {
-        if (textureCache.get(file) !== entry) {
-          image.dispose();
-          return;
-        }
-        image.colorSpace = T.SRGBColorSpace;
-        image.minFilter = T.LinearFilter;
-        image.magFilter = T.LinearFilter;
-        image.generateMipmaps = false;
-        entry.texture = image;
-        entry.readyAt = performance.now();
-        artStamp = '';
+      entry = { file, texture: null, material: null, readyAt: 0 };
+      loadPicture(file).then(image => {
+        entry.image = image;
+        arrived.push(entry);
         schedule();
-      }, undefined, () => {
+      }).catch(() => {
         if (textureCache.get(file) === entry) textureCache.delete(file);
       });
     }
     textureCache.set(file, entry);
     return entry;
+  }
+  function unpackPictures() {
+    const start = performance.now();
+    while (arrived.length && performance.now() - start < 3) {
+      const entry = arrived.shift(), { image } = entry;
+      if (textureCache.get(entry.file) === entry) {
+        const map = new Picture(image);
+        Object.assign(map, { colorSpace: T.SRGBColorSpace, minFilter: T.LinearFilter, magFilter: T.LinearFilter, generateMipmaps: false, flipY: false, needsUpdate: true });
+        renderer.initTexture(map);
+        // The material lives as long as the picture, or the browser builds its drawing program again and again.
+        Object.assign(entry, { texture: map, shape: image.width / image.height, readyAt: performance.now(), material: new T.MeshBasicMaterial({ map, side: T.DoubleSide, forceSinglePass: true }) });
+        artStamp = '';
+      }
+      entry.image = null;
+      image.close?.(); // the graphics card has its own copy now
+    }
+    if (arrived.length) schedule();
+  }
+  function dropPicture(entry) {
+    entry.texture?.dispose();
+    entry.material?.dispose();
+    textureCache.delete(entry.file);
+  }
+  function clearArtwork() {
+    for (const mesh of [...artwork.children]) {
+      artwork.remove(mesh);
+      mesh.geometry.dispose();
+    }
   }
   function updateArtwork(now) {
     const canShow = !!style.cut && scale >= 1.3;
@@ -1171,7 +1241,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     const stamp = hall + ':' + tier + ':' + selected + ':' + nearby.map(cell => cell.s).join(',');
     if (stamp === artStamp) return;
     artStamp = stamp;
-    dispose(artwork);
+    clearArtwork();
     if (!canShow) return;
     const byFile = new Map();
     const visible = detailed ? nearby : cells.filter(cell => matching.has(cell.s));
@@ -1193,14 +1263,14 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       }
       if (tile?.texture) appendArt(cell, sprite, tile, true);
     }
-    function appendArt(cell, graphic, { texture: image, readyAt }, detail) {
-      if (!byFile.has(graphic.file)) byFile.set(graphic.file, { image, readyAt: detail ? readyAt : -Infinity, vertices: [], texCoords: [] });
+    function appendArt(cell, graphic, { material, shape, readyAt }, detail) {
+      if (!byFile.has(graphic.file)) byFile.set(graphic.file, { material, readyAt: detail ? readyAt : -Infinity, vertices: [], texCoords: [] });
       const { vertices, texCoords } = byFile.get(graphic.file);
-      const y = tableTop + (cell.s === selected ? 0.13 : 0.02) + (detail ? 0.015 : 0);
+      const y = topOf(cell) + (cell.s === selected ? 0.13 : 0.02) + (detail ? 0.015 : 0);
       const [x, z] = cell.center;
-      const ratio = (image.image.width / graphic.cols) / (image.image.height / graphic.rows);
+      const ratio = shape * graphic.rows / graphic.cols;
       const left = (graphic.col + 0.025) / graphic.cols, rightUV = (graphic.col + 0.975) / graphic.cols;
-      const top = 1 - (graphic.row + 0.025) / graphic.rows, bottom = 1 - (graphic.row + 0.975) / graphic.rows;
+      const top = (graphic.row + 0.025) / graphic.rows, bottom = (graphic.row + 0.975) / graphic.rows;
       let pBL, pBR, pTR, pTL;
       if (cell.w > cell.h) {
         let halfH = cell.w * 0.48, halfW = cell.h * 0.48;
@@ -1223,11 +1293,11 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         pBL.x, pBL.y, pBL.z, pTR.x, pTR.y, pTR.z, pTL.x, pTL.y, pTL.z);
       texCoords.push(left, bottom, rightUV, bottom, rightUV, top, left, bottom, rightUV, top, left, top);
     }
-    for (const { image, readyAt, vertices, texCoords } of byFile.values()) {
+    for (const { material, readyAt, vertices, texCoords } of byFile.values()) {
       const geometry = new T.BufferGeometry();
       geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3));
       geometry.setAttribute('uv', new T.Float32BufferAttribute(texCoords, 2));
-      const mesh = new T.Mesh(geometry, new T.MeshBasicMaterial({ map: image, side: T.DoubleSide }));
+      const mesh = new T.Mesh(geometry, material);
       mesh.userData.readyAt = readyAt;
       mesh.userData.flat = true;
       artwork.add(mesh);
@@ -1235,13 +1305,37 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     for (const [file, entry] of textureCache) {
       if (textureCache.size <= 64) break;
       if (byFile.has(file) || !entry.texture) continue;
-      entry.texture.dispose();
-      textureCache.delete(file);
+      dropPicture(entry);
     }
   }
 
   function setRoute(fromKey, toKey) {
-    route = buildIsometricRoutes(fromKey, toKey);
+    drawRoute(buildIsometricRoutes(fromKey, toKey));
+    if (route) setFloor('OUT');
+    return route;
+  }
+  // The way to a booth of the open hall. "from" is a station, 'hall' (its entrance) or another booth of the hall.
+  function setBoothRoute(from, space) {
+    const cell = cellBySpace.get(space), key = hall.split('-')[1], before = from === space ? null : cellBySpace.get(from);
+    const station = venueRoutes.from[from] && buildIsometricRoutes(from, key), door = venueRoutes.to[key].legs.at(-1).points.at(-1);
+    const way = cell && aisleMap().way(before || door, cell);
+    if (!way) { drawRoute(null); return null; }
+    const legs = [...(station?.legs ?? []), {
+      floor: '1F', inside: true, booth: true, hall: key, points: before ? way : [door, ...way],
+      step: `${before ? `From ${from} t` : station ? 'T' : 'From the hall entrance t'}hrough the aisles to ${space}`,
+    }];
+    drawRoute(measureRoute(legs, {
+      from: station ? station.from : before ? from : 'Entrance', to: space, booth: true,
+      note: 'The way keeps to the wide aisles where it can. It comes from the booth plan and knows nothing about lines, closed aisles or one-way rules, so follow the event staff.',
+    }));
+    return route;
+  }
+  // In the aisles the ribbon is as wide as they allow from far away, and slim close up.
+  let aisleWidth = 0.6;
+  const fittingWidth = () => [2.2, 1.5, 1, 0.6].find(w => w * scale <= 9) ?? 0.6;
+  function drawRoute(next) {
+    route = next;
+    aisleWidth = fittingWidth();
     dispose(routeGroup);
     routeParts = [];
     if (route) {
@@ -1252,15 +1346,15 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         routeGroup.add(mesh);
         routeParts.push({ ...part, mesh });
       };
-      const ribbon = (builder, points, heights, slim) => {
+      const ribbon = (builder, points, heights, slim, booth) => {
         const raise = by => Array.isArray(heights) ? heights.map(h => h + by) : heights + by;
-        builder.strip(points, slim ? 1.7 : 4.1, raise(0.49), '#805210', 0.25);
-        builder.strip(points, slim ? 1.1 : 2.9, raise(0.57), '#ffd24e', 0.14);
+        builder.strip(points, booth ? aisleWidth + 0.4 : slim ? 1.7 : 4.1, raise(0.49), '#805210', 0.25);
+        builder.strip(points, booth ? aisleWidth : slim ? 1.1 : 2.9, raise(0.57), '#ffd24e', 0.14);
       };
       route.legs.forEach((leg, i) => {
         const builder = isoMeshBuilder();
         // Narrower indoors, where the aisles are only a few metres wide.
-        ribbon(builder, leg.points, isoHeight[leg.floor], leg.inside && leg.floor === '1F');
+        ribbon(builder, leg.points, isoHeight[leg.floor], leg.inside && leg.floor === '1F', leg.booth);
         add(builder, { floor: leg.floor, inside: leg.inside });
         const next = route.legs[i + 1];
         if (!next || next.floor === leg.floor) return;
@@ -1268,10 +1362,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
         ribbon(link, [leg.points.at(-1), next.points[0]], [isoHeight[leg.floor] + 1.1, isoHeight[next.floor] + 1.1], true);
         add(link, { floor: leg.floor, to: next.floor, inside: leg.inside && next.inside });
       });
-      setFloor('OUT');
     }
     schedule();
-    return route;
   }
   // Call it after the directions are on screen, so the route is fitted beside them.
   function fitRoute(legs = route?.legs) {
@@ -1443,7 +1535,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     }
     const nearest = intersections(x, y, true)[0];
     let connection = nearest?.object.userData.connection;
-    if (!connection && nearest?.object !== boothMesh && !nearest?.object.userData.venueHall) {
+    if (!connection && !isBooth(nearest?.object) && !nearest?.object.userData.venueHall) {
       for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) {
         connection = intersections(x + dx, y + dy, true)[0]?.object.userData.connection;
         if (connection) break;
@@ -1460,7 +1552,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       focusConnection(connection, false);
       return;
     }
-    if (nearest?.object === boothMesh) {
+    if (isBooth(nearest?.object)) {
       const cell = cells[nearest.instanceId];
       if (!filtered || matching.has(cell.s)) onPick(cell.s, hall);
       return;
@@ -1607,13 +1699,12 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
     if (frame) { cancelAnimationFrame(frame); frame = 0; }
   });
   canvas.addEventListener('webglcontextrestored', () => {
-    if (boothMesh) {
-      boothMesh.instanceMatrix.needsUpdate = true;
-      if (boothMesh.instanceColor) boothMesh.instanceColor.needsUpdate = true;
+    for (const mesh of [clothMesh, boardMesh, beamMesh]) if (mesh) {
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
-    for (const entry of textureCache.values()) {
-      if (entry.texture) entry.texture.needsUpdate = true;
-    }
+    clearArtwork(); // the pictures are gone too: load them again
+    for (const entry of [...textureCache.values()]) dropPicture(entry);
     artStamp = '';
     light.forget();
     schedule();
@@ -1622,9 +1713,10 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   reducedMotion.addEventListener('change', schedule);
   schedule();
   return {
+    hasBooth: space => cellBySpace.has(space),
     // For tests: where each booth of the open hall is drawn, on the venue grid.
     boothCenters: () => cells.map(({ s: space, center, w, h }) => ({ space, center, w, h })),
-    setData, setFloor, seeThrough, setRoute, fitRoute: () => fitRoute(), focusFacility, focusHall, select, zoomBy,
+    setData, setFloor, seeThrough, setRoute, setBoothRoute, fitRoute: () => fitRoute(), focusFacility, focusHall, select, zoomBy,
     followFacilityFloor,
     setHighlightCategory(cat) {
       highlightCategory = cat && wayfindingCategories[cat] ? cat : '';
@@ -1659,7 +1751,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       if (!leg) return;
       setFloor(leg.inside ? leg.floor : 'OUT');
       if (leg.inside && leg.floor === '1F') {
-        const key = Object.entries(venueRoutes.to).find(([, route]) => route.legs?.includes(leg))?.[0];
+        const key = leg.hall ?? Object.entries(venueRoutes.to).find(([, route]) => route.legs?.includes(leg))?.[0];
         if (hallOrder.includes(key)) {
           changeWing(key, true);
           onHall(key);

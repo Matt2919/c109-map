@@ -147,9 +147,10 @@ function buildIsometricConnections(scene) {
       const shift = by => pt => [pt[0] + side[0] * by, pt[1] + side[1] * by];
       if (kind === 'ramp') builder.strip([p, q], thickness, [from, to], '#b9bdc2', 0.44);
       else if (dh < 0.1) {
-        // A landing: a flat slab on two posts, as wide as the flights that meet on it
+        // A landing: a flat slab on two posts, as wide as the flights that meet on it. Two that meet at a corner overlap
+        // there, so every second one is a little lower, or the corner flickers.
         const reach = [i > 1 && legs[i - 1].to - legs[i - 1].from < 0.1 ? thickness / 2 : 0, i < legs.length - 1 && legs[i + 1].to - legs[i + 1].from < 0.1 ? thickness / 2 : 0];
-        builder.wallSegment([p[0] - way[0] * reach[0], p[1] - way[1] * reach[0]], [q[0] + way[0] * reach[1], q[1] + way[1] * reach[1]], from - 0.4, from, thickness, isEsc ? '#b8cde6' : '#edf4fc', '#6d84b6');
+        builder.wallSegment([p[0] - way[0] * reach[0], p[1] - way[1] * reach[0]], [q[0] + way[0] * reach[1], q[1] + way[1] * reach[1]], from - 0.4, from - 0.01 * (i % 2), thickness, isEsc ? '#b8cde6' : '#edf4fc', '#6d84b6');
       } else {
         const count = Math.max(4, Math.min(48, Math.round(dh / (isEsc ? 0.52 : 0.42)))), rise = dh / count;
         for (let k = 0; k < count; k++) {

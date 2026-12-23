@@ -335,7 +335,7 @@ function buildOutsideVenue(site, exterior) {
     const edge = bridge.map(([x, y]) => [x - dy * side * over / 2, y + dx * side * over / 2]), top = bridge.map(([x, y]) => [x - dy * side * (over / 2 - 2.4), y + dx * side * (over / 2 - 2.4)]);
     plane([[...edge[0], 7.2], [...edge[1], 7.2], [...top[1], 13.1], [...top[0], 13.1]], '#a9cbd8');
     for (const { at } of isoAlong(edge, 5.2)) { const out = [-dy * side * 0.4, dx * side * 0.4]; bar([at[0] + out[0], at[1] + out[1]], 7.2, [at[0] + dy * side * 2.4 + out[0], at[1] - dx * side * 2.4 + out[1]], 13.1, 0.34, white); }
-    bar(top[0], 13.6, top[1], 13.6, 0.9, white);
+    bar(top[0], 13.63, top[1], 13.63, 0.9, white); // just above the roof, or its top flickers with it
   }
   for (const [from, to] of [[0.1, 0.37], [0.62, 0.9]]) bar([0, 1].map(i => bridge[0][i] + (bridge[1][i] - bridge[0][i]) * from), 14.4, [0, 1].map(i => bridge[0][i] + (bridge[1][i] - bridge[0][i]) * to), 14.4, 0.8, '#8d97a5'); // the depot track passes over the gap
   for (const { at: [x, y] } of isoAlong(bridge, 28, 12)) b.cylinder(x, y, 1.6, -0.2, 6.05, '#c3c9d2', '#aab2be');
