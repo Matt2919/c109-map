@@ -18,6 +18,23 @@ Notes for whoever changes the 3D view next, person or agent. Newest change first
 | `venue.js` | Floors, facilities, walking routes, and every lift and escalator that is not in the survey (positions on the 1F grid) |
 | `index.html` | Buttons, panels, and `coveredMap()`, which tells the 3D map what the controls cover |
 
+## 2026-12-22: no more flicker on the booths (z-fighting)
+
+Two surfaces in the same place take turns in front, pixel by pixel, and the pattern moves with the map.
+
+| Where | Cause | Now |
+|---|---|---|
+| Sides of every booth block | The grey table under the booths had its sides exactly where the sides of the booths are | The table is 0.12 smaller all around (`tableInset`, isometric.js) |
+| Office floor along South 1–2 | Patches after `apart()` started at the height of the wide bands around the halls | `apart()` starts above the bands |
+| Foot of an elevator in West 1–2, a few stairwells on 2F | Walls traced with no thickness: both sides in one place | `isoThicken` moves the outline of such a wall out by 0.04 (50 of 2,106 outlines) |
+| Escalator landings | Two landings overlap where they meet at a corner | Every second one is 0.01 m lower |
+| Edge of the roof of the bridge to the Galleria | Trim at the height of the roof | Trim 0.03 m higher |
+
+**How to find it:** draw the same view twice with another `camera.near` and `camera.far`. That changes only how depths are rounded, so every
+pixel that differs belongs to surfaces that share a place. East 1–3 went from about 80,000 such pixels to about 100, which are single
+pixels along edges. Checked: the four booth halls on both days, 2F, 4F, 8F and the outside. **When you add a surface, never put it at the
+same height or in the same plane as another one.**
+
 ## 2026-12-22: depth, with shadows on everything
 
 Shadows used to be flat shapes on the street. A deck, a roof or the floor of a hall got none, so the Conference Tower seemed to lie on the plaza and buildings seemed to lie on each other. Now everything throws its shadow on whatever is behind it.

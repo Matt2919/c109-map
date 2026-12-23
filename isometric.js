@@ -210,7 +210,7 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
   const chipOpacity = new Map();
   const hallOrder = firstFloor.filter(item => !item.closed).map(item => item.key);
   // Booth tables: how high their tops stand, and the light on each side of the block (the sun is on its +x / -z corner).
-  const tableTop = 0.62, tableFoot = 0.2;
+  const tableTop = 0.62, tableFoot = 0.2, tableInset = 0.12;
   const boothMaterial = isoPaintMaterial({ side: 0 });
   const cube = new T.BoxGeometry(1, 1, 1);
   const cubeLight = [[0.88, 0.88, 0.86], [0.55, 0.58, 0.68], [1, 1, 1], [0.4, 0.4, 0.5], [0.6, 0.63, 0.74], [0.86, 0.86, 0.86]];
@@ -1028,7 +1028,8 @@ function createIsometricMap(canvas, onPick, onHall, onFloor, onFacility, onHallV
       const [tx, ty, tw, th] = ['x', 'y', 'width', 'height'].map(name => +element.getAttribute(name));
       if (key === 'e7' && eastRowAStrips.has([tx, ty, tw, th].join(','))) continue;
       const { center: [cx, cy], w: cw, h: ch } = projectCell(alignWestFront({ x: tx, y: ty, w: tw, h: th }, x, y, w, h, key));
-      builder.prism(rectangle([cx - cw / 2, cy - ch / 2, cw, ch]), 0.19, tableTop - 0.1, '#a9bdd6', '#7f95b8');
+      // Smaller than the block, so its sides stay behind the sides of the booths: at the same place the two would flicker.
+      builder.prism(rectangle([cx - cw / 2 + tableInset, cy - ch / 2 + tableInset, cw - tableInset * 2, ch - tableInset * 2]), 0.19, tableTop - 0.1, '#a9bdd6', '#7f95b8');
       shadows.cast(rectangle([cx - cw / 2, cy - ch / 2, cw, ch]), tableTop, 1.5);
     }
     houseTables = builder.mesh();
