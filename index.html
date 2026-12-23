@@ -299,6 +299,7 @@ body.detail-open #venue-tools{display:none}
  <div id="list"></div>
  <div id="circles"></div>
 </div>
+<script src="search.js?v=1"></script>
 <script src="data/venue_geometry.js?v=1"></script>
 <script src="venue.js?v=19"></script>
 <script src="site.js?v=5"></script>
@@ -897,12 +898,9 @@ function genreColor(lid, s) {
 }
 
 let ALL_ROWS = [], BY_DAY = { 1: [], 2: [], 3: [] }, BY_LID = {}, BY_LID_SPACE = {};
-const searchKey = value => value.normalize('NFKC').trim().toLowerCase();
 function circleRow(c, l) {
   const day = +l.slice(1, l.indexOf('-'));
-  const handle = c.x?.h && '@' + c.x.h.replace(/^@/, '');
-  const _q = searchKey([c.s, c.n, c.ne, c.w, c.we, handle, c.g, c.wc && String(c.wc)].filter(Boolean).join('\n'));
-  return { day, lid: l, s: c.s, n: st.en ? (c.ne || c.n) : c.n, all: c, px: c.p, key: keyOfCircle(c, l), _q };
+  return { day, lid: l, s: c.s, n: st.en ? (c.ne || c.n) : c.n, all: c, px: c.p, key: keyOfCircle(c, l) };
 }
 function indexCircles(src) {
   for (const c of src) {
@@ -918,7 +916,6 @@ function circlesForDay(day) { return BY_DAY[day] || []; }
 function boothRow(lid, s) { const m = BY_LID_SPACE[lid]; return m ? m.get(s) : null; }
 
 function match(r) {
-  const q = st.queryKey;
   if (!passesTags(r.key)) return false;
   if (st.genre) {
     const at = atBooth(r.lid, r.s);
@@ -933,8 +930,7 @@ function match(r) {
       else if ((!at.sub3 || at.sub3.chip !== st.sub3) && !at.more.some((m) => m.chip === st.sub3)) return false;
     }
   }
-  if (!q) return true;
-  return r._q.includes(q);
+  return !st.q.trim() || searchPoints().has(r.lid + '|' + r.s);
 }
 
 function halls() {
@@ -1347,21 +1343,40 @@ let searchRows = null, searchRequest = null;
 function loadSearch() {
   if (searchRows || !catalog) return Promise.resolve();
   if (!searchRequest) {
-    searchRequest = jsonFile('catalog/' + catalog.search).then(groups => {
-      searchRows = Object.entries(groups).flatMap(([lid, circles]) => circles.map(
-        ([s, n, ne, w, we, h, g, wc, cutPreview]) => circleRow({s, n, ne, w, we, x: {h}, g, wc, cutPreview}, lid)
+    searchRequest = jsonFile('catalog/' + catalog.search).then(async groups => {
+      const rows = Object.entries(groups).flatMap(([lid, circles]) => circles.map(
+        ([s, n, ne, w, we, h, g, wc, cutPreview, hall, ...readings]) => circleRow({s, n, ne, w, we, x: {h}, g, wc, cutPreview, hall, readings}, lid)
       ));
+      for (let i = 0; i < rows.length; i += 2000) {   // in parts, so that typing goes on
+        rows.slice(i, i + 2000).forEach(searchEntry);
+        await new Promise(done => setTimeout(done));
+      }
+      searchRows = rows;
     }).finally(() => { searchRequest = null; });
   }
   return searchRequest;
 }
-function globalHits() {
-  const q = st.queryKey, out = [];
-  for (const r of searchRows || ALL_ROWS) {
-    if (!passesTags(r.key)) continue;
-    if (!q || r._q.includes(q)) out.push(r);
+function searchEntry(r) {
+  const c = r.all, x = c.p?.[0], [area, west] = [r.lid[3], r.lid.endsWith('w12')];
+  const hall = c.hall ?? (r.lid.endsWith('e7') ? 7 : area === 'e' ? (x < 490 ? 3 : x < 1010 ? 2 : 1) : x < (west ? 500 : 400) ? 1 : 2);
+  return r.entry ||= C109Search.entry({ space: r.s, day: r.day, area: { e: 'East', w: 'West', s: 'South' }[area], hall, number: c.wc,
+    names: [c.n, c.ne], people: [c.w, c.we, c.x?.h], other: [c.g], readings: c.readings });
+}
+let lastSearch = {};
+/** The points of every circle that the search text finds, on all days, by hall and booth. */
+function searchPoints() {
+  const rows = searchRows || ALL_ROWS;
+  if (lastSearch.q !== st.q || lastSearch.rows !== rows || lastSearch.count !== rows.length) {
+    const found = C109Search.find(rows.map(searchEntry), st.q);
+    lastSearch = { q: st.q, rows, count: rows.length, points: new Map([...found].map(([i, points]) => [rows[i].lid + '|' + rows[i].s, points])) };
   }
-  return out;
+  return lastSearch.points;
+}
+/** The best match first; equal ones by day and booth. */
+function globalHits() {
+  const points = searchPoints(), of = (r) => points.get(r.lid + '|' + r.s);
+  return (searchRows || ALL_ROWS).filter((r) => of(r) && passesTags(r.key))
+    .sort((a, b) => of(b) - of(a) || a.day - b.day || a.s.localeCompare(b.s, 'ja'));
 }
 
 const dots = (k) => tagIds(k).map((t) => `<i class="dot cdot" style="background:${esc(safeColor(TAGS.defs[t].color))}" title="${esc(TAGS.defs[t].name)}"></i>`).join('');
@@ -1519,7 +1534,7 @@ function renderList(rows) {
   const q = st.q.trim();
   const shownHall = useIso() ? (isoHall ? `d${st.day}-${isoHall}` : '') : st.lid;
   const items = q
-    ? globalHits().sort((a, b) => (a.day - b.day) || a.s.localeCompare(b.s, 'ja'))
+    ? globalHits()
     : rows.filter(r => r.lid === shownHall).sort((a, b) => a.s.localeCompare(b.s, 'ja'));
   mountPaged(L, items, !!q, false, st.listGrid, 'list', !q && !shownHall ? 'Select a hall to browse its circles.' : undefined);
 }
@@ -1695,9 +1710,9 @@ function renderCirclesTab() {
   const A = $('#circles');
   const q = st.q.trim();
   const rows = q
-    ? globalHits().sort((a, b) => (a.day - b.day) || a.s.localeCompare(b.s, 'ja'))
+    ? globalHits()
     : (BY_LID[st.lid] || []).filter((r) => match(r)).sort((a, b) => a.s.localeCompare(b.s, 'ja'));
-  mountPaged(A, rows, !!q, true, st.tabGrid, 'tab');
+  mountPaged(A, rows, !!q, !q, st.tabGrid, 'tab');
 }
 
 function updateResultsButton() {
@@ -2234,7 +2249,7 @@ $('#sub').onchange = (e) => { st.sub = e.target.value; st.sub2 = ''; st.sub3 = '
 $('#sub2').onchange = (e) => { st.sub2 = e.target.value; st.sub3 = ''; fillSub3(); refresh(); };
 $('#sub3').onchange = (e) => { st.sub3 = e.target.value; refresh(); };
 let qTimer = 0;
-$('#q').oninput = (e) => { clearTimeout(qTimer); const v = e.target.value; qTimer = setTimeout(() => { st.q = v; st.queryKey = searchKey(v); refresh(); }, 120); };
+$('#q').oninput = (e) => { clearTimeout(qTimer); const v = e.target.value; qTimer = setTimeout(() => { st.q = v; refresh(); }, 120); };
 $('#en').onclick = () => {
   st.en = !st.en; saveLS(LS.en, st.en); $('#en').textContent = st.en ? 'EN' : 'JA';
   for (const r of ALL_ROWS.concat(searchRows || [])) r.n = st.en ? (r.all.ne || r.all.n) : r.all.n;

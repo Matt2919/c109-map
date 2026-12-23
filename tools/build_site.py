@@ -26,6 +26,15 @@ def read_json(name):
     return json.loads((DATA / name).read_bytes())
 
 
+def hall_number(hall, x):
+    """East 1, 2, 3 and so on, from where the booth is on the plan of the whole building."""
+    if hall.endswith("e7"):
+        return 7
+    if hall.endswith("e123"):
+        return 3 if x < 490 else 2 if x < 1010 else 1
+    return 1 if x < (500 if hall.endswith("w12") else 400) else 2
+
+
 def write_catalog(output, atlas, cut_size):
     cuts = atlas["m"]
     halls = defaultdict(list)
@@ -44,6 +53,7 @@ def write_catalog(output, atlas, cut_size):
     overviews, preview_slots = {}, {}
     areas = read_json("map_areas.json")
     search = {}
+    readings = json.loads((DATA / "readings.json").read_text()) if (DATA / "readings.json").exists() else {}
     for hall, circles in halls.items():
         cuts_in_hall = sorted({tuple(c["cut"]) for c in circles if c.get("p") and c.get("cut")})
         if cuts_in_hall:
@@ -61,7 +71,8 @@ def write_catalog(output, atlas, cut_size):
                 if circle.get("p") and circle.get("cut"):
                     circle["cutPreview"] = slot_by_cut[tuple(circle.pop("cut"))]
         search[hall] = [[c["s"], c.get("n"), c.get("ne"), c.get("w"), c.get("we"),
-                         (c.get("x") or {}).get("h"), c.get("g"), c.get("wc"), c.get("cutPreview")]
+                         (c.get("x") or {}).get("h"), c.get("g"), c.get("wc"), c.get("cutPreview"),
+                         hall_number(hall, c["p"][0]), readings.get(c.get("n")), readings.get(c.get("w"))]
                         for c in circles if c.get("p")]
         payload = json.dumps({"circles": circles, "area": areas.get(hall)}, ensure_ascii=False, separators=(",", ":")).encode()
         digest = hashlib.sha256(payload).hexdigest()[:12]
@@ -123,7 +134,7 @@ def write_hall_art(output, atlas, cut_source, cut_size, meta, slots):
 def main(output, cut_source=None):
     output.mkdir(exist_ok=True, parents=True)
     for name in ("index.html", "map.html", "isometric.js", "isometric-light.js", "isometric-booths.js", "isometric-scene.js", "isometric-interior.js",
-                 "isometric-city.js", "isometric-connections.js", "venue.js", "site.js", "README.md", ".nojekyll"):
+                 "isometric-city.js", "isometric-connections.js", "venue.js", "site.js", "search.js", "README.md", ".nojekyll"):
         shutil.copy2(ROOT / name, output / name)
     shutil.copytree(ROOT / "vendor", output / "vendor", dirs_exist_ok=True)
     out_data = output / "data"
