@@ -47,54 +47,6 @@ function isoHazeMaterial(options, horizon = false) {
   material.customProgramCacheKey = () => 'iso-haze-' + horizon;
   return material;
 }
-// Flat shadows under the booth tables, which are too low for the sun map. Overlapping ones must not add up: the stencil
-// lets each pixel darken once per frame.
-function isoShadowMaterial(strength) {
-  const T = C109Three;
-  const material = new T.MeshBasicMaterial({
-    color: '#0a1036', transparent: true, opacity: strength, depthWrite: false, side: T.DoubleSide, forceSinglePass: true,
-    stencilWrite: true, stencilRef: 1, 
-    stencilFunc: 517, stencilZPass: 7681, // NotEqual and Replace; the bundled Three.js does not export the names
-  });
-  material.onBeforeCompile = shader => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vIsoGrid;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvIsoGrid = position.xz;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vIsoGrid;')
-      .replace('#include <opaque_fragment>', `diffuseColor.a *= ${isoLandGLSL};\n#include <opaque_fragment>`);
-  };
-  return material;
-}
-function isoShadowBuilder(plane) {
-  const T = C109Three, vertices = [];
-  const y = plane * gridPerMetre;
-  return {
-    // The footprint, its copy moved away from the sun, and the area each edge sweeps between them.
-    cast(points, height, reach = 1) {
-      const dx = isoSun.x * height * reach, dy = isoSun.y * height * reach;
-      const push = (...corners) => { for (const [a, b] of corners) vertices.push(a, y, b); };
-      const moved = points.map(([a, b]) => [a + dx, b + dy]);
-      for (const [a, b, c] of T.ShapeUtils.triangulateShape(points.map(([a, b]) => new T.Vector2(a, b)), [])) {
-        push(points[a], points[b], points[c]);
-        push(moved[a], moved[b], moved[c]);
-      }
-      points.forEach((point, i) => {
-        const j = (i + 1) % points.length;
-        push(point, points[j], moved[j]);
-        push(point, moved[j], moved[i]);
-      });
-    },
-    mesh(strength) {
-      const geometry = new T.BufferGeometry();
-      geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3));
-      const mesh = new T.Mesh(geometry, isoShadowMaterial(strength));
-      mesh.userData.shadow = strength;
-      mesh.renderOrder = 1;
-      return mesh;
-    },
-  };
-}
 function isoBackdropMesh() {
   const T = C109Three;
   isoUniforms.isoTop.value = new T.Color(isoBackdrop.top);

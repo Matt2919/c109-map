@@ -186,6 +186,8 @@ span.acct{color:var(--mut)}
 #venue-steps li button{font:700 10px system-ui;background:#25367e;color:#ffd23f;border:1px solid #8499ed;border-radius:5px;padding:1px 5px;margin-right:5px;cursor:pointer}
 #venue-steps p{margin:3px 0 0;color:#ffe9a0}
 #venue-steps #venue-steps-note{color:#c9d4f5;font-size:11px;margin-top:6px}
+#venue-steps-from{display:block;margin-top:5px}#venue-steps-from[hidden]{display:none}
+#venue-steps-from select{font:600 12px system-ui;max-width:200px;background:#25367e;color:#fff;border:1px solid #8499ed;border-radius:6px;padding:3px 6px}
 #venue-steps-close{float:right;font:600 12px system-ui;background:#25367e;color:#fff;border:1px solid #8499ed;border-radius:6px;padding:2px 7px}
 #venue-info{max-width:280px;margin-bottom:6px;padding:10px 12px;font-size:12px}
 #venue-info p{margin:5px 0 0;color:#dce6ff}
@@ -262,6 +264,7 @@ body.detail-open #venue-tools{display:none}
    <section id="venue-steps" aria-label="Walking route" hidden>
     <button id="venue-steps-close" type="button" aria-label="Clear the walking route">×</button>
     <strong id="venue-steps-name" aria-live="polite"></strong><p id="venue-steps-meta"></p>
+    <label id="venue-steps-from" hidden>From <select></select></label>
     <details id="venue-directions">
      <summary>Directions and entry info</summary>
      <div id="venue-steps-body">
@@ -302,13 +305,14 @@ body.detail-open #venue-tools{display:none}
 <script src="data/venue_structure.js?v=3"></script>
 <script src="data/venue_interior.js?v=1"></script>
 <script src="vendor/three-r185.min.js?v=2"></script>
-<script src="isometric-light.js?v=1"></script>
-<script src="isometric-scene.js?v=9"></script>
+<script src="isometric-light.js?v=2"></script>
+<script src="isometric-booths.js?v=1"></script>
+<script src="isometric-scene.js?v=10"></script>
 <script src="isometric-interior.js?v=4"></script>
 <script src="data/outdoor_trees.js?v=2"></script>
 <script src="isometric-city.js?v=3"></script>
 <script src="isometric-connections.js?v=6"></script>
-<script src="isometric.js?v=64"></script>
+<script src="isometric.js?v=65"></script>
 <script>
 const $ = (s) => document.querySelector(s), map = $('#map');
 const LS = {
@@ -533,9 +537,30 @@ for (const [fromKey, from] of Object.entries(venueRoutes.from)) {
   }
   routeSelect.append(group);
 }
+// Walking to a booth: "Walk here" in the booth's sheet. Starts at the entrance of the hall, a station, or the booth you walked to last.
+const walkFrom = $('#venue-steps-from select');
+let walkTo = '', walkBefore = '';
+function walk(space, from) {
+  if (!useIso()) $('#map-style [data-view=iso]').click();
+  if (!isoMap) return;
+  if (space !== walkTo) walkBefore = isoMap.hasBooth(walkTo) ? walkTo : '';
+  const route = isoMap.setBoothRoute(from, space);
+  walkTo = route ? space : '';
+  if (!route) { showRoute(null); $('#msg').textContent = 'No way to ' + space + ' was found on the booth plan.'; return; }
+  walkFrom.replaceChildren(new Option('Hall entrance', 'hall'), ...(walkBefore ? [new Option('Booth ' + walkBefore, walkBefore)] : []),
+    ...Object.entries(venueRoutes.from).map(([key, { name }]) => new Option(name, key)));
+  walkFrom.value = from;
+  routeSelect.value = '';
+  showDetail('');
+  showRoute(route);
+  isoMap.focusRouteStep(route.legs.length - 1);
+}
+walkFrom.onchange = () => walk(walkTo, walkFrom.value);
 function showRoute(route) {
   const panel = $('#venue-steps');
   panel.hidden = !route;
+  walkFrom.parentElement.hidden = !route?.booth;
+  if (!route?.booth) walkTo = '';
   if (!route) { routeSelect.value = ''; return; }
   directions.open = !compactVenue.matches;
   $('#venue-steps-name').textContent = route.to;
@@ -583,7 +608,7 @@ function applyView() {
     try {
       isoMap = createIsometricMap($('#axon'), (s, hall) => {
         if (hall === st.lid) pick(s);
-      }, key => changeHall('d' + st.day + '-' + key), setVenueFloor, showFacility, setIsometricHall, coveredMap, on => $('#see-through').setAttribute('aria-pressed', on));
+      }, key => changeHall('d' + st.day + '-' + key), setVenueFloor, showFacility, setIsometricHall, coveredMap, on => $('#see-through').setAttribute('aria-pressed', on), () => showRoute(null));
     } catch (error) {
       mapView = 'plan';
       console.warn('The 3D map could not start. Showing Plan.', error);
@@ -1614,7 +1639,7 @@ function showDetail(s) {
   const a = row.all || {}, k = row.key;
   let h = `<div class="dhandle"></div><button class="x" aria-label="Close booth details" onclick="pick('')">✕</button><h3>${esc(row.n)}</h3>`;
   h += `<div>${esc(s)} · ${esc(hallName(row.lid))}</div>`;
-  h += `<div class="actions"><button class="b${isFav(k) ? ' on' : ''}" data-h="${esc(k)}">${isFav(k) ? '★ Favorited' : '☆ Favorite'}</button><button class="b${isVisited(k) ? ' on' : ''}" data-v="${esc(k)}">${isVisited(k) ? '✓ Visited' : 'Mark Visited'}</button><button class="b" id="editgenre" data-edit="${esc(s)}">🏷 Edit Genre</button><button class="b" data-share="${esc(s)}" title="Copy link to this booth">🔗 Share</button></div>`;
+  h += `<div class="actions"><button class="b" data-walk="${esc(s)}">Walk here</button><button class="b${isFav(k) ? ' on' : ''}" data-h="${esc(k)}">${isFav(k) ? '★ Favorited' : '☆ Favorite'}</button><button class="b${isVisited(k) ? ' on' : ''}" data-v="${esc(k)}">${isVisited(k) ? '✓ Visited' : 'Mark Visited'}</button><button class="b" id="editgenre" data-edit="${esc(s)}">🏷 Edit Genre</button><button class="b" data-share="${esc(s)}" title="Copy link to this booth">🔗 Share</button></div>`;
   const favChip = `<span class="chip${isFav(k) ? ' on' : ''}" data-tag="${FAV_TAG}" data-k="${esc(k)}"><span style="color:#f5c400">★</span>Favorites</span>`;
   const customChips = tagList().map(([id, t]) => `<span class="chip${tagIds(k).includes(id) ? ' on' : ''}" data-tag="${esc(id)}" data-k="${esc(k)}"><i class="dot" style="background:${esc(safeColor(t.color))};margin:0"></i>${esc(t.name)}</span>`).join('');
   h += '<div class="k">Tags (saved in browser)</div>' + favChip + customChips;
@@ -2241,6 +2266,7 @@ document.addEventListener('click', (e) => {
     e.stopPropagation(); return;
   }
   const ch = e.target.closest('.chip[data-tag]'); if (ch) { toggleTag(ch.dataset.k, ch.dataset.tag); e.stopPropagation(); return; }
+  const go = e.target.closest('[data-walk]'); if (go) { walk(go.dataset.walk, isoMap?.hasBooth(walkTo) && walkTo !== go.dataset.walk ? walkTo : 'hall'); e.stopPropagation(); return; }
   const fv = e.target.closest('[data-h]'); if (fv) { toggleFav(fv.dataset.h); e.stopPropagation(); return; }
   const vs = e.target.closest('[data-v]'); if (vs) { toggleVisited(vs.dataset.v); e.stopPropagation(); return; }
   const r = e.target.closest('[data-s]'); if (!r) return;

@@ -107,7 +107,7 @@ function createIsoLight(renderer, scene) {
   heights.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, { isoSkySteps: isoLight.isoSkySteps, isoSkyTop: isoLight.isoSkyTop });
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vIsoHigh;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvIsoHigh = (modelMatrix * vec4(transformed, 1.0)).y;');
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 isoStand = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nisoStand = instanceMatrix * isoStand;\n#endif\nvIsoHigh = (modelMatrix * isoStand).y;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vIsoHigh; uniform vec4 isoSkySteps; uniform float isoSkyTop;')
       .replace('#include <dithering_fragment>', 'gl_FragColor = clamp((vIsoHigh - isoSkySteps) / (vec4(isoSkySteps.yzw, isoSkyTop) - isoSkySteps), 0.0, 1.0);');
@@ -153,11 +153,15 @@ function createIsoLight(renderer, scene) {
 
   // How far a shape reaches along the sun's axes (0-2) and over the ground (x, z)
   const reaches = new WeakMap();
-  function reach(geometry) {
+  function reach({ geometry, isInstancedMesh, instanceMatrix, count }) {
     let box = reaches.get(geometry);
-    if (box) return box;
+    if (box && !isInstancedMesh) return box;
     box = Array.from({ length: 5 }, () => [Infinity, -Infinity]);
-    const { array } = geometry.attributes.position;
+    let { array } = geometry.attributes.position;
+    if (isInstancedMesh) { // the booths: 1 x 1 x 1 on y = 0, stretched and moved
+      const m = instanceMatrix.array;
+      array = Array.from({ length: count * 4 }, (_, i) => { const k = (i >> 2) * 16, side = i & 1 ? 0.5 : -0.5; return [m[k + 12] + side * m[k], m[k + 13] + (i & 2 ? m[k + 5] : 0), m[k + 14] + side * m[k + 10]]; }).flat();
+    }
     for (let i = 0; i < array.length; i += 3) {
       const x = array[i], y = array[i + 1], z = array[i + 2];
       for (let k = 0; k < 5; k++) {
@@ -166,7 +170,7 @@ function createIsoLight(renderer, scene) {
         if (v > side[1]) side[1] = v;
       }
     }
-    reaches.set(geometry, box);
+    if (!isInstancedMesh) reaches.set(geometry, box);
     return box;
   }
 
@@ -210,7 +214,7 @@ function createIsoLight(renderer, scene) {
     // Called before every frame: "next" lists the meshes that throw shadows now, "corners" are the corners of the view.
     // Returns true while the light is still changing.
     update(next, corners, steps, wanted, dt, instant) {
-      const key = steps[0] + ':' + next.map(mesh => mesh.id).join();
+      const key = steps[0] + ':' + next.map(mesh => mesh.id + (mesh.userData.stamp ?? '')).join();
       if (key !== drawn) {
         // Other things throw shadows now. On another floor the old shadows fade out and the new ones fade in; while you zoom,
         // when a building or a roof makes room, only its own shadow goes.
@@ -227,7 +231,7 @@ function createIsoLight(renderer, scene) {
         drawnView = view;
         area = null;
         if (casters.length) {
-          whole = casters.map(mesh => reach(mesh.geometry)).reduce((all, box) => all.map(([a, b], i) => [Math.min(a, box[i][0]), Math.max(b, box[i][1])]));
+          whole = casters.map(reach).reduce((all, box) => all.map(([a, b], i) => [Math.min(a, box[i][0]), Math.max(b, box[i][1])]));
           drawSky(steps);
         }
       }
