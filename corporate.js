@@ -12,7 +12,7 @@ const C109Corp = (() => {
   const key = (no) => 'corp:' + no;
   let host = null, root = null, data = null, loading = null, failed = false;
   let mode = '', hall = '', kind = '', only = new Set(), query = '', open = '', revealed = false;   // mode: '', 'list' or 'map'
-  let plan = 'W', picked = '', view = { k: 1, x: 0, y: 0 };   // on the map: x and y are the plan's middle, in pixels from the middle of the box
+  let plan = 'W', picked = '', view = null;   // on the map (null: not looked at yet); k is the zoom, x and y are the plan's middle, in pixels from the middle of the box
 
   const css = `
   #corp{display:none;flex:1;min-width:0;overflow:auto;background:var(--bg);-webkit-overflow-scrolling:touch}
@@ -108,8 +108,13 @@ const C109Corp = (() => {
   const box = () => root.querySelector('.cz-map');
   /** Pixels for each unit of the plan when it fills the box. */
   function fit() { const p = data.maps[plan], r = box(); return Math.min((r.clientWidth - 16) / p.w, (r.clientHeight - 16) / p.h); }
+  function home() {   // where a hall opens: close enough to read most names, at the left and top of the plan
+    const p = data.maps[plan], r = box(), k = Math.max(1, 1 / fit()), s = fit() * k;
+    view = { k, x: plan === 'W' ? Math.max(0, (p.w * s - r.clientWidth) / 2 + 8) : 0, y: Math.max(0, (p.h * s - r.clientHeight) / 2 + 8) };
+  }
   function paint() {   // draws the plan at the zoom and place of `view`
     if (!data || !box() || !box().clientWidth) return;
+    if (!view) home();
     const p = data.maps[plan], r = box(), s = fit() * view.k, w = r.clientWidth / s, h = r.clientHeight / s;
     const lit = query.trim() || kind || only.size ? new Set(shown().map((b) => b.no)) : null;
     r.innerHTML = mapSVG(plan, lit, picked, s, [p.w / 2 - view.x / s - w / 2, p.h / 2 - view.y / s - h / 2, w, h]);
@@ -149,8 +154,7 @@ const C109Corp = (() => {
   function pick(no) { picked = picked === no ? '' : no; drawFloat(); paint(); }
 
   function mapSVG(which, lit, focus, scale, viewBox) {
-    const p = data.maps[which], booths = data.booths.filter((b) => b.map === which && b.box?.length === 4), big = scale >= 2;
-    const small = booths.filter((b) => b.box[2] < 12), near = (b) => small.filter((o) => o !== b && Math.abs(o.box[1] - b.box[1]) < 3 && Math.abs(o.box[0] - b.box[0]) < 60);
+    const p = data.maps[which], booths = data.booths.filter((b) => b.map === which && b.box?.length === 4);
     const rect = ([x, y, w, h], more) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" ${more}/>`;
     let s = `<svg viewBox="${viewBox.map((v) => v.toFixed(2)).join(' ')}" role="group" aria-label="Map of the corporate booths, ${HALLS[which]}" font-family="system-ui,sans-serif">`
       + `<polygon points="${p.outline.map((q) => q.join()).join(' ')}" fill="var(--mut)" fill-opacity=".1" stroke="var(--mut)"/>`
@@ -162,24 +166,17 @@ const C109Corp = (() => {
       const edge = b.no === focus ? 'stroke="#e03131" stroke-width="3.5"' : star ? 'stroke="#e0a800" stroke-width="3"' : 'stroke="var(--card)" stroke-width=".8"';
       s += `<g data-booth="${b.no}" tabindex="0" role="button" aria-label="Booth ${b.no}, ${esc(b.name)}"><title>${b.no} ${esc(b.name)}</title>`
         + rect(b.box, `rx="1.5" fill="${on ? color(b) : 'var(--mut)'}" fill-opacity="${on ? (done ? 0.4 : 1) : 0.45}" ${edge}`);
-      const label = (tx, ty, size, fill, text) => `<text x="${tx}" y="${ty}" font-size="${size.toFixed(1)}" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="${fill}">${text}</text>`;
-      if (w < 12) {   // a booth by the wall: its number stands beside it
-        s += `<rect x="${x - 8}" y="${y - 6}" width="${w + 16}" height="${h + 12}" fill="transparent"/>`;
-        if (6 * scale >= 6) {
-          const row = near(b);
-          s += row.length ? label(cx, row.filter((o) => o.box[0] < b.box[0]).length % 2 ? y + h + 5 : y - 5, 6, 'var(--ink)', b.no) : label(x - 10, y + h / 2, 6, 'var(--ink)', b.no);
-        }
-      } else if (big) {
-        const size = Math.min(6, w / 5), line = Math.max(4, Math.floor(w / 2.7)), words = b.name.split(' '), lines = [''];
-        for (const word of words) for (const part of word.match(new RegExp(`.{1,${line}}`, 'gu')) || []) {
-          if ((lines.at(-1) + ' ' + part).trim().length <= line) lines.push((lines.pop() + ' ' + part).trim()); else lines.push(part);
-        }
-        const fits = lines.filter(Boolean).slice(0, Math.max(0, Math.floor((h - size - 3) / 4.6)));
-        s += label(cx, y + size / 2 + 2, size, '#fff', b.no) + fits.map((l, i) => label(cx, y + size + 5.5 + i * 4.6, 3.9, '#fff', esc(l))).join('');
-      } else {
-        const size = Math.min(w / 2.6, h * 0.75, Math.max(7.4, 10 / scale));
-        if (size * scale >= 5) s += label(cx, y + h / 2, size, '#fff', b.no);
-      }
+      const label = (tx, ty, size, fill, text) => `<text x="${tx}" y="${ty}" font-size="${size.toFixed(2)}" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="${fill}">${text}</text>`;
+      if (w < 12) s += `<rect x="${x - 5}" y="${y - 5}" width="${w + 10}" height="${h + 10}" fill="transparent"/>`;   // easier to hit
+      // its name, sized to fit (corporate_labels.py); in a booth, the number above it, or alone while the name is too small to read
+      const lines = ({ l, f, r, b: [bx, by, bw, bh] }, number, fill) => {
+        const head = number ? 0.95 * f : 0, mx = (bx + bw / 2).toFixed(1), top = by + bh / 2 - (head + 1.12 * f * l.length) / 2;
+        const text = (number ? label(mx, top + head / 2, 0.8 * f, fill, b.no) : '') + l.map((t, i) => label(mx, (top + head + 1.12 * f * (i + 0.5)).toFixed(2), f, fill, esc(t))).join('');
+        return r ? `<g transform="rotate(-90 ${bx + bw / 2} ${by + bh / 2})">${text}</g>` : text;
+      };
+      if (b.tagNo?.f * scale >= 5.2) s += lines(b.tagNo, true, '#fff');
+      else if (b.tag?.f * scale >= 4.1) s += lines(b.tag, false, b.tagNo ? '#fff' : 'var(--ink)');
+      else if (w >= 12) { const size = Math.min(w / 2.6, h * 0.75, Math.max(7.4, 10 / scale)); if (size * scale >= 5) s += label(cx, y + h / 2, size, '#fff', b.no); }
       s += '</g>';
     }
     return s + '</svg>';
@@ -298,7 +295,7 @@ const C109Corp = (() => {
   }
   /** A company hall on the Map tab: 'W' or 'S'. */
   function map(which, q = '') {
-    if (which !== plan) { plan = which; picked = ''; view = { k: 1, x: 0, y: 0 }; }
+    if (which !== plan) { plan = which; picked = ''; view = null; }
     if (mode !== 'map') { root.innerHTML = ''; if (open) { open = ''; address(); } }
     query = q; mode = 'map';
     start();
