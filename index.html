@@ -234,7 +234,7 @@ body.detail-open #venue-tools{display:none}
 </style></head><body>
 <header id="hdr">
 <div id="hdr-main" class="hdr-g"><b>Comic Market 109</b>
-<div class="seg" id="tabs"><button data-t="map" class="on">Map</button><button data-t="list">Circles</button></div>
+<div class="seg" id="tabs"><button data-t="map" class="on">Map</button><button data-t="list">Circles</button><button data-t="corp">Corporate</button></div>
 <div class="seg" id="days"><button data-d="1" class="on"><span class="dfull">Day 1 · Tue</span><span class="mshort">D1</span></button><button data-d="2"><span class="dfull">Day 2 · Wed</span><span class="mshort">D2</span></button><button data-d="3"><span class="dfull">Day 3 · Thu</span><span class="mshort">D3</span></button></div>
 <select id="hall" aria-label="Hall"></select>
 <button class="b" id="sidebtn" title="Show/hide circles sidebar">◧ List</button></div>
@@ -300,6 +300,7 @@ body.detail-open #venue-tools{display:none}
  <div id="circles"></div>
 </div>
 <script src="search.js?v=1"></script>
+<script src="corporate.js?v=1"></script>
 <script src="data/venue_geometry.js?v=1"></script>
 <script src="venue.js?v=19"></script>
 <script src="site.js?v=5"></script>
@@ -1744,7 +1745,14 @@ function updateFilterBadge() {
   fb.textContent = n > 0 ? `⚙ Filters (${n})` : '⚙ Filters';
   fb.classList.toggle('on', st.filtersOpen || n > 0);
 }
+// the corporate booths that the search finds, on their tab
+let corpCount = 0;
+function countCorporate() {
+  const mine = ++corpCount, name = $('#tabs [data-t=corp]');
+  C109Corp.count(st.q).then((n) => { if (mine === corpCount) name.textContent = n ? `Corporate (${n})` : 'Corporate'; }, () => {});
+}
 function setTab(t) {
+  if (t === 'corp' && st.boxMode) setBoxMode(false);
   st.tab = t;
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
   $('#mapv').style.display = t === 'map' ? '' : 'none';
@@ -1757,6 +1765,9 @@ let refreshVersion = 0, pendingPick = null;
 function refresh() {
   const version = ++refreshVersion;
   updateFilterBadge();
+  countCorporate();
+  if (st.tab === 'corp') { $('#main').inert = false; $('#retry').hidden = true; msg(''); C109Corp.show(st.q); return; }
+  C109Corp.hide();
   const render = () => {
     if (st.tab === 'map') drawMap(); else renderCirclesTab();
     const target = pendingPick;
@@ -2325,6 +2336,11 @@ function loadHall(hall) {
   return pendingHalls.get(hall);
 }
 
+C109Corp.init({
+  data: () => jsonFile('data/corporate.json'),   // no pictures here: the links lead to the companies' own
+  isStar: isFav, isDone: isVisited, toggle: (k, kind) => (kind === 'star' ? toggleFav : toggleVisited)(k),
+});
+
 async function load() {
   $('#hdr').inert = true;
   try {
@@ -2364,7 +2380,8 @@ async function load() {
     for (const btn of document.querySelectorAll('#days button')) btn.classList.toggle('on', +btn.dataset.d === st.day);
     fillTags(); fillHalls(); fillGenres(); msg('');
     drawMap();
-    if (target) pick(target.s, true);
+    if (params.has('corp')) { setTab('corp'); C109Corp.show('', params.get('corp')); }
+    else if (target) pick(target.s, true);
     else if (useIso() && hall === st.lid) isoMap.focusHall(hall.split('-')[1]);
     $('#hdr').inert = false;
   } catch (error) {
