@@ -4,7 +4,7 @@ Interactive hall map and circle finder for Comiket 109 (Tokyo Big Sight).
 
 - Browse halls by day (Day 1–3), genre, sub-genre, booth code, circle name, or X handle.
 - Star favorites (`★`), mark booths visited (`✓`), and create custom color-coded tags (`🏷 Tags`).
-- **Corporate** shows the 127 company booths in West 3·4 and South 3·4: a map, what each one sells, prices, free gifts and links. Its data is `data/corporate.json`, and `?corp=1111` links to a booth.
+- **Corporate** lists the 127 company booths: what each one sells, prices, free gifts and links. Their halls, West 3·4 and South 3·4, are in the hall menu of **Map**. Its data is `data/corporate.json`, and `?corp=1111` links to a booth.
 - All favorites, tags, and visited marks are stored locally in your browser (`localStorage`), with JSON backup export/import.
 
 ## Map views
