@@ -11,7 +11,7 @@ header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;b
 header b{font-size:15px}
 .hdr-g{display:contents}
 #fltbtn{display:none}
-.mshort{display:none}
+.mshort,#daysel{display:none}
 .seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;flex-shrink:0}
 .seg button{border:0;background:none;color:var(--ink);padding:6px 11px;cursor:pointer;font:inherit;white-space:nowrap}
 .seg button.on{background:var(--acc);color:#fff}
@@ -102,10 +102,11 @@ span.acct{color:var(--mut)}
 @media(max-width:768px){
   header{flex-direction:column;align-items:stretch;gap:6px;padding:8px 10px}
   header b{display:none}
-  .dfull{display:none}.mshort{display:inline}
+  .dfull,#days{display:none}.mshort{display:inline}#daysel{display:block;flex:none}
   #hdr-main{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
   #hdr-main::-webkit-scrollbar{display:none}
-  #hdr-main .seg button{padding:6px 9px}
+  #hdr-main .seg button{padding:6px 7px}
+  #daysel,#hall{padding-left:6px;padding-right:4px}
   #hall{flex:1;min-width:96px}
   #hdr-tools{display:flex;align-items:center;gap:6px}
   #q{flex:1;min-width:0;font-size:16px}
@@ -236,6 +237,7 @@ body.detail-open #venue-tools{display:none}
 <div id="hdr-main" class="hdr-g"><b>Comic Market 109</b>
 <div class="seg" id="tabs"><button data-t="map" class="on">Map</button><button data-t="list">Circles</button><button data-t="corp">Corporate</button></div>
 <div class="seg" id="days"><button data-d="1" class="on"><span class="dfull">Day 1 · Tue</span><span class="mshort">D1</span></button><button data-d="2"><span class="dfull">Day 2 · Wed</span><span class="mshort">D2</span></button><button data-d="3"><span class="dfull">Day 3 · Thu</span><span class="mshort">D3</span></button></div>
+<select id="daysel" aria-label="Day"><option value="1">Day 1</option><option value="2">Day 2</option><option value="3">Day 3</option></select>
 <select id="hall" aria-label="Hall"></select>
 <button class="b" id="sidebtn" title="Show/hide circles sidebar">◧ List</button></div>
 <div id="hdr-tools" class="hdr-g"><input id="q" type="search" placeholder="Search name, booth, handle"><button class="b" id="fltbtn" title="Filters & options">⚙ Filters</button><button class="b" id="propbtn" style="display:none" title="Propose local boundary changes">📤 Propose (0)</button><span id="msg" role="status">Loading…</span><button id="retry" class="b" hidden>Retry</button></div>
@@ -300,7 +302,7 @@ body.detail-open #venue-tools{display:none}
  <div id="circles"></div>
 </div>
 <script src="search.js?v=1"></script>
-<script src="corporate.js?v=1"></script>
+<script src="corporate.js?v=2"></script>
 <script src="data/venue_geometry.js?v=1"></script>
 <script src="venue.js?v=19"></script>
 <script src="site.js?v=5"></script>
@@ -451,7 +453,7 @@ function showFacility(facility, index) {
   }
 }
 function syncHallPicker() {
-  const current = !useIso() || st.tab !== 'map' ? st.lid : venueFloor === '1F' && isoHall ? `d${st.day}-${isoHall}` : '';
+  const current = st.corpHall && st.tab === 'map' ? 'corp-' + st.corpHall : !useIso() || st.tab !== 'map' ? st.lid : venueFloor === '1F' && isoHall ? `d${st.day}-${isoHall}` : '';
   $('#hall').value = current;
 }
 function setIsometricHall(key) {
@@ -941,7 +943,8 @@ function halls() {
 }
 function fillHalls() {
   const hs = halls(), sel = $('#hall');
-  sel.innerHTML = '<option value="" disabled hidden>Hall…</option>' + hs.map((h) => `<option value="${h}">${hallName(h)}</option>`).join('');
+  sel.innerHTML = '<option value="" disabled hidden>Hall…</option>' + hs.map((h) => `<option value="${h}">${hallName(h)}</option>`).join('')
+    + '<optgroup label="Corporate booths, 4th floor">' + Object.entries(C109Corp.halls).map(([id, name]) => `<option value="corp-${id}">${name}</option>`).join('') + '</optgroup>';
   if (!hs.includes(st.lid)) {
     const selectedWing = useIso() && isoHall && 'd' + st.day + '-' + isoHall;
     st.lid = hs.includes(selectedWing) ? selectedWing : hs.find(h => h.endsWith('-e123')) || hs[0] || '';
@@ -1619,6 +1622,7 @@ async function copyShareLink(btn, day, lid, space) {
 }
 
 function pick(s, focus = false) {
+  if (s && st.corpHall) { st.corpHall = ''; syncHallPicker(); refresh(); }   // a circle: leave the company hall
   if (s && venueOnly()) isoMap.setFloor('1F');
   if (s && useIso()) isoMap.focusFacility(null, false);
   st.picked = s;
@@ -1758,15 +1762,18 @@ function setTab(t) {
   $('#mapv').style.display = t === 'map' ? '' : 'none';
   $('#circles').style.display = t === 'list' ? 'block' : 'none';
   applyView();
+  syncHallPicker();
   applySidebar(false);
   refresh();
 }
 let refreshVersion = 0, pendingPick = null;
 function refresh() {
+  $('#daysel').value = st.day;
   const version = ++refreshVersion;
   updateFilterBadge();
   countCorporate();
-  if (st.tab === 'corp') { $('#main').inert = false; $('#retry').hidden = true; msg(''); C109Corp.show(st.q); return; }
+  if (st.tab === 'corp') { $('#main').inert = false; $('#retry').hidden = true; msg(''); C109Corp.list(st.q); return; }
+  if (st.tab === 'map' && st.corpHall) { $('#main').inert = false; $('#retry').hidden = true; msg(''); C109Corp.map(st.corpHall, st.q); return; }
   C109Corp.hide();
   const render = () => {
     if (st.tab === 'map') drawMap(); else renderCirclesTab();
@@ -2234,6 +2241,7 @@ portraitMQ.addEventListener('change', () => {
 });
 applySidebar(false); updateFilterBadge();
 $('#cuts').onclick = () => { st.cuts = !st.cuts; saveLS(LS.cuts, st.cuts); $('#cuts').classList.toggle('on', st.cuts); refresh(); };
+$('#daysel').onchange = (e) => $(`#days button[data-d="${e.target.value}"]`).click();   // the same days as a menu, on a phone
 $('#days').onclick = (e) => {
   const b = e.target.closest('button[data-d]');
   const d = b ? +b.dataset.d : 0; if (!d) return;
@@ -2251,7 +2259,10 @@ function changeHall(lid) {
   fillGenres(); showDetail(''); refresh();
 }
 $('#hall').onchange = e => {
-  const lid = e.target.value;
+  const lid = e.target.value, was = st.corpHall;
+  st.corpHall = lid.startsWith('corp-') ? lid.slice(5) : '';
+  if (st.corpHall) { pick(''); st.tab === 'map' ? refresh() : setTab('map'); return; }
+  if (was) refresh();
   if (useIso() && st.tab === 'map') isoMap.focusHall(lid.split('-')[1]);
   else changeHall(lid);
 };
@@ -2309,6 +2320,7 @@ document.addEventListener('click', (e) => {
     st.picked = targetS;
     if (isMobilePortrait() && e.target.closest('#list')) st.sidebar = false;
     pendingPick = {lid: targetLid, space: targetS};
+    st.corpHall = '';
     setTab('map');
     return;
   }
@@ -2339,6 +2351,7 @@ function loadHall(hall) {
 C109Corp.init({
   data: () => jsonFile('data/corporate.json'),   // no pictures here: the links lead to the companies' own
   isStar: isFav, isDone: isVisited, toggle: (k, kind) => (kind === 'star' ? toggleFav : toggleVisited)(k),
+  openTab: () => setTab('corp'), showOnMap: (which) => { st.corpHall = which; setTab('map'); },
 });
 
 async function load() {
@@ -2380,7 +2393,7 @@ async function load() {
     for (const btn of document.querySelectorAll('#days button')) btn.classList.toggle('on', +btn.dataset.d === st.day);
     fillTags(); fillHalls(); fillGenres(); msg('');
     drawMap();
-    if (params.has('corp')) { setTab('corp'); C109Corp.show('', params.get('corp')); }
+    if (params.has('corp')) { setTab('corp'); C109Corp.list('', params.get('corp')); }
     else if (target) pick(target.s, true);
     else if (useIso() && hall === st.lid) isoMap.focusHall(hall.split('-')[1]);
     $('#hdr').inert = false;
